@@ -33,7 +33,9 @@ from typing import Any
 
 from dataforge.domain.premise import premise_to_canonical
 from dataforge.engine.repair import ExternalFix
+from dataforge.repairers.base import ProposedFix
 from dataforge.table import TableLike, cell_value, column_names, row_count
+from dataforge.transactions.txn import CellFix
 from dataforge.verifier.schema import AcceptedValues, FunctionalDependency, Schema
 
 __all__ = [
@@ -234,3 +236,25 @@ class ReferenceGazetteer:
                         )
                     )
         return fixes
+
+    def propose_repairs(self, df: TableLike) -> list[ProposedFix]:
+        """Emit deterministic :class:`ProposedFix` candidates grounded by this gazetteer."""
+        external_fixes = self.propose_external_fixes(df)
+        return [
+            ProposedFix(
+                fix=CellFix(
+                    row=ext.row,
+                    column=ext.column,
+                    old_value=ext.expected_old_value or "",
+                    new_value=ext.new_value,
+                    detector_id="fd_violation",
+                ),
+                reason=(
+                    f"Reference gazetteer {self.name!r} "
+                    f"(sha256={self.sha256_digest[:12]}) lookup repair."
+                ),
+                confidence=1.0,
+                provenance="deterministic",
+            )
+            for ext in external_fixes
+        ]

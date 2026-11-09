@@ -13,6 +13,7 @@ from dataforge_mcp.tools import (
     dataforge_agent_repair,
     dataforge_apply_repairs,
     dataforge_detect_errors,
+    dataforge_inspect_staged,
     dataforge_profile,
     dataforge_verify_and_apply,
     dataforge_verify_fix,
@@ -270,3 +271,17 @@ class TestAgentAttestationJournalHeadAndContextBudget:
 
         paged_detect = dataforge_detect_errors(str(csv_path), limit=2, offset=1)
         assert paged_detect == full.issues[1:3]
+
+        staged_slice = dataforge_inspect_staged(summary.staging_path, limit=2, offset=1)
+        assert staged_slice.total_issues == full.total_issues
+        assert staged_slice.returned_issues == 2
+        assert staged_slice.has_more is True
+        assert staged_slice.issues == full.issues[1:3]
+
+        staged_via_detect = dataforge_detect_errors(summary.staging_path, limit=2, offset=1)
+        assert staged_via_detect == full.issues[1:3]
+
+        outside_json = tmp_path / "not_in_staging.json"
+        outside_json.write_text("{}", encoding="utf-8")
+        with pytest.raises(ValueError, match="\\.dataforge/staging/"):
+            dataforge_inspect_staged(str(outside_json))

@@ -100,6 +100,19 @@ class ProfileResult(BaseModel):
     issues: list[IssueResult]
 
 
+class StagedPageResult(BaseModel):
+    """Paged slice of a disk-staged `.dataforge/staging/` profile payload."""
+
+    staged_path: str
+    source_path: str
+    total_issues: int
+    returned_issues: int
+    offset: int
+    limit: int
+    has_more: bool
+    issues: list[IssueResult]
+
+
 class VerifyFixResult(BaseModel):
     """Structured result returned by the fix verifier tool."""
 
@@ -467,12 +480,62 @@ def dataforge_profile(
     )
 
 
+def dataforge_inspect_staged(
+    staged_path: str,
+    limit: int = 50,
+    offset: int = 0,
+) -> StagedPageResult:
+    """Read a paged slice of issues from a `.dataforge/staging/*.json` artifact."""
+    candidate = Path(staged_path).expanduser()
+    if candidate.is_symlink():
+        raise ValueError(f"Refusing symlink staged path: {candidate}")
+    resolved = _ensure_under_allowed_root(candidate)
+    if (
+        resolved.suffix != ".json"
+        or resolved.parent.name != "staging"
+        or resolved.parent.parent.name != ".dataforge"
+    ):
+        raise ValueError(
+            f"staged_path must point to a .json file inside '.dataforge/staging/': {resolved}"
+        )
+    if not resolved.is_file():
+        raise ValueError(f"Staged JSON file does not exist: {resolved}")
+    payload = json.loads(resolved.read_text(encoding="utf-8"))
+    raw_issues = payload.get("issues", [])
+    all_issues = [IssueResult.model_validate(item) for item in raw_issues]
+    start = max(0, offset)
+    page_limit = max(0, limit)
+    page = all_issues[start : start + page_limit]
+    return StagedPageResult(
+        staged_path=str(resolved),
+        source_path=str(payload.get("path", "")),
+        total_issues=len(all_issues),
+        returned_issues=len(page),
+        offset=start,
+        limit=page_limit,
+        has_more=(start + len(page)) < len(all_issues),
+        issues=page,
+    )
+
+
 def dataforge_detect_errors(
     path: str,
     limit: int | None = None,
     offset: int = 0,
 ) -> list[IssueResult]:
-    """Detect data-quality errors in a CSV file with optional pagination."""
+    """Detect data-quality errors in a CSV file (or page a `.dataforge/staging/*.json` file)."""
+    raw_candidate = Path(path)
+    if (
+        raw_candidate.suffix == ".json"
+        and raw_candidate.parent.name == "staging"
+        and raw_candidate.parent.parent.name == ".dataforge"
+    ):
+        staged = dataforge_inspect_staged(
+            path,
+            limit=limit if limit is not None else 1_000_000,
+            offset=offset,
+        )
+        return staged.issues
     csv_path = _resolve_csv_path(path)
     _df, issues = _run_detection(csv_path)
     all_results = [_issue_to_result(issue) for issue in issues]

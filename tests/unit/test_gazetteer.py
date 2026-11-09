@@ -80,13 +80,33 @@ class TestReferenceGazetteer:
         df = read_csv(dirty_csv)
         fixes = gazetteer.propose_external_fixes(df)
         assert len(fixes) == 2
+        repairs = gazetteer.propose_repairs(df)
+        assert len(repairs) == 2
+        assert all(item.provenance == "deterministic" for item in repairs)
 
+        # Without gazetteer authority attached, an untrusted external batch cannot
+        # overwrite 100% of an FD determinant group with zero surviving witness rows.
+        ungrounded = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=dirty_csv,
+                fixes=fixes,
+                mode="dry_run",
+                schema=gazetteer.to_schema(),
+                proposer="untrusted_caller",
+                confirm_escalations=True,
+            )
+        )
+        assert ungrounded.receipt.fixes_count == 0
+
+        # With the governed gazetteer attached, matching key->value repairs are
+        # deterministically grounded and applied.
         result = verify_and_apply(
             VerifyAndApplyRequest(
                 source_path=dirty_csv,
                 fixes=fixes,
                 mode="apply",
                 schema=gazetteer.to_schema(),
+                gazetteer=gazetteer,
                 proposer=f"gazetteer:{gazetteer.name}",
                 confirm_escalations=True,
             )

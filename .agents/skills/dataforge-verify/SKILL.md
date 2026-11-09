@@ -9,18 +9,18 @@ Never overwrite user data files directly when DataForge is available. Route all 
 
 ## 1. Context-Safe Profiling (Read-Only)
 
-- **MCP:** Call `dataforge_profile` or `dataforge_detect_errors` with `summary_only=true` or `limit=50, offset=0` (set `stage_to_disk=true` on large tables so full payloads land in `.dataforge/staging/` instead of flooding context).
+- **MCP:** Call `dataforge_profile` with `path`, `summary_only=true`, or `limit=50`, `offset=0` (set `stage_to_disk=true` on large tables so full payloads land in `.dataforge/staging/`, then page via `dataforge_detect_errors` with `path=<staging_path>`, `limit=50`, `offset=0`).
 - **CLI:** Run `dataforge profile <table.csv> --schema <schema.yaml> --json`.
 
 ## 2. Dry-Run Proof Check & `unsat_core` Clue-Delta Repair
 
-- **MCP:** Call `dataforge_verify_fix` with candidate `{row, column, new_value, expected_old_value}` edits and `schema_path` (defaults to untrusted `provenance="external"`).
+- **MCP:** Call `dataforge_verify_fix` with `fix_spec={"path": "<table.csv>", "schema_path": "<schema.yaml>", "confirm": true, "fix": {"row": 0, "column": "col", "old_value": "old", "new_value": "new"}}` (defaults to untrusted `provenance="external"`).
 - **CLI:** Run `dataforge verify-apply <table.csv> --fixes <fixes.json> --schema <schema.yaml> --dry-run --json`.
-- If a fix returns `verdict="reject"`, inspect `unsat_core` (for example `fd::zip::city::row::4` or `domain_bound::score::row::0`), prune the rejected value, and reformulate rather than retrying blindly.
+- If a fix returns `verifier_verdict="reject"`, inspect `unsat_core` (for example `fd::zip::city::row::4` or `domain::score::max::row::0`), prune the rejected value, and reformulate rather than retrying blindly.
 
 ## 3. Gated Atomic Apply & Portable Attestation
 
-- **MCP:** Call `dataforge_verify_and_apply` with `mode="apply"`, `schema_path`, and `confirm_escalations=true` once the operator has approved external writes. Read `compact_digest` first; persist `attestation` (`journal.head_sha256` bound) as proof.
+- **MCP:** Call `dataforge_verify_and_apply` with `path`, `fixes`, `mode="apply"`, `schema_path`, and `confirm=true` once the operator has approved external writes (or `dataforge_agent_repair` with `mode="apply"`, `schema_path`, and `confirm_escalations=true`). Read `compact_digest` first; persist `attestation` (`journal.head_sha256` bound) as proof.
 - **CLI:** Run `dataforge verify-apply <table.csv> --fixes <fixes.json> --schema <schema.yaml> --apply --confirm-escalations --attest-out attestation.json`.
 - Verify any portable certificate offline via `dataforge attest verify attestation.json --data <table.csv>`.
 

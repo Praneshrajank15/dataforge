@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3222,
-    "node_ids_sha256": "b70b1c942728e4d580d6edd32a698d55709db26acf9d357952e614adae8c026a",
+    "node_id_count": 3223,
+    "node_ids_sha256": "f22cef1466c30082931f67842328b1a28429c395622bc4c9d09b05e3c85be73f",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -375,6 +375,7 @@
       "tests/property/test_decimal_z3_parity.py::test_non_finite_literals_fail_closed_in_both_verifiers[inf]",
       "tests/property/test_decimal_z3_parity.py::test_non_finite_literals_fail_closed_in_both_verifiers[nan]",
       "tests/property/test_decimal_z3_parity.py::test_numeric_determinant_lexical_aliases_enforce_fd_in_both_verifiers",
+      "tests/property/test_decimal_z3_parity.py::test_untrusted_full_group_fd_overwrite_is_rejected",
       "tests/property/test_no_corruption_invariant.py::TestEveryWriteSurfaceEnforcesProvenOnly::test_agent_surface_holds",
       "tests/property/test_no_corruption_invariant.py::TestEveryWriteSurfaceEnforcesProvenOnly::test_dbt_surface_reaches_the_gated_store_path",
       "tests/property/test_no_corruption_invariant.py::TestEveryWriteSurfaceEnforcesProvenOnly::test_pipeline_surface_holds",

@@ -2181,6 +2181,7 @@ class VerifyAndApplyRequest(BaseModel):
     allow_unproven_autoapply: bool = False
     require_independent_agreement: bool = True
     mined_constraints_grant_write_authority: bool = False
+    gazetteer: object | None = None
     """See :class:`RepairPipelineRequest`. Same default and same reason (C4).
 
     This path matters more, not less: an ``external`` fix is untrusted provenance, so its
@@ -2198,8 +2199,39 @@ class VerifyAndApplyRequest(BaseModel):
     )
 
 
-def _external_proposed(external: ExternalFix, *, old_value: str, proposer: str) -> ProposedFix:
-    """Wrap an external cell edit as an untrusted ProposedFix."""
+def _external_proposed(
+    external: ExternalFix,
+    *,
+    old_value: str,
+    proposer: str,
+    df: TableLike | None = None,
+    gazetteer: object | None = None,
+) -> ProposedFix:
+    """Wrap an external cell edit as a ProposedFix, promoting only gazetteer-entailed tuples."""
+    if gazetteer is not None and df is not None:
+        key_cols = getattr(gazetteer, "key_columns", ())
+        lookup_fn = getattr(gazetteer, "lookup", None)
+        present_cols = set(column_names(df))
+        if callable(lookup_fn) and key_cols and set(key_cols).issubset(present_cols):
+            key_tuple = tuple(cell_value(df, external.row, col).strip() for col in key_cols)
+            ref = lookup_fn(key_tuple)
+            if isinstance(ref, dict) and ref.get(external.column) == external.new_value:
+                gaz_name = getattr(gazetteer, "name", "inline_gazetteer")
+                return ProposedFix(
+                    fix=CellFix(
+                        row=external.row,
+                        column=external.column,
+                        old_value=old_value,
+                        new_value=external.new_value,
+                        detector_id="fd_violation",
+                    ),
+                    reason=(
+                        f"Deterministic gazetteer proposal by {gaz_name!r} "
+                        f"(sha256={getattr(gazetteer, 'sha256_digest', '')[:12]})."
+                    ),
+                    confidence=1.0,
+                    provenance="deterministic",
+                )
     return ProposedFix(
         fix=CellFix(
             row=external.row,
@@ -2286,7 +2318,13 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
             noop_count += 1
             continue
 
-        candidate = _external_proposed(external, old_value=current, proposer=request.proposer)
+        candidate = _external_proposed(
+            external,
+            old_value=current,
+            proposer=request.proposer,
+            df=df,
+            gazetteer=request.gazetteer,
+        )
         preferred = safety_filter.choose_preferred([candidate], effective_schema, safety_context)
         safety_result = safety_filter.evaluate(preferred, effective_schema, safety_context)
         if safety_result.verdict == SafetyVerdict.DENY:

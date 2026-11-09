@@ -202,3 +202,47 @@ def test_hypothesis_float_decimal_equivalence(
         f"Decimal/Z3 mismatch: smt={smt.verdict} ({smt.reason}) vs "
         f"direct={direct.verdict} ({direct.reason})"
     )
+
+
+def test_untrusted_full_group_fd_overwrite_is_rejected(tmp_path: pd.Index) -> None:
+    """An untrusted external batch must not overwrite 100% of an FD determinant group."""
+    from pathlib import Path
+
+    from dataforge.engine.repair import ExternalFix, VerifyAndApplyRequest, verify_and_apply
+
+    csv_path = Path(str(tmp_path)) / "payments.csv"
+    csv_bytes = (
+        b"zip,city,score\n"
+        b"35233,BIRMINGHAM,92\n"
+        b"35233,BIRMINGHAM,89\n"
+        b"35233,BIRMINGHAM,94\n"
+        b"35233,BIRMINGHAM,91\n"
+        b"35233,BIRMINGHHAM,88\n"
+        b"10001,NEW YORK,95\n"
+    )
+    csv_path.write_bytes(csv_bytes)
+    schema = Schema(
+        columns={"zip": "str", "city": "str", "score": "int"},
+        functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+    )
+    rogue_fixes = [
+        ExternalFix(row=0, column="city", new_value="ATLANTA", expected_old_value="BIRMINGHAM"),
+        ExternalFix(row=1, column="city", new_value="ATLANTA", expected_old_value="BIRMINGHAM"),
+        ExternalFix(row=2, column="city", new_value="ATLANTA", expected_old_value="BIRMINGHAM"),
+        ExternalFix(row=3, column="city", new_value="ATLANTA", expected_old_value="BIRMINGHAM"),
+        ExternalFix(row=4, column="city", new_value="ATLANTA", expected_old_value="BIRMINGHHAM"),
+    ]
+    res = verify_and_apply(
+        VerifyAndApplyRequest(
+            source_path=csv_path,
+            fixes=rogue_fixes,
+            mode="apply",
+            schema=schema,
+            proposer="rogue",
+            confirm_escalations=True,
+        )
+    )
+    assert res.receipt.applied is False
+    assert len(res.fixes) == 0
+    assert len(res.receipt.suggested_fixes) == 5
+    assert csv_path.read_bytes() == csv_bytes

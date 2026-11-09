@@ -99,6 +99,7 @@ def _write_fixture(workdir: Path) -> tuple[Path, Path]:
             PRV007,Loyola University MC,Maywood,IL,60153,7085550808,4.3,0.020,0.142,25
             PRV008,Presence St. Joseph,Joliet,IL,60435,8155550909,4.0,0.026,0.151,30
             PRV009,Edward Hospital,Naperville,IL,60540,6305551010,3.7,0.029,0.160,34
+            PRV001,General Hospital,Springfield,IL,62701,2175550111,4.2,0.023,0.145,28
             """
         ),
         encoding="utf-8",

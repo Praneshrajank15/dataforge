@@ -146,6 +146,52 @@ class DirectVerifier:
             staged_targets[target] = fix.new_value
             set_cell_value(working_df, fix.row, fix.column, fix.new_value)
 
+        if len(fixes) > 1 and any(f.provenance != "deterministic" for f in fixes):
+            for proposed in fixes:
+                if proposed.provenance == "deterministic":
+                    continue
+                for fd in schema.functional_dependencies:
+                    if proposed.fix.column != fd.dependent:
+                        continue
+                    if not all(col in columns for col in (*fd.determinant, fd.dependent)):
+                        continue
+                    try:
+                        target_key = tuple(
+                            _typed(
+                                cell_value(working_df, proposed.fix.row, col),
+                                _normalize_type(schema.column_type(col)),
+                            )
+                            for col in fd.determinant
+                        )
+                        pre_group_rows = [
+                            r
+                            for r in range(total_rows)
+                            if tuple(
+                                _typed(
+                                    cell_value(df, r, col),
+                                    _normalize_type(schema.column_type(col)),
+                                )
+                                for col in fd.determinant
+                            )
+                            == target_key
+                        ]
+                    except (TypeError, ValueError):
+                        continue
+                    touched_in_group = {
+                        r
+                        for r in pre_group_rows
+                        if any(
+                            (r, col) in staged_targets for col in (*fd.determinant, fd.dependent)
+                        )
+                    }
+                    if pre_group_rows and len(touched_in_group) == len(pre_group_rows):
+                        det_label = "+".join(fd.determinant)
+                        return _reject(
+                            f"Untrusted batch overwrites all rows in functional dependency "
+                            f"{list(fd.determinant)} -> '{fd.dependent}' without an unmodified witness row.",
+                            (f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}",),
+                        )
+
         for proposed in fixes:
             result = self._verify_fix(working_df, schema, proposed)
             if result.verdict != VerificationVerdict.ACCEPT:

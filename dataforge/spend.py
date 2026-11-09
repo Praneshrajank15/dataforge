@@ -112,21 +112,25 @@ MODEL_PRICES: dict[tuple[str, str], ModelPrice] = {
     ("azure", "gpt-5.5"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.015),
     ("azure", "gpt-5-mini"): ModelPrice(usd_per_1k_input=0.00025, usd_per_1k_output=0.002),
     ("azure", "gpt-5-nano"): ModelPrice(usd_per_1k_input=0.00005, usd_per_1k_output=0.0004),
+    # Published Anthropic API model IDs (official per-1k token list rates:
+    # Opus 4.5/4.6/4.7 = $5/$25 per MTok; Sonnet 4/4.5/4.6 = $3/$15 per MTok;
+    # Haiku 4.5 = $1/$5 per MTok).
     ("anthropic", "claude-opus-4-7"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
     ("anthropic", "claude-opus-4-6"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
     ("anthropic", "claude-opus-4-5"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
-    ("anthropic", "claude-opus-4-8"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
-    ("anthropic", "claude-opus-5"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
-    ("anthropic", "claude-opus-5-5"): ModelPrice(usd_per_1k_input=0.004, usd_per_1k_output=0.020),
     ("anthropic", "claude-sonnet-4-6"): ModelPrice(usd_per_1k_input=0.003, usd_per_1k_output=0.015),
     ("anthropic", "claude-sonnet-4-5"): ModelPrice(usd_per_1k_input=0.003, usd_per_1k_output=0.015),
     ("anthropic", "claude-sonnet-4"): ModelPrice(usd_per_1k_input=0.003, usd_per_1k_output=0.015),
-    ("anthropic", "claude-sonnet-5"): ModelPrice(usd_per_1k_input=0.002, usd_per_1k_output=0.010),
-    ("anthropic", "claude-sonnet-5-5"): ModelPrice(usd_per_1k_input=0.002, usd_per_1k_output=0.010),
     ("anthropic", "claude-haiku-4-5"): ModelPrice(usd_per_1k_input=0.001, usd_per_1k_output=0.005),
-    ("anthropic", "claude-haiku-5-5"): ModelPrice(
-        usd_per_1k_input=0.0005, usd_per_1k_output=0.0025
-    ),
+    # Conservative forward-compatible family-ceiling aliases: pinned at the published
+    # tier ceiling ($0.005/$0.025 Opus, $0.003/$0.015 Sonnet, $0.001/$0.005 Haiku) so a
+    # forward alias never under-estimates spend relative to its family ceiling.
+    ("anthropic", "claude-opus-4-8"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
+    ("anthropic", "claude-opus-5"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
+    ("anthropic", "claude-opus-5-5"): ModelPrice(usd_per_1k_input=0.005, usd_per_1k_output=0.025),
+    ("anthropic", "claude-sonnet-5"): ModelPrice(usd_per_1k_input=0.003, usd_per_1k_output=0.015),
+    ("anthropic", "claude-sonnet-5-5"): ModelPrice(usd_per_1k_input=0.003, usd_per_1k_output=0.015),
+    ("anthropic", "claude-haiku-5-5"): ModelPrice(usd_per_1k_input=0.001, usd_per_1k_output=0.005),
 }
 
 

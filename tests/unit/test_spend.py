@@ -401,6 +401,10 @@ class TestAnthropicOllamaAndStrictSpendGuard:
         assert haiku.usd_per_1k_input == pytest.approx(0.001)
         assert haiku.usd_per_1k_output == pytest.approx(0.005)
         assert is_model_priced("anthropic", "claude-opus-5-5")
+        # Forward-compatible aliases must never under-estimate their family ceiling
+        assert require_price_for("anthropic", "claude-opus-5-5") == opus
+        assert require_price_for("anthropic", "claude-sonnet-5-5") == sonnet
+        assert require_price_for("anthropic", "claude-haiku-5-5") == haiku
 
     def test_anthropic_fallback_uses_conservative_opus_ceiling(self) -> None:
         fallback = price_for("anthropic", "claude-future-unknown")

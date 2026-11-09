@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import re
 from pathlib import Path
 
 import yaml
+from dataforge_mcp import tools as mcp_tools
 from dataforge_mcp.server import create_server
 
 from dataforge import cli
@@ -62,11 +64,18 @@ def test_dataforge_verify_skill_frontmatter_and_command_truth() -> None:
 
     server = create_server()
     assert server.name == "DataForge"
-    for tool_name in (
-        "dataforge_profile",
-        "dataforge_detect_errors",
-        "dataforge_verify_fix",
-        "dataforge_verify_and_apply",
-        "dataforge_revert",
-    ):
+    expected_params_by_tool = {
+        "dataforge_profile": {"path", "summary_only", "limit", "offset", "stage_to_disk"},
+        "dataforge_detect_errors": {"path", "limit", "offset"},
+        "dataforge_verify_fix": {"fix_spec"},
+        "dataforge_verify_and_apply": {"path", "fixes", "mode", "schema_path", "confirm"},
+        "dataforge_agent_repair": {"mode", "schema_path", "confirm_escalations"},
+        "dataforge_revert": {"txn_id"},
+    }
+    for tool_name, expected_params in expected_params_by_tool.items():
         assert tool_name in body
+        fn = getattr(mcp_tools, tool_name)
+        actual_params = set(inspect.signature(fn).parameters)
+        assert expected_params <= actual_params, (
+            f"{tool_name} signature {actual_params} missing documented params {expected_params}"
+        )
