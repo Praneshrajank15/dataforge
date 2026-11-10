@@ -448,7 +448,11 @@ def witnesses_for_applied_fixes(
             witness = _witness_from_indexes(pre, row, column, indexes)
         except Exception:  # noqa: BLE001 - same reason as above
             continue
-        if witness is not None:
+        if (
+            witness is not None
+            and witness.new_value == str(fix.get("new_value", ""))
+            and witness.old_value == str(fix.get("old_value", ""))
+        ):
             out[(row, column)] = witness.to_attestation_payload()
     return out
 

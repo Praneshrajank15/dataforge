@@ -13,6 +13,7 @@ from rich.panel import Panel
 from dataforge.cli.common import load_schema, resolve_cli_path
 from dataforge.cli.emit import attest_result, result_json
 from dataforge.detectors.base import Issue, Schema
+from dataforge.gazetteer import ReferenceGazetteer
 from dataforge.repairers.base import ProposedFix, RepairAttempt
 from dataforge.safety import SafetyContext, SafetyFilter, SafetyResult
 from dataforge.schema_inference import ConstraintReviewArtifact, load_constraint_review_artifact
@@ -22,7 +23,7 @@ from dataforge.stores import (
     run_table_store_repair,
     store_from_uri,
 )
-from dataforge.ui.outcome import render_held_fixes, render_machine_outcome
+from dataforge.ui.outcome import render_held_fixes, render_machine_outcome, render_triage_clusters
 from dataforge.ui.repair_diff import render_repair_diff
 
 if TYPE_CHECKING:
@@ -53,6 +54,24 @@ def _resolve_constraints(
     if not resolved_constraints.exists():
         raise typer.BadParameter(f"Constraints file '{constraints_path}' does not exist.")
     return load_constraint_review_artifact(resolved_constraints)
+
+
+def _resolve_gazetteer(
+    gazetteer_path: Path | None,
+    key_columns: list[str] | None,
+    value_columns: list[str] | None,
+) -> ReferenceGazetteer | None:
+    """Resolve an optional ReferenceGazetteer CSV."""
+    if gazetteer_path is None:
+        return None
+    resolved = resolve_cli_path(gazetteer_path)
+    if not resolved.exists():
+        raise typer.BadParameter(f"Gazetteer file '{gazetteer_path}' does not exist.")
+    return ReferenceGazetteer.from_csv(
+        resolved,
+        key_columns=key_columns or None,
+        value_columns=value_columns or None,
+    )
 
 
 def _parse_fd_detection(value: str) -> FdDetectionSource:
@@ -488,6 +507,27 @@ def repair(
             "auto-apply. Without it (default), every LLM correction stays propose-not-apply.",
         ),
     ] = None,
+    gazetteer: Annotated[
+        Path | None,
+        typer.Option(
+            "--gazetteer",
+            help="Path to a governed reference gazetteer CSV for deterministic key->value lookup.",
+        ),
+    ] = None,
+    gazetteer_key: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--gazetteer-key",
+            help="Key column(s) in the reference gazetteer CSV (defaults to first column).",
+        ),
+    ] = None,
+    gazetteer_value: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--gazetteer-value",
+            help="Value column(s) in the reference gazetteer CSV (defaults to remaining columns).",
+        ),
+    ] = None,
 ) -> None:
     """Detect, propose, and optionally apply reversible repairs to a CSV."""
     if dry_run == apply:
@@ -500,6 +540,7 @@ def repair(
     try:
         parsed_schema = _resolve_schema(schema)
         constraints_artifact, constraints_sha256 = _resolve_constraints(constraints)
+        resolved_gazetteer = _resolve_gazetteer(gazetteer, gazetteer_key, gazetteer_value)
         if is_table_store_uri(path):
             if constraints_artifact is not None:
                 raise typer.BadParameter(
@@ -646,6 +687,7 @@ def repair(
                 corrector_calibration_scope=corrector_scope,
                 fd_detection_source=_parse_fd_detection(fd_detection),
                 mined_constraints_grant_write_authority=trust_mined_constraints,
+                gazetteer=resolved_gazetteer,
             ),
             review_ranker=ranker,
             review_ranker_max_cells=review_rank_max_cells,
@@ -710,6 +752,7 @@ def repair(
     # were reachable only through `--json`. Rendered on every run, not just zero-write ones:
     # a partially-applied run still owes the operator the tally of what it withheld.
     render_held_fixes(result.receipt.suggested_fixes, output_console)
+    render_triage_clusters(result.receipt.triage_clusters, output_console)
 
     if not result.fixes and failed_issue_count == 0:
         if result.receipt.reason != "No accepted fixes were produced.":

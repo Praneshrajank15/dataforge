@@ -1018,7 +1018,10 @@ def main() -> int:
                     "ruff format --check",
                     [PYTHON, "-m", "ruff", "format", "--check", *PYTHON_PATHS],
                 ),
-                GateCommand("strict mypy", [PYTHON, "-m", "mypy", "--strict", *MYPY_PATHS]),
+                GateCommand(
+                    "strict mypy",
+                    [PYTHON, "-m", "mypy", "--cache-dir=.mypy_cache/core", "--strict", *MYPY_PATHS],
+                ),
                 GateCommand(
                     "side package ruff check",
                     [PYTHON, "-m", "ruff", "check", *SIDE_PACKAGE_PATHS],
@@ -1029,7 +1032,14 @@ def main() -> int:
                 ),
                 GateCommand(
                     "side package strict mypy",
-                    [PYTHON, "-m", "mypy", "--strict", *SIDE_PACKAGE_MYPY_PATHS],
+                    [
+                        PYTHON,
+                        "-m",
+                        "mypy",
+                        "--cache-dir=.mypy_cache/side",
+                        "--strict",
+                        *SIDE_PACKAGE_MYPY_PATHS,
+                    ],
                 ),
             ],
         )
@@ -1311,17 +1321,12 @@ def main() -> int:
     checks.append(
         _run("adversarial corpus mutants", [PYTHON, "scripts/ci/mutate_adversarial_corpus.py"])
     )
-    checks.extend(
-        _run_group(
-            "playground",
-            [
-                GateCommand(
-                    "playground build", [NPM, "--prefix", "playground/web", "run", "build"]
-                ),
-                GateCommand("playground test", [NPM, "--prefix", "playground/web", "run", "test"]),
-            ],
-        )
-    )
+    # Sequential for the same reason as the Python mutation harnesses above: `playground test`
+    # invokes `mutate_quantitative.mjs` and `mutate_perceptual.mjs`, which rewrite files under
+    # `playground/web/src` on disk while running. Running `playground build` concurrently against
+    # those on-disk mutations races the build checks against transient mutant writes.
+    checks.append(_run("playground build", [NPM, "--prefix", "playground/web", "run", "build"]))
+    checks.append(_run("playground test", [NPM, "--prefix", "playground/web", "run", "test"]))
     checks.append(_secret_scan())
 
     pip_audit_optional = not (

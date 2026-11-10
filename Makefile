@@ -33,7 +33,7 @@ help:
 	@echo "  sft-preflight Validate SFT JSONL/config before launching Kaggle"
 	@echo "  coverage      Run tests with coverage using pyproject.toml policy"
 	@echo "  coverage-gate Run tests and FAIL under the 82% coverage floor"
-	@echo "  mutation-gate Run the 26 auto-apply mutants and FAIL if any survives"
+	@echo "  mutation-gate Run the 32 auto-apply mutants and FAIL if any survives"
 	@echo "  bench         Run pytest-benchmark suites"
 	@echo "  bench-free    Run the real-world benchmark scripts and regenerate reports"
 	@echo "  mutation      Run mutmut on dataforge/ (target: >=85%)"

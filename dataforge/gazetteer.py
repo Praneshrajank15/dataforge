@@ -133,19 +133,31 @@ class ReferenceGazetteer:
         cls,
         path: str | Path,
         *,
-        key_columns: Sequence[str],
-        value_columns: Sequence[str],
+        key_columns: Sequence[str] | None = None,
+        value_columns: Sequence[str] | None = None,
         name: str | None = None,
     ) -> ReferenceGazetteer:
-        """Load and validate a governed reference gazetteer from a UTF-8 CSV file."""
+        """Load and validate a governed reference gazetteer from a UTF-8 CSV file.
+
+        When ``key_columns`` and ``value_columns`` are omitted, the first CSV header
+        column is used as the determinant key and all remaining columns as dependent
+        value columns.
+        """
         csv_path = Path(path)
         with csv_path.open("r", encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
+            fieldnames = [str(f).strip() for f in (reader.fieldnames or []) if str(f).strip()]
             records = list(reader)
+        resolved_keys = list(key_columns) if key_columns else fieldnames[:1]
+        resolved_vals = (
+            list(value_columns)
+            if value_columns
+            else [col for col in fieldnames if col not in resolved_keys]
+        )
         return cls.from_records(
             records,
-            key_columns=key_columns,
-            value_columns=value_columns,
+            key_columns=resolved_keys,
+            value_columns=resolved_vals,
             name=name or csv_path.stem,
         )
 

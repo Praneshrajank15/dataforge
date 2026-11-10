@@ -242,6 +242,18 @@ MUTANTS: tuple[Mutant, ...] = (
         ),
         check="authority_is_entailed",
     ),
+    Mutant(
+        name="A16-journal-head-sha256-unchecked",
+        target=ATTESTATION,
+        old="if head_sha256 is not None and not _is_hex64(head_sha256):",
+        new="if False:",
+        tests=(VECTOR_TESTS,),
+        why=(
+            "a malformed non-hex64 journal.head_sha256 digest passes schema_complete without "
+            "rejection, leaving the hash-chain binding field unvalidated"
+        ),
+        check="schema_complete",
+    ),
 )
 
 

@@ -18,6 +18,7 @@ from dataforge import (
     ExternalFix,
     Issue,
     ProposedFix,
+    ReferenceGazetteer,
     RepairPipelineRequest,
     ReviewRanker,
     SafetyContext,
@@ -150,6 +151,8 @@ class TxnReceipt(BaseModel):
     fixes_count: int
     reason: str
     fixes: list[FixResult]
+    triage_clusters: list[dict[str, Any]] = Field(default_factory=list)
+    gazetteer_sha256: str | None = None
     machine_outcome: dict[str, Any] | None = None
     compact_digest: str = ""
     #: The portable in-toto/DSSE attestation over this repair, when one could be built.
@@ -339,6 +342,14 @@ def _load_optional_schema(raw_path: object) -> Schema | None:
     if not schema_path.exists():
         raise ValueError(f"Schema file does not exist: {schema_path}")
     return load_schema(schema_path)
+
+
+def _load_optional_gazetteer(raw_path: str | None) -> ReferenceGazetteer | None:
+    """Load an optional ReferenceGazetteer CSV path under the MCP root allowlist."""
+    if raw_path is None:
+        return None
+    gazetteer_path = _resolve_csv_path(raw_path)
+    return ReferenceGazetteer.from_csv(gazetteer_path)
 
 
 def _issue_to_result(issue: Issue) -> IssueResult:
@@ -638,6 +649,7 @@ def dataforge_apply_repairs(
     path: str,
     mode: Literal["dry_run", "apply"],
     schema_path: str | None = None,
+    gazetteer_path: str | None = None,
 ) -> TxnReceipt:
     """Detect, verify, and optionally apply DataForge repairs to a CSV file.
 
@@ -668,6 +680,7 @@ def dataforge_apply_repairs(
             mode=mode,
             schema=_load_optional_schema(schema_path),
             allow_llm=False,
+            gazetteer=_load_optional_gazetteer(gazetteer_path),
         )
     )
     receipt = result.receipt
@@ -697,6 +710,8 @@ def dataforge_apply_repairs(
         fixes_count=receipt.fixes_count,
         reason=receipt.reason,
         fixes=[_verified_fix_to_result(fix) for fix in result.fixes],
+        triage_clusters=[cluster.model_dump() for cluster in receipt.triage_clusters],
+        gazetteer_sha256=receipt.gazetteer_sha256,
         machine_outcome=machine_outcome,
         compact_digest=_compact_digest(
             tool="dataforge_apply_repairs",
@@ -743,6 +758,8 @@ class VerifyAndApplyReceipt(BaseModel):
     proposer: str
     applied_fixes: list[FixResult] = Field(default_factory=list)
     suggested_fixes: list[SuggestedFixResult] = Field(default_factory=list)
+    triage_clusters: list[dict[str, Any]] = Field(default_factory=list)
+    gazetteer_sha256: str | None = None
     proof_obligations: list[dict[str, Any]] = Field(default_factory=list)
     fixes_count: int
     issues_count: int
@@ -765,6 +782,7 @@ def dataforge_verify_and_apply(
     proposer: str = "external",
     confirm: bool = False,
     allow_unproven: bool = False,
+    gazetteer_path: str | None = None,
 ) -> VerifyAndApplyReceipt:
     """Verify externally-proposed cell fixes and apply only the proven ones.
 
@@ -786,6 +804,7 @@ def dataforge_verify_and_apply(
             "DATAFORGE_MCP_ENABLE_APPLY=1."
         )
     schema = _load_optional_schema(schema_path)
+    gazetteer = _load_optional_gazetteer(gazetteer_path)
     external_fixes = [
         ExternalFix(
             row=int(spec["row"]),
@@ -806,6 +825,7 @@ def dataforge_verify_and_apply(
             proposer=proposer,
             confirm_escalations=confirm,
             allow_unproven_autoapply=allow_unproven,
+            gazetteer=gazetteer,
         )
     )
     receipt = result.receipt
@@ -844,6 +864,8 @@ def dataforge_verify_and_apply(
             )
             for candidate in receipt.suggested_fixes
         ],
+        triage_clusters=[cluster.model_dump() for cluster in receipt.triage_clusters],
+        gazetteer_sha256=receipt.gazetteer_sha256,
         proof_obligations=[item.model_dump() for item in receipt.proof_obligations],
         fixes_count=receipt.fixes_count,
         issues_count=receipt.issues_count,

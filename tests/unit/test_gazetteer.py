@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from dataforge import (
+    ExternalFix,
     GazetteerConflictError,
     ReferenceGazetteer,
     VerifyAndApplyRequest,
@@ -115,3 +116,107 @@ class TestReferenceGazetteer:
         assert result.receipt.fixes_count == 2
         repaired = pd.read_csv(dirty_csv, dtype=str)
         assert list(repaired["city"]) == ["BIRMINGHAM", "BIRMINGHAM", "ATLANTA"]
+
+    def test_untrusted_coupled_batch_cannot_use_prior_verified_fix_as_false_witness(
+        self, tmp_path: Path
+    ) -> None:
+        """Defect 1B pin (M28): a singleton-group fix that passes the single-row loop
+        must not act as an 'unmodified' witness row on working_df to promote a coupled
+        untrusted batch into the same determinant group."""
+        from dataforge.detectors.base import FunctionalDependency, Schema
+
+        csv_path = tmp_path / "witness_smuggle.csv"
+        csv_path.write_text(
+            "id,zip,city\n1,35233,BIRMINGHAM\n2,99999,FAKECITY\n3,88888,FAKECITY\n",
+            encoding="utf-8",
+        )
+        schema = Schema(
+            columns={"id": "str", "zip": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+        )
+        result = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=[
+                    ExternalFix(row=1, column="zip", new_value="35233"),
+                    ExternalFix(row=2, column="zip", new_value="35233"),
+                    ExternalFix(row=0, column="city", new_value="FAKECITY"),
+                ],
+                mode="dry_run",
+                schema=schema,
+                proposer="untrusted_caller",
+                confirm_escalations=True,
+            )
+        )
+        # Fix 0 and Fix 1 must NOT be promoted via coupled batch verification using
+        # Fix 2's mutated working_df cell as a fake witness.
+        assert result.receipt.fixes_count == 1
+        assert len(result.receipt.suggested_fixes) == 2
+
+    def test_cli_repair_and_verify_apply_accept_gazetteer(self, tmp_path: Path) -> None:
+        """Work Package 2 pin: ReferenceGazetteer is wired into run_repair_pipeline and CLI."""
+        from dataforge import RepairPipelineRequest, run_repair_pipeline
+        from dataforge.detectors.base import FunctionalDependency, Schema
+
+        ref_csv = tmp_path / "gazetteer.csv"
+        ref_csv.write_text("zip,city\n35233,BIRMINGHAM\n30303,ATLANTA\n", encoding="utf-8")
+        dirty_csv = tmp_path / "dirty.csv"
+        dirty_csv.write_text(
+            "id,zip,city\n1,35233,BIRMINGHHAM\n2,35233,BIRMINGHM\n3,30303,ATLANTA\n",
+            encoding="utf-8",
+        )
+        gaz = ReferenceGazetteer.from_csv(ref_csv)
+        schema = Schema(
+            columns={"id": "str", "zip": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+        )
+        res = run_repair_pipeline(
+            RepairPipelineRequest(
+                source_path=dirty_csv,
+                mode="apply",
+                schema=schema,
+                gazetteer=gaz,
+                confirm_escalations=True,
+            )
+        )
+        assert res.receipt.applied is True
+        assert res.receipt.gazetteer_sha256 == gaz.sha256_digest
+        repaired = pd.read_csv(dirty_csv, dtype=str)
+        assert list(repaired["city"]) == ["BIRMINGHAM", "BIRMINGHAM", "ATLANTA"]
+
+    def test_gazetteer_protects_clean_minority_row_and_repairs_dirty_majority(
+        self, tmp_path: Path
+    ) -> None:
+        """Pass-2 pin (M30): when a group has 2 dirty rows ('BIRMINGHHAM') and 1 clean row
+        ('BIRMINGHAM'), and the ReferenceGazetteer maps zip=35233 -> 'BIRMINGHAM',
+        FDViolationRepairer must NOT fall through to the internal table majority on the
+        clean row and overwrite 'BIRMINGHAM' -> 'BIRMINGHHAM'. Instead it must leave the
+        clean row intact and repair the 2 dirty rows via the coupled pass."""
+        from dataforge import RepairPipelineRequest, run_repair_pipeline
+        from dataforge.detectors.base import FunctionalDependency, Schema
+
+        ref_csv = tmp_path / "gazetteer.csv"
+        ref_csv.write_text("zip,city\n35233,BIRMINGHAM\n", encoding="utf-8")
+        dirty_csv = tmp_path / "dirty.csv"
+        dirty_csv.write_text(
+            "id,zip,city\n1,35233,BIRMINGHHAM\n2,35233,BIRMINGHHAM\n3,35233,BIRMINGHAM\n",
+            encoding="utf-8",
+        )
+        gaz = ReferenceGazetteer.from_csv(ref_csv)
+        schema = Schema(
+            columns={"id": "str", "zip": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+        )
+        res = run_repair_pipeline(
+            RepairPipelineRequest(
+                source_path=dirty_csv,
+                mode="apply",
+                schema=schema,
+                gazetteer=gaz,
+                confirm_escalations=True,
+            )
+        )
+        assert res.receipt.applied is True
+        assert res.receipt.fixes_count == 2
+        repaired = pd.read_csv(dirty_csv, dtype=str)
+        assert list(repaired["city"]) == ["BIRMINGHAM", "BIRMINGHAM", "BIRMINGHAM"]

@@ -20,7 +20,9 @@ from rich.panel import Panel
 from dataforge.cli.common import load_schema, resolve_cli_path
 from dataforge.cli.emit import attest_result, result_json, write_attestation
 from dataforge.detectors.base import Schema
+from dataforge.gazetteer import ReferenceGazetteer
 from dataforge.schema_inference import ConstraintReviewArtifact, load_constraint_review_artifact
+from dataforge.ui.outcome import render_triage_clusters
 from dataforge.ui.repair_diff import render_repair_diff
 from dataforge.ui.trust_vocab import humanize_review_reason
 
@@ -79,6 +81,24 @@ def _resolve_constraints(
     if not resolved.exists():
         raise typer.BadParameter(f"Constraints file '{constraints_path}' does not exist.")
     return load_constraint_review_artifact(resolved)
+
+
+def _resolve_gazetteer(
+    gazetteer_path: Path | None,
+    key_columns: list[str] | None,
+    value_columns: list[str] | None,
+) -> ReferenceGazetteer | None:
+    """Resolve an optional ReferenceGazetteer CSV."""
+    if gazetteer_path is None:
+        return None
+    resolved = resolve_cli_path(gazetteer_path)
+    if not resolved.exists():
+        raise typer.BadParameter(f"Gazetteer file '{gazetteer_path}' does not exist.")
+    return ReferenceGazetteer.from_csv(
+        resolved,
+        key_columns=key_columns or None,
+        value_columns=value_columns or None,
+    )
 
 
 def _load_fixes(fixes_path: str) -> list[ExternalFix]:
@@ -192,6 +212,27 @@ def verify_apply(
             help="Write the portable attestation to this path so the proof can leave the machine.",
         ),
     ] = None,
+    gazetteer: Annotated[
+        Path | None,
+        typer.Option(
+            "--gazetteer",
+            help="Path to a governed reference gazetteer CSV for deterministic key->value lookup.",
+        ),
+    ] = None,
+    gazetteer_key: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--gazetteer-key",
+            help="Key column(s) in the reference gazetteer CSV (defaults to first column).",
+        ),
+    ] = None,
+    gazetteer_value: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--gazetteer-value",
+            help="Value column(s) in the reference gazetteer CSV (defaults to remaining columns).",
+        ),
+    ] = None,
 ) -> None:
     """Verify externally-proposed fixes through the shared gate and apply the proven ones."""
     if dry_run == apply:
@@ -205,6 +246,7 @@ def verify_apply(
         parsed_schema = _resolve_schema(schema)
         resolved_schema_path = resolve_cli_path(schema) if schema is not None else None
         constraints_artifact, _constraints_sha256 = _resolve_constraints(constraints)
+        resolved_gazetteer = _resolve_gazetteer(gazetteer, gazetteer_key, gazetteer_value)
         external_fixes = _load_fixes(fixes)
         resolved_path = resolve_cli_path(Path(path))
         if not resolved_path.exists():
@@ -226,6 +268,7 @@ def verify_apply(
                 proposer=proposer,
                 confirm_escalations=confirm_escalations,
                 allow_unproven_autoapply=allow_unproven,
+                gazetteer=resolved_gazetteer,
             )
         )
     except Exception as exc:
@@ -277,6 +320,7 @@ def verify_apply(
                 style="yellow",
             )
         )
+        render_triage_clusters(result.receipt.triage_clusters, output_console)
 
     if result.receipt.applied:
         output_console.print(

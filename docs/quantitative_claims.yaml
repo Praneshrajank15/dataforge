@@ -1941,9 +1941,9 @@ claims:
     pointer: /arms/armD/agreement_rate
     format: "{:.4f}"
     expect: "1.0000"
-    context: "35 of 35, agreement rate"
+    context: "36 of 36, agreement rate"
     note: >-
-      P12. Arm D over all 35 committed conformance vectors and all 13 normative checks.
+      P12. Arm D over all 36 committed conformance vectors and all 13 normative checks.
 
   - id: real_error_rt_ensemble_precision
     doc: docs/trust/real-error-detection-result.md

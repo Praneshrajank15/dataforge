@@ -16,7 +16,7 @@ import {
 } from "./components/primitives";
 import { ReceiptHandoff, ReceiptSummary } from "./components/receipt";
 import { CandidateRepairList, RepairComparison } from "./components/repairs";
-import { AttestationPanel, CertificatePanel, FailureList, HeldForReviewList } from "./components/trust";
+import { AttestationPanel, CertificatePanel, FailureList, HeldForReviewList, TriageClusterList } from "./components/trust";
 import { motionDurations } from "./motion";
 import { buildObservatoryView, humanizeVerifierVerdict, shortHash, strengthOf } from "./observatory";
 import type { SelectedEvidence } from "./observatory";
@@ -249,6 +249,7 @@ export function RepairsLens({
       />
       <VerificationStrengthLegend />
       <RepairComparison repairs={analysis.repairs} analysis={analysis} onSelect={onSelect} />
+      <TriageClusterList clusters={analysis.receipt.triage_clusters ?? []} />
       <HeldForReviewList items={analysis.receipt.suggested_fixes ?? []} />
       <CandidateRepairList candidates={analysis.receipt.candidate_repairs} />
       <FailureList failures={analysis.verification.failures} onSelect={onSelect} titleId="repair-failures-title" />

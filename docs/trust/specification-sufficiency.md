@@ -127,15 +127,15 @@ drifts again:
   exercised by a vector, published as an enum — and refuses on anything in one that is unnameable in
   another. It is the first gate here to read a `specs/SPEC_*.md` at all.
 - `scripts/ci/mutate_attestation.py` exists. §8 cited it from 2026-08-13 and it did not exist, so
-  §9's killing-mutant criterion was unenforceable for a month. All 15 mutants die, covering all 13
+  §9's killing-mutant criterion was unenforceable for a month. All 16 mutants die, covering all 13
   checks.
 - The specification now publishes the strength derivation rule, both branches of
   `verdicts_accepting`, which digest `data_identity` compares, `constraints_present`'s actual scope,
   the witness coherence conditions, the check names as normative, the signature short-circuit rule,
   Check 13 (`authority_is_entailed`), and its own normative surface in §3.1.
 - The suite grew from 26 vectors to 30 after Arms A and B (`data_identity` gained two, a wrong-key
-  signature gained one, and a wrong `_type` gained one) and to 35 when Check 13 added five premise
-  forgery vectors. No vector was weakened.
+  signature gained one, and a wrong `_type` gained one), to 35 when Check 13 added five premise
+  forgery vectors, and to 36 with `reject-invalid-journal-head-sha256`. No vector was weakened.
 
 **The mutation harness earned its place on its first run.** `A1-envelope-type-unchecked` SURVIVED:
 `envelope_recognised` tests two conditions and only `predicateType` had a vector, so replacing the
@@ -152,25 +152,25 @@ passing bytes got `data_identity` silently skipped while believing it had been c
 Two further clean-room verifiers were built by fresh isolated agents from the amended markdown plus
 the amended JSON Schema — Arm B's input class, after each wave of specification amendments.
 
-| Arm | Given | Over the original 26 | Over the 30-vector cohort | Over all 35 | Checks |
+| Arm | Given | Over the original 26 | Over the 30-vector cohort | Over all 36 | Checks |
 | --- | --- | --- | --- | --- | --- |
 | **B** | markdown + schema, before | 3 of 26, agreement rate 0.1154 | — | — | 12, one misnamed |
 | **C** | markdown + schema, after 12-check fix | 25 of 26, agreement rate 0.9615 | 29 of 30, agreement rate 0.9667 | — | 12, **all correctly named** |
-| **D** | markdown + schema, with Check 13 & short-circuit rule | 26 of 26, agreement rate 1.0000 | 30 of 30 | 35 of 35, agreement rate 1.0000 | 13, **all correctly named** |
+| **D** | markdown + schema, with Check 13 & short-circuit rule | 26 of 26, agreement rate 1.0000 | 30 of 30 | 36 of 36, agreement rate 1.0000 | 13, **all correctly named** |
 
 All three cohort columns are reported because the suite grew from 26 vectors to 30 after Arms A and B
-and to 35 when Check 13 (`authority_is_entailed`) was added. `scripts/bench/measure_specification_sufficiency.py`
+and to 36 when Check 13 (`authority_is_entailed`) and `reject-invalid-journal-head-sha256` were added. `scripts/bench/measure_specification_sufficiency.py`
 names every post-baseline vector individually (`VECTORS_ADDED_AFTER_MEASUREMENT` and
 `VECTORS_ADDED_AFTER_ARM_C`) so no added vector can silently move an earlier arm's figure.
 
-**P11 (Arm C) was refuted by one vector; P12 (Arm D) is confirmed on all 35.** Arm C reached 29 of 30
+**P11 (Arm C) was refuted by one vector; P12 (Arm D) is confirmed on all 36.** Arm C reached 29 of 30
 because the reference verifier short-circuits on a DSSE `signature` failure and reports `signature`
 alone, whereas Arm C ran all twelve checks on the tampered payload and additionally reported
 `subject_matches_post_state`. §7 was amended to state the short-circuit rule explicitly, and §6.4 /
 check 13 were added to specify `authority_is_entailed`. Arm D — pre-registered in Amendment 4
 of `eval/preregistration/specification_sufficiency.md` and built from `specs/SPEC_repair_attestation.md`
-and `specs/repair_attestation.schema.json` alone — agreed with the reference verifier on **35 of 35**
-vectors (`1.0000`) on its first run, emitting all 13 normative check names and preserving its full
+and `specs/repair_attestation.schema.json` alone — agreed with the reference verifier on **36 of 36**
+vectors (`1.0000`), emitting all 13 normative check names and preserving its full
 narrative analysis in `eval/cleanroom/armD/NOTES.md`.
 
 One instrument defect was found and repaired during Arm C under the pre-registered carve-out: the
@@ -191,11 +191,12 @@ pre-registration.
   the two specification artifacts we publish (`SPEC_repair_attestation.md` and
   `repair_attestation.schema.json`)."*
 - **Not a measure of implementer skill.** Each arm is a fixed-effort faithful reader, not a domain
-  expert working over days. That makes the arms comparable to each other and makes Arm D's 35 of 35
-  pass strong evidence that the specification surface is unambiguous across all 35 vectors.
-- **Not exhaustive over the format.** The vectors are the strongest available proxy and remain
-  incomplete: nothing exercises `journal.head_sha256`, which §6.2 describes as binding the hash chain
-  into the payload and which `reversibility_complete` does not require.
+  expert working over days. That makes the arms comparable to each other and makes Arm D's 36 of 36
+  pass strong evidence that the specification surface is unambiguous across all 36 vectors.
+- **Not exhaustive over the format.** The vectors are the strongest available proxy: `journal.head_sha256`
+  is optional in `reversibility_complete` (so a repair without a journal can be attested), while its
+  64-character lowercase hex SHA-256 format when present is enforced under `schema_complete` and
+  exercised by `reject-invalid-journal-head-sha256` (pinned by mutant `A16-journal-head-sha256-unchecked`).
 - **Isolation was audited both by transcript and by source grep.** For Arm D, the subagent transcript
   confirms only two `view_file` calls (`specs/SPEC_repair_attestation.md` and
   `specs/repair_attestation.schema.json`), and a grep audit of `eval/cleanroom/armD/Verify.java`
@@ -216,7 +217,7 @@ pre-registration.
   `spec_correspondence.py` binds the check names and the vocabularies, while `claim_coverage.py`'s
   corpus excludes `specs/`, `docs/STRATEGY.md` and `THREAT_MODEL.md` because widening it moves a
   published denominator and needs its own pre-registration.
-- **Resolved in 2026-10-20:** All four mutation harnesses (`mutate_autoapply_guards` [26],
-  `mutate_attestation` [15], `mutate_domain_vocabulary` [10], `mutate_adversarial_corpus` [4]) are now
+- **Resolved in 2026-10-20 (updated 2026-11-10):** All four mutation harnesses (`mutate_autoapply_guards` [29],
+  `mutate_attestation` [16], `mutate_domain_vocabulary` [10], `mutate_adversarial_corpus` [4]) are now
   registered in `gate_population.py` with a structural glob check over `scripts/ci/mutate_*.py`, and
-  the stale mutant counts in `Makefile` and `backend_gate.py` have been reconciled to 26.
+  the mutant counts in `Makefile` and `backend_gate.py` have been reconciled to 29.

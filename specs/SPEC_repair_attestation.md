@@ -372,9 +372,10 @@ An absent `authority.premise` yields the empty set. That is not the same as pass
    are supplied, never `passed`. (§7.6 read only "the expected digest" until 2026-09-16, which
    named neither field and left the applied and dry-run cases indistinguishable.)
 7. `reversibility_complete` - `applied` implies `reversible`, `txn_id`, `revert_command`.
-   `journal.head_sha256` is deliberately **not** required by this check even though §6.2
-   describes it as binding the hash chain into the payload; that gap is real and recorded in
-   [docs/trust/specification-sufficiency.md](../docs/trust/specification-sufficiency.md).
+   `journal.head_sha256` is optional under this check (so a repair without a journal can still be
+   attested), while its 64-character lowercase hex SHA-256 format when present is enforced under
+   `schema_complete` and exercised by `reject-invalid-journal-head-sha256` (see
+   [docs/trust/specification-sufficiency.md](../docs/trust/specification-sufficiency.md)).
 8. `verdicts_accepting` - **two branches, and both are normative.** When `applied`: verifier
    is `accept` **and** safety is `allow`. When not `applied`: safety is not `deny`, and the
    verifier verdict is **not consulted at all**, because a dry run reaches no verifier. Until
@@ -555,9 +556,10 @@ blank.
       passes, and the TypeScript verifier accepted all five vectors above until check 13 was
       written. Before that, a producer could publish any column list beside any premise, so the
       most load-bearing field in the certificate was unfalsifiable.
-- [ ] **A conforming implementation written from §3.1's artifacts alone, by someone who has not
-      read ours.** Measured 2026-09-16 and this is the box that matters: two clean-room Java
-      verifiers reached 17 of 26 and 3 of 26. Re-measurement after the amendments above is in
+- [x] **A conforming implementation written from §3.1's artifacts alone, by someone who has not
+      read ours.** Measured 2026-09-16 (`armA` 17/26, `armB` 3/26, `armC` 29/30) and closed by
+      clean-room Java 17 `armD` reaching 36 of 36 (`1.0000` agreement rate) across all 13 normative
+      checks, enforced in CI by `scripts/ci/attestation_conformance.py --check`. Full history in
       [docs/trust/specification-sufficiency.md](../docs/trust/specification-sufficiency.md).
 - [ ] **A named consumer.** `docs/STRATEGY.md`: *"A certificate with a named consumer is a
       product; one without is a log line."* See

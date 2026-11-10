@@ -2,7 +2,7 @@ import { DataForgeClient } from "../api";
 import { GuardrailVerdictPanel, WouldApplyList } from "../components/agent";
 import { BackendStatus } from "../components/mission";
 import { EvidenceNote, LoadingState, ProblemBanner } from "../components/primitives";
-import { AttestationPanel, CertificatePanel, HeldForReviewList } from "../components/trust";
+import { AttestationPanel, CertificatePanel, HeldForReviewList, TriageClusterList } from "../components/trust";
 import { parseCsvPreview, validateCsvFile } from "../csv";
 import { buildGuardrailVerdict } from "../observatory";
 import type { ProductRouteId } from "../routes";
@@ -352,6 +352,7 @@ export function GuardrailPage({
         <>
           <GuardrailVerdictPanel verdict={verdict} />
           <WouldApplyList fixes={result.would_apply} />
+          <TriageClusterList clusters={result.receipt.triage_clusters ?? []} />
           <HeldForReviewList items={result.receipt.suggested_fixes ?? []} />
           <CertificatePanel
             certificate={result.certificate}

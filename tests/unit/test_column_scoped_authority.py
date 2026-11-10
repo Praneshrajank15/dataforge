@@ -265,6 +265,7 @@ class TestOneConstraintDoesNotGrantBlanketAuthority:
             )
 
             assert result.receipt.applied is False
+            assert result.receipt.suggested_fixes[0].review_reason == "floor_cannot_verify"
             assert source.read_bytes() == _CSV, (
                 "accepting one constraint on 'id' granted proven status to a fix on 'city'"
             )
@@ -322,4 +323,51 @@ class TestOneConstraintDoesNotGrantBlanketAuthority:
             )
 
             assert result.receipt.applied is False
+            assert (
+                result.receipt.suggested_fixes[0].review_reason == "mined_constraint_not_declared"
+            )
             assert source.read_bytes() == _CSV
+
+    def test_verify_and_apply_stamps_per_column_strength_under_allow_unproven_autoapply(
+        self,
+    ) -> None:
+        """Defect 1A pin (M27): when a schema covers 'id' ('int') but not 'city', and
+        allow_unproven_autoapply=True lets both fixes apply, the covered column fix is
+        stamped 'proven' while the uncovered column fix is stamped 'plausibility_only'."""
+        from dataforge.attestation import attest_repair
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "t.csv"
+            source.write_bytes(_CSV)
+            schema = Schema(columns={"id": "int"})
+
+            result = verify_and_apply(
+                VerifyAndApplyRequest(
+                    source_path=source,
+                    fixes=[
+                        ExternalFix(row=0, column="id", new_value="99"),
+                        ExternalFix(row=0, column="city", new_value="Cambridge"),
+                    ],
+                    mode="apply",
+                    schema=schema,
+                    confirm_escalations=True,
+                    allow_unproven_autoapply=True,
+                )
+            )
+
+            assert result.receipt.applied is True
+            by_col = {fix.column: fix for fix in result.receipt.applied_fixes}
+            assert by_col["id"].verification_strength == "proven"
+            assert by_col["city"].verification_strength == "plausibility_only"
+
+            emission = attest_repair(
+                result.receipt.model_dump(mode="json"),
+                subject_name="t.csv",
+                tool_version="0.1.0",
+                produced_at="2026-11-10T00:00:00Z",
+                constraints={"columns": {"id": "int"}},
+                authority_schema=schema,
+            )
+            payload = emission.as_dict()
+            assert payload.get("attestation") is None
+            assert "strength_is_earned" in str(payload.get("attestation_unavailable", ""))

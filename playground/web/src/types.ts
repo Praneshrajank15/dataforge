@@ -257,6 +257,22 @@ export interface ProofObligation {
   unsat_core: string[];
 }
 
+export interface CausalCluster {
+  cluster_id: string;
+  detector_id: string;
+  column: string;
+  determinant_columns?: string[];
+  determinant_values?: Array<[string, string]>;
+  distinct_old_values?: string[];
+  new_value: string;
+  member_rows: number[];
+  member_count: number;
+  min_confidence: number;
+  max_confidence: number;
+  provenances?: string[];
+  summary: string;
+}
+
 export interface RepairJournal {
   txn_id: string;
   created_at: string;
@@ -290,12 +306,16 @@ export interface RepairReceipt {
   suggested_fixes?: CandidateRepair[];
   proof_obligations: ProofObligation[];
   accepted_constraint_ids: string[];
+  authoritative_columns?: string[];
   constraints_artifact_sha256?: string | null;
   patch_plan_sha256?: string | null;
+  gazetteer_sha256?: string | null;
   revert_command?: string | null;
   review_ranking?: ReviewRankedCell[];
+  triage_clusters?: CausalCluster[];
   limitations: string[];
   reason: string;
+  machine_outcome?: Record<string, unknown>;
 }
 
 export interface VerificationSummary {

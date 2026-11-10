@@ -477,7 +477,7 @@ function assertCurrent(filePath, nextBody) {
   if (!existsSync(filePath)) {
     throw new Error(`${filePath} is missing. Run npm run colors.`);
   }
-  const current = readFileSync(filePath, "utf8");
+  const current = readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
   if (current !== nextBody) {
     throw new Error(`${filePath} is out of date. Run npm run colors.`);
   }

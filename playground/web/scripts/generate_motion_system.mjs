@@ -1,4 +1,4 @@
-﻿import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -121,7 +121,7 @@ function assertCurrent(filePath, nextBody) {
   if (!existsSync(filePath)) {
     throw new Error(`${filePath} is missing. Run npm run motion.`);
   }
-  if (readFileSync(filePath, "utf8") !== nextBody) {
+  if (readFileSync(filePath, "utf8").replace(/\r\n/g, "\n") !== nextBody) {
     throw new Error(`${filePath} is out of date. Run npm run motion.`);
   }
 }

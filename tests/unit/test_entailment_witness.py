@@ -287,6 +287,35 @@ class TestLabels:
         assert fd_label(_fd("state", "city")) == "state -> city"
         assert fd_label(FunctionalDependency(determinant=["a", "b"], dependent="c")) == "a + b -> c"
 
+    def test_witnesses_for_applied_fixes_refuses_witness_when_new_value_differs_from_pre_majority(
+        self, tmp_path: object
+    ) -> None:
+        """Pass-2 pin (M31): witnesses_for_applied_fixes must not attach a pre-repair majority
+        witness when the applied fix's new_value differs from the pre-repair internal majority
+        (e.g. when a gazetteer or coupled batch repairs all rows to 'CORRECT' despite a
+        pre-repair 2-of-3 'WRONG_MAJ' majority)."""
+        from pathlib import Path
+
+        from dataforge.detectors.base import Schema
+        from dataforge.witness import witnesses_for_applied_fixes
+
+        post_csv = Path(str(tmp_path)) / "post.csv"
+        post_csv.write_text(
+            "zip,city\n35233,CORRECT\n35233,CORRECT\n35233,CORRECT\n",
+            encoding="utf-8",
+        )
+        applied_fixes = [
+            {"row": 0, "column": "city", "old_value": "TYPO_A", "new_value": "CORRECT"},
+            {"row": 1, "column": "city", "old_value": "WRONG_MAJ", "new_value": "CORRECT"},
+            {"row": 2, "column": "city", "old_value": "WRONG_MAJ", "new_value": "CORRECT"},
+        ]
+        schema = Schema(
+            columns={"zip": "str", "city": "str"},
+            functional_dependencies=(_fd("zip", "city"),),
+        )
+        witnesses = witnesses_for_applied_fixes(post_csv, applied_fixes, schema)
+        assert witnesses == {}
+
 
 class TestTheWitnessCannotDecideAnything:
     """Criterion F3, as a test rather than a promise.

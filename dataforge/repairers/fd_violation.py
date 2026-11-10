@@ -61,10 +61,12 @@ class FDViolationRepairer:
         cache_dir: Path | None,
         allow_llm: bool = False,
         model: str | None = None,
+        gazetteer: object | None = None,
     ) -> None:
         self._cache_dir = cache_dir
         self._allow_llm = allow_llm
         self._model = model or _resolve_model()
+        self._gazetteer = gazetteer
         # One index per repairer instance, i.e. per repair pass. Nothing is shared across passes,
         # so a cached grouping cannot outlive the table it describes.
         self._group_index = DeterminantGroupIndex()
@@ -129,6 +131,20 @@ class FDViolationRepairer:
             return None
 
         rejected = frozenset[str]() if retry_context is None else retry_context.rejected_values
+
+        if self._gazetteer is not None:
+            key_cols = getattr(self._gazetteer, "key_columns", ())
+            lookup_fn = getattr(self._gazetteer, "lookup", None)
+            present_cols = set(column_names(df))
+            if callable(lookup_fn) and key_cols and set(key_cols).issubset(present_cols):
+                key_tuple = tuple(cell_value(df, issue.row, col).strip() for col in key_cols)
+                ref = lookup_fn(key_tuple)
+                if isinstance(ref, dict) and issue.column in ref:
+                    ref_val = ref[issue.column]
+                    old_val = cell_value(df, issue.row, issue.column)
+                    if ref_val != old_val and ref_val not in rejected:
+                        return self._build_fix(issue, old_val, ref_val, "deterministic")
+                    return None
 
         applicable: list[tuple[FunctionalDependency, list[dict[str, str]], Counter[str]]] = []
         for fd in schema.functional_dependencies:

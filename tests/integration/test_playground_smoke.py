@@ -455,6 +455,9 @@ def test_analyze_hospital_returns_proof_loop_payload(client: TestClient) -> None
     assert "root_causes" in body["receipt"]
     assert "candidate_repairs" in body["receipt"]
     assert "proof_obligations" in body["receipt"]
+    assert "authoritative_columns" in body["receipt"]
+    assert "triage_clusters" in body["receipt"]
+    assert "machine_outcome" in body["receipt"]
     assert "limitations" in body["receipt"]
     assert (
         body["apply_handoff"]["dry_run_command"]

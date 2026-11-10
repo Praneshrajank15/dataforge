@@ -624,6 +624,18 @@ def build_vectors() -> dict[str, dict[str, Any]]:
         expect_failures=["signature"],
     )
 
+    # `journal.head_sha256` -- optional in `reversibility_complete` (so a repair without a journal
+    # can still be attested), but when present it must be a 64-character lowercase hex SHA-256
+    # digest under `schema_complete`. Until 2026-11-10 no vector exercised `journal.head_sha256`.
+    invalid_journal = _base_predicate()
+    invalid_journal["journal"]["head_sha256"] = "not-a-hex64-digest"
+    add(
+        "reject-invalid-journal-head-sha256",
+        _statement(invalid_journal),
+        expect_ok=False,
+        expect_failures=["schema_complete"],
+    )
+
     return vectors
 
 

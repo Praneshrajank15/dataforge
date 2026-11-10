@@ -67,3 +67,31 @@ class TestCausalClusterTriage:
         assert bhm.determinant_values == (("zip", "35233"),)
         assert bhm.distinct_old_values == ("BIRMINGHHAM", "BIRMINGHM")
         assert "where (zip='35233')" in bhm.summary
+
+    def test_repair_receipt_populates_triage_clusters_on_held_fixes(self, tmp_path: object) -> None:
+        from pathlib import Path
+
+        from dataforge import ExternalFix, VerifyAndApplyRequest, verify_and_apply
+        from dataforge.ui.outcome import triage_cluster_lines
+
+        tpath = Path(str(tmp_path)) / "held_clusters.csv"
+        tpath.write_text(
+            "id,zip,city\n1,35233,BIRMINGHHAM\n2,35233,BIRMINGHM\n3,30303,ATLANTA\n",
+            encoding="utf-8",
+        )
+        result = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=tpath,
+                fixes=[
+                    ExternalFix(row=0, column="city", new_value="BIRMINGHAM"),
+                    ExternalFix(row=1, column="city", new_value="BIRMINGHAM"),
+                ],
+                mode="dry_run",
+            )
+        )
+        assert len(result.receipt.triage_clusters) == 1
+        cluster = result.receipt.triage_clusters[0]
+        assert cluster.member_count == 2
+        assert cluster.new_value == "BIRMINGHAM"
+        lines = triage_cluster_lines(result.receipt.triage_clusters)
+        assert any("BIRMINGHAM" in line for line in lines)

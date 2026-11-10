@@ -13,13 +13,16 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataforge.engine.repair import CandidateFix
 from dataforge.repairers.base import ProposedFix
 from dataforge.table import TableLike, cell_value, column_names, row_count
 from dataforge.verifier.schema import Schema
+
+if TYPE_CHECKING:
+    from dataforge.engine.repair import CandidateFix
 
 __all__ = [
     "CausalCluster",
@@ -61,7 +64,9 @@ class ClusterCompressionReport(BaseModel):
 
 def _normalize_item(item: ProposedFix | CandidateFix) -> CandidateFix:
     if isinstance(item, ProposedFix):
-        return CandidateFix.from_proposed(item)
+        from dataforge.engine.repair import CandidateFix as _CandidateFix
+
+        return _CandidateFix.from_proposed(item)
     return item
 
 

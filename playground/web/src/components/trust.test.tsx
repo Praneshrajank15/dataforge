@@ -22,6 +22,7 @@ import {
   CertificatePanel,
   HeldForReviewList,
   ProofAttribution,
+  TriageClusterList,
   TrustVerdictPanel,
 } from "./trust";
 
@@ -253,7 +254,7 @@ describe("AttestationPanel", () => {
     expect(
       screen.getByRole("heading", { name: "Browser verified 11/11 normative checks" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("client-verified ? 1 skipped")).toBeInTheDocument();
+    expect(screen.getByText("client-verified · 1 skipped")).toBeInTheDocument();
     const skippedLabel = screen.getByText("witness is coherent (skipped)");
     expect(skippedLabel.closest("li")?.className).toContain("certificate-check--skipped");
     expect(skippedLabel.closest("li")?.className).not.toContain("certificate-check--ok");
@@ -333,6 +334,57 @@ describe("HeldForReviewList", () => {
   it("renders nothing when nothing is held, rather than an empty queue", () => {
     const { container } = render(<HeldForReviewList items={[]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("TriageClusterList", () => {
+  it("renders nothing when only singleton clusters exist, avoiding duplicate single-cell cards", () => {
+    const { container } = render(
+      <TriageClusterList
+        clusters={[
+          {
+            cluster_id: "0123456789ab",
+            detector_id: "fd_violation",
+            column: "city",
+            new_value: "BIRMINGHAM",
+            member_rows: [0],
+            member_count: 1,
+            min_confidence: 1.0,
+            max_confidence: 1.0,
+            summary: "1 row",
+          },
+        ]}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders grouped multi-row causal clusters when member_count > 1", () => {
+    render(
+      <TriageClusterList
+        clusters={[
+          {
+            cluster_id: "abcdef012345",
+            detector_id: "fd_violation",
+            column: "city",
+            determinant_columns: ["zip"],
+            determinant_values: [["zip", "35233"]],
+            distinct_old_values: ["BIRMINGHHAM", "BIRMINGHM"],
+            new_value: "BIRMINGHAM",
+            member_rows: [0, 1],
+            member_count: 2,
+            min_confidence: 1.0,
+            max_confidence: 1.0,
+            provenances: ["deterministic"],
+            summary: "2 rows where zip='35233' -> city='BIRMINGHAM'",
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Grouped multi-row proposals" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/2 rows where zip='35233'/)).toBeInTheDocument();
   });
 });
 

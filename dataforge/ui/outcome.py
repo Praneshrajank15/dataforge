@@ -213,3 +213,37 @@ def render_held_fixes(
         return False
     console.print(Panel("\n".join(lines), title=title, style="yellow"))
     return True
+
+
+def triage_cluster_lines(triage_clusters: object, *, limit: int = 8) -> list[str]:
+    """Build human summary lines for rule-level ``CausalCluster`` objects."""
+    if not isinstance(triage_clusters, (list, tuple)) or not triage_clusters:
+        return []
+
+    lines: list[str] = []
+    for item in triage_clusters[: max(1, limit)]:
+        summary = getattr(item, "summary", None)
+        if summary is None and isinstance(item, dict):
+            raw = item.get("summary")
+            summary = raw if isinstance(raw, str) else None
+        if summary:
+            lines.append(f"• {summary}")
+    remaining = len(triage_clusters) - len(lines)
+    if remaining > 0:
+        lines.append(f"… and {remaining} more causal cluster(s) (see --json).")
+    return lines
+
+
+def render_triage_clusters(
+    triage_clusters: object,
+    console: Console,
+    *,
+    title: str = "Causal Triage Clusters",
+    limit: int = 8,
+) -> bool:
+    """Render compressed causal determinant clusters to ``console``."""
+    lines = triage_cluster_lines(triage_clusters, limit=limit)
+    if not lines:
+        return False
+    console.print(Panel("\n".join(lines), title=title, style="cyan"))
+    return True

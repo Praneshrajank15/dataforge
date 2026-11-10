@@ -545,6 +545,93 @@
         "title": "CandidateRepairView",
         "type": "object"
       },
+      "CausalClusterView": {
+        "description": "One causal rule-level cluster aggregating identical determinant/target proposals.",
+        "properties": {
+          "cluster_id": {
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "determinant_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Determinant Columns",
+            "type": "array"
+          },
+          "determinant_values": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Determinant Values",
+            "type": "array"
+          },
+          "distinct_old_values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Distinct Old Values",
+            "type": "array"
+          },
+          "max_confidence": {
+            "title": "Max Confidence",
+            "type": "number"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "member_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Member Rows",
+            "type": "array"
+          },
+          "min_confidence": {
+            "title": "Min Confidence",
+            "type": "number"
+          },
+          "new_value": {
+            "title": "New Value",
+            "type": "string"
+          },
+          "provenances": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provenances",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "detector_id",
+          "column",
+          "new_value",
+          "member_count",
+          "min_confidence",
+          "max_confidence",
+          "summary"
+        ],
+        "title": "CausalClusterView",
+        "type": "object"
+      },
       "CertificateCheckView": {
         "description": "One independently re-checked claim from the trust certificate.",
         "properties": {
@@ -1446,6 +1533,13 @@
             "title": "Applied Fixes",
             "type": "array"
           },
+          "authoritative_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authoritative Columns",
+            "type": "array"
+          },
           "candidate_provenance": {
             "items": {
               "type": "string"
@@ -1479,6 +1573,17 @@
             "title": "Fixes Count",
             "type": "integer"
           },
+          "gazetteer_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gazetteer Sha256"
+          },
           "independent_verification": {
             "default": "not_run",
             "title": "Independent Verification",
@@ -1494,6 +1599,11 @@
             },
             "title": "Limitations",
             "type": "array"
+          },
+          "machine_outcome": {
+            "additionalProperties": true,
+            "title": "Machine Outcome",
+            "type": "object"
           },
           "mode": {
             "title": "Mode",
@@ -1583,6 +1693,13 @@
               "$ref": "#/components/schemas/CandidateRepairView"
             },
             "title": "Suggested Fixes",
+            "type": "array"
+          },
+          "triage_clusters": {
+            "items": {
+              "$ref": "#/components/schemas/CausalClusterView"
+            },
+            "title": "Triage Clusters",
             "type": "array"
           },
           "txn_id": {

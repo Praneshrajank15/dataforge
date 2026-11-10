@@ -511,6 +511,24 @@ class ProofObligationView(BaseModel):
     unsat_core: list[str] = Field(default_factory=list)
 
 
+class CausalClusterView(BaseModel):
+    """One causal rule-level cluster aggregating identical determinant/target proposals."""
+
+    cluster_id: str
+    detector_id: str
+    column: str
+    determinant_columns: list[str] = Field(default_factory=list)
+    determinant_values: list[list[str]] = Field(default_factory=list)
+    distinct_old_values: list[str] = Field(default_factory=list)
+    new_value: str
+    member_rows: list[int] = Field(default_factory=list)
+    member_count: int
+    min_confidence: float
+    max_confidence: float
+    provenances: list[str] = Field(default_factory=list)
+    summary: str
+
+
 class RepairJournalView(BaseModel):
     """Redacted dry-run transaction journal."""
 
@@ -548,12 +566,16 @@ class RepairReceiptView(BaseModel):
     suggested_fixes: list[CandidateRepairView] = Field(default_factory=list)
     proof_obligations: list[ProofObligationView] = Field(default_factory=list)
     accepted_constraint_ids: list[str]
+    authoritative_columns: list[str] = Field(default_factory=list)
     constraints_artifact_sha256: str | None = None
     patch_plan_sha256: str | None = None
+    gazetteer_sha256: str | None = None
     revert_command: str | None = None
     review_ranking: list[ReviewRankedCellView] = Field(default_factory=list)
+    triage_clusters: list[CausalClusterView] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     reason: str
+    machine_outcome: dict[str, Any] = Field(default_factory=dict)
 
 
 class VerificationSummary(BaseModel):
@@ -1543,8 +1565,10 @@ def _receipt_view(receipt: Any) -> RepairReceiptView:
             for obligation in receipt.proof_obligations
         ],
         accepted_constraint_ids=list(receipt.accepted_constraint_ids),
+        authoritative_columns=list(getattr(receipt, "authoritative_columns", [])),
         constraints_artifact_sha256=receipt.constraints_artifact_sha256,
         patch_plan_sha256=receipt.patch_plan_sha256,
+        gazetteer_sha256=getattr(receipt, "gazetteer_sha256", None),
         revert_command=receipt.revert_command,
         review_ranking=[
             ReviewRankedCellView(
@@ -1555,8 +1579,27 @@ def _receipt_view(receipt: Any) -> RepairReceiptView:
             )
             for cell in getattr(receipt, "review_ranking", [])
         ],
+        triage_clusters=[
+            CausalClusterView(
+                cluster_id=cluster.cluster_id,
+                detector_id=cluster.detector_id,
+                column=cluster.column,
+                determinant_columns=list(cluster.determinant_columns),
+                determinant_values=[[k, v] for k, v in cluster.determinant_values],
+                distinct_old_values=list(cluster.distinct_old_values),
+                new_value=cluster.new_value,
+                member_rows=list(cluster.member_rows),
+                member_count=cluster.member_count,
+                min_confidence=cluster.min_confidence,
+                max_confidence=cluster.max_confidence,
+                provenances=list(cluster.provenances),
+                summary=cluster.summary,
+            )
+            for cluster in getattr(receipt, "triage_clusters", [])
+        ],
         limitations=list(receipt.limitations),
         reason=receipt.reason,
+        machine_outcome=dict(getattr(receipt, "machine_outcome", {})),
     )
 
 
@@ -2094,6 +2137,8 @@ def _verify_fixes_upload(
         constraints_artifact = _artifact_with_accepted_ids(
             pending_artifact, accepted_constraint_ids
         )
+        constraints_payload = dump_constraint_review_artifact(constraints_artifact).encode("utf-8")
+        constraints_sha256 = hashlib.sha256(constraints_payload).hexdigest()
 
         result = verify_and_apply(
             VerifyAndApplyRequest(
@@ -2102,6 +2147,7 @@ def _verify_fixes_upload(
                 mode="dry_run",
                 schema=_declared_schema_for_sample(declared_schema) if declared_schema else None,
                 constraints=constraints_artifact,
+                constraints_artifact_sha256=constraints_sha256,
                 proposer=proposer,
                 confirm_escalations=confirm_escalations,
                 allow_unproven_autoapply=allow_unproven,

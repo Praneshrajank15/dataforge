@@ -182,3 +182,20 @@ def test_allow_unproven_optin_applies_but_records_plausibility(tmp_path: Path) -
     assert any(
         c.name == "auto_apply_is_proven_deterministic" and not c.ok for c in verification.checks
     )
+
+
+def test_verify_and_apply_records_patch_plan_and_constraints_hashes(tmp_path: Path) -> None:
+    source = _csv(tmp_path)
+    result = verify_and_apply(
+        VerifyAndApplyRequest(
+            source_path=source,
+            fixes=[ExternalFix(row=0, column="score", new_value="15")],
+            mode="dry_run",
+            schema=_SCHEMA,
+            constraints_artifact_sha256="a" * 64,
+            confirm_escalations=True,
+        )
+    )
+    assert result.receipt.patch_plan_sha256 is not None
+    assert len(result.receipt.patch_plan_sha256) == 64
+    assert result.receipt.constraints_artifact_sha256 == "a" * 64

@@ -44,6 +44,7 @@ def build_repairers(
     allow_entity_consensus: bool = False,
     corrector_pool_constrained: bool = False,
     corrector_structured: bool = False,
+    gazetteer: object | None = None,
 ) -> dict[str, Repairer]:
     """Construct the default repairer registry.
 
@@ -91,6 +92,7 @@ def build_repairers(
             cache_dir=cache_dir,
             allow_llm=allow_llm,
             model=model,
+            gazetteer=gazetteer,
         ),
         "missing_value": MissingValueRepairer(),
     }

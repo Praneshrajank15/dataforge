@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3223,
-    "node_ids_sha256": "f22cef1466c30082931f67842328b1a28429c395622bc4c9d09b05e3c85be73f",
+    "node_id_count": 3232,
+    "node_ids_sha256": "bc2e08198d2eaa55f8c67020604c22a2d59d2b7143bf264695289a1680d68984",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -571,6 +571,7 @@
       "tests/unit/test_attestation_vectors.py::test_vector[reject-extra-subject-naming-a-different-artifact]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-foreign-subject-listed-first]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-honest-downgrade-must-not-be-upgraded]",
+      "tests/unit/test_attestation_vectors.py::test_vector[reject-invalid-journal-head-sha256]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-missing-tool-version]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-missing-verification-strength]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-premise-with-an-unrecognised-key]",
@@ -1225,6 +1226,7 @@
       "tests/unit/test_column_scoped_authority.py::TestOneConstraintDoesNotGrantBlanketAuthority::test_c4_refuses_the_covered_column_too_when_the_authority_is_mined",
       "tests/unit/test_column_scoped_authority.py::TestOneConstraintDoesNotGrantBlanketAuthority::test_fix_on_the_covered_column_still_applies",
       "tests/unit/test_column_scoped_authority.py::TestOneConstraintDoesNotGrantBlanketAuthority::test_fix_on_uncovered_column_is_held",
+      "tests/unit/test_column_scoped_authority.py::TestOneConstraintDoesNotGrantBlanketAuthority::test_verify_and_apply_stamps_per_column_strength_under_allow_unproven_autoapply",
       "tests/unit/test_column_scoped_authority.py::TestTypeDiscriminates::test_absent_type_does_not_narrow",
       "tests/unit/test_column_scoped_authority.py::TestTypeDiscriminates::test_an_unrecognised_spelling_confers_nothing",
       "tests/unit/test_column_scoped_authority.py::TestTypeDiscriminates::test_encodable_numeric_types_narrow",
@@ -1270,6 +1272,7 @@
       "tests/unit/test_conformal.py::TestSplitByClass::test_per_class_preserved",
       "tests/unit/test_conservation.py::test_bounded_null_allowance_respects_budget",
       "tests/unit/test_conservation.py::test_column_deletion_hack_is_rejected",
+      "tests/unit/test_conservation.py::test_enforce_table_conservation_guards_engine_write_path",
       "tests/unit/test_conservation.py::test_legitimate_value_repair_conserves_structure_and_mass",
       "tests/unit/test_conservation.py::test_null_flooding_erasure_is_rejected_by_default",
       "tests/unit/test_conservation.py::test_zero_row_truncation_hack_is_rejected",
@@ -1625,6 +1628,7 @@
       "tests/unit/test_entailment_witness.py::TestCanonicalPrecedenceAndTheEarlyReturn::test_agreement_under_the_first_dependency_stops_the_search",
       "tests/unit/test_entailment_witness.py::TestCanonicalPrecedenceAndTheEarlyReturn::test_the_alphabetically_first_determinant_acts",
       "tests/unit/test_entailment_witness.py::TestLabels::test_fd_label_matches_the_measurement_harness",
+      "tests/unit/test_entailment_witness.py::TestLabels::test_witnesses_for_applied_fixes_refuses_witness_when_new_value_differs_from_pre_majority",
       "tests/unit/test_entailment_witness.py::TestMarginalBlastRadius::test_a_candidate_masked_by_an_accepted_dependency_adds_nothing",
       "tests/unit/test_entailment_witness.py::TestMarginalBlastRadius::test_a_candidate_on_an_untouched_column_adds_its_whole_radius",
       "tests/unit/test_entailment_witness.py::TestMarginalBlastRadius::test_a_candidate_that_pre_empts_an_accepted_dependency_reports_the_change",
@@ -1930,7 +1934,10 @@
       "tests/unit/test_gate_invocation_integrity.py::TestThePopulationGateIsActuallyReachable::test_gate_population_is_invoked_as_a_script",
       "tests/unit/test_gate_invocation_integrity.py::TestThePopulationGateIsActuallyReachable::test_the_makefile_target_exists",
       "tests/unit/test_gazetteer.py::TestReferenceGazetteer::test_canonical_premise_round_trip_and_digest_stability",
+      "tests/unit/test_gazetteer.py::TestReferenceGazetteer::test_cli_repair_and_verify_apply_accept_gazetteer",
       "tests/unit/test_gazetteer.py::TestReferenceGazetteer::test_conflicting_reference_rows_fail_closed",
+      "tests/unit/test_gazetteer.py::TestReferenceGazetteer::test_gazetteer_protects_clean_minority_row_and_repairs_dirty_majority",
+      "tests/unit/test_gazetteer.py::TestReferenceGazetteer::test_untrusted_coupled_batch_cannot_use_prior_verified_fix_as_false_witness",
       "tests/unit/test_gazetteer.py::TestReferenceGazetteer::test_zero_llm_gazetteer_repairs_majority_corrupted_group_via_verify_and_apply",
       "tests/unit/test_gigpo_release_verifier.py::test_gigpo_release_verifier_accepts_complete_gated_release",
       "tests/unit/test_gigpo_release_verifier.py::test_gigpo_release_verifier_bounds_metric_failure_samples",
@@ -3108,6 +3115,7 @@
       "tests/unit/test_tree_integrity_guard.py::TestUnavailableGitIsDistinctFromCleanTree::test_the_failure_message_names_the_remedy",
       "tests/unit/test_triage_clusters.py::TestCausalClusterTriage::test_empty_proposals_returns_unit_compression_report",
       "tests/unit/test_triage_clusters.py::TestCausalClusterTriage::test_hospital_scale_fd_proposals_compress_into_rule_level_clusters",
+      "tests/unit/test_triage_clusters.py::TestCausalClusterTriage::test_repair_receipt_populates_triage_clusters_on_held_fixes",
       "tests/unit/test_trust_ledger.py::TestClopperPearson::test_all_failures_is_certain",
       "tests/unit/test_trust_ledger.py::TestClopperPearson::test_bound_is_monotonic_in_sample_size",
       "tests/unit/test_trust_ledger.py::TestClopperPearson::test_known_value",
@@ -3176,6 +3184,7 @@
       "tests/unit/test_verify_and_apply.py::test_noop_is_skipped",
       "tests/unit/test_verify_and_apply.py::test_schema_proven_external_fix_applies_and_certifies",
       "tests/unit/test_verify_and_apply.py::test_unconfirmed_external_write_escalates",
+      "tests/unit/test_verify_and_apply.py::test_verify_and_apply_records_patch_plan_and_constraints_hashes",
       "tests/unit/test_vocabulary_projection.py::TestProjectionCoverage::test_a_stale_exemption_is_refused",
       "tests/unit/test_vocabulary_projection.py::TestProjectionCoverage::test_an_exemption_that_contradicts_a_projection_is_refused",
       "tests/unit/test_vocabulary_projection.py::TestProjectionCoverage::test_an_unprojected_constant_is_refused",
@@ -3378,6 +3387,24 @@
       "tests/unit/test_legacy_journal_revert.py",
       "tests/unit/test_transactions.py"
     ],
+    "M27-verify-and-apply-stamps-table-level-strength-again": [
+      "tests/unit/test_column_scoped_authority.py"
+    ],
+    "M28-coupled-batch-verifies-against-mutated-working-df": [
+      "tests/unit/test_gazetteer.py"
+    ],
+    "M29-csv-bytes-writer-skips-table-conservation": [
+      "tests/unit/test_conservation.py"
+    ],
+    "M30-gazetteer-hit-falls-through-to-corrupt-clean-minority": [
+      "tests/unit/test_gazetteer.py"
+    ],
+    "M31-witness-attached-for-different-new-value": [
+      "tests/unit/test_entailment_witness.py"
+    ],
+    "M32-verify-and-apply-mislabels-mined-constraint-hold": [
+      "tests/unit/test_column_scoped_authority.py"
+    ],
     "A1-envelope-type-unchecked": [
       "tests/unit/test_attestation_vectors.py"
     ],
@@ -3422,6 +3449,9 @@
       "tests/unit/test_spec_correspondence.py"
     ],
     "A15-authority-claim-taken-on-trust": [
+      "tests/unit/test_attestation_vectors.py"
+    ],
+    "A16-journal-head-sha256-unchecked": [
       "tests/unit/test_attestation_vectors.py"
     ],
     "a new review reason is added without regenerating TypeScript": [
@@ -3471,7 +3501,7 @@
       "tests/property/test_no_corruption_invariant.py"
     ]
   },
-  "mutant_count": 55,
+  "mutant_count": 62,
   "mutant_test_paths": [
     "playground/web/scripts/audit_vocabulary.mjs",
     "scripts/ci/generate_domain_vocabulary.py",
@@ -3487,8 +3517,11 @@
     "tests/unit/test_certificate.py",
     "tests/unit/test_certificate_policy_gap.py",
     "tests/unit/test_column_scoped_authority.py",
+    "tests/unit/test_conservation.py",
     "tests/unit/test_corpus_tiering.py",
     "tests/unit/test_duckdb_revert_integrity.py",
+    "tests/unit/test_entailment_witness.py",
+    "tests/unit/test_gazetteer.py",
     "tests/unit/test_label_noise_certification.py",
     "tests/unit/test_legacy_journal_revert.py",
     "tests/unit/test_measure_on_my_table.py",

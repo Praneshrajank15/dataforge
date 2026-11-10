@@ -4,7 +4,7 @@ import { EvidenceNote, VerificationStrengthBadge } from "../components/primitive
 import { motionSprings, panelVariants } from "../motion";
 import { PROOF_ATTRIBUTION_ASYMMETRY, formatLabel, humanizeReviewReason, parseUnsatCore, shortHash, strengthOf } from "../observatory";
 import type { SelectedEvidence, TrustVerdict } from "../observatory";
-import type { AttestationVerificationView, CandidateRepair, Certificate, RepairFailure } from "../types";
+import type { AttestationVerificationView, CandidateRepair, CausalCluster, Certificate, RepairFailure } from "../types";
 import { failureKey } from "../ui/helpers";
 import { AlertTriangle, BadgeCheck, CheckCircle2, Download, MinusCircle, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
@@ -184,7 +184,7 @@ export function AttestationPanel({
   const chipLabel = !overallOk
     ? "review"
     : skippedCount > 0
-      ? `client-verified ? ${skippedCount} skipped`
+      ? `client-verified · ${skippedCount} skipped`
       : "client-verified";
 
   const filename = `dataforge-attestation-${shortHash(sourceSha256)}.intoto.json`;
@@ -210,7 +210,7 @@ export function AttestationPanel({
       <p className="certificate-panel__lede">
         Your browser independently ran the zero-dependency TypeScript implementation of{" "}
         <code>dataforge.repair.attestation/v1</code> against the emitted{" "}
-        <code>in-toto</code> v1 Statement and source SHA-256 ? sharing no runtime code with the
+        <code>in-toto</code> v1 Statement and source SHA-256 — sharing no runtime code with the
         Python engine.
       </p>
       <ul className="certificate-checks" aria-label="Normative attestation checks">
@@ -252,6 +252,44 @@ export function AttestationPanel({
         </p>
       </div>
     </motion.section>
+  );
+}
+
+export function TriageClusterList({ clusters }: { clusters: CausalCluster[] }) {
+  const multiRow = clusters.filter((cluster) => cluster.member_count > 1);
+  if (multiRow.length === 0) {
+    return null;
+  }
+  return (
+    <section className="held-list" aria-labelledby="triage-clusters-title">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">Causal root-cause clusters</p>
+          <h2 id="triage-clusters-title">Grouped multi-row proposals</h2>
+        </div>
+        <span className="quiet-chip">{multiRow.length} clusters</span>
+      </div>
+      <p className="held-list__lede">
+        Identical determinant and target proposals are compressed into causal rule clusters so
+        multi-row dependencies can be inspected together before reviewing individual cells.
+      </p>
+      {multiRow.map((cluster) => (
+        <article className="held-row" key={cluster.cluster_id}>
+          <div className="held-row__head">
+            <strong>
+              <code>{cluster.column}</code> · {cluster.member_count} rows (
+              {cluster.member_rows.map((r) => `#${r}`).join(", ")})
+            </strong>
+            <span className="quiet-chip">{cluster.detector_id}</span>
+          </div>
+          <span className="held-row__change">
+            {(cluster.distinct_old_values ?? []).join(" | ") || "(empty)"} →{" "}
+            {cluster.new_value || "(empty)"}
+          </span>
+          <p>{cluster.summary}</p>
+        </article>
+      ))}
+    </section>
   );
 }
 

@@ -46,7 +46,13 @@ from dataforge.observability import repair_stage_span
 from dataforge.repair_contract import CONTRACT_VERSION
 from dataforge.repairers import build_repairers
 from dataforge.repairers.base import ProposedFix, RepairAttempt, RetryContext
-from dataforge.safety import SafetyContext, SafetyFilter, SafetyResult, SafetyVerdict
+from dataforge.safety import (
+    SafetyContext,
+    SafetyFilter,
+    SafetyResult,
+    SafetyVerdict,
+    check_table_conservation,
+)
 from dataforge.safety.cumulative import cumulative_write_permitted
 from dataforge.safety.disposition import evaluate_batch_disposition, outcome_for_batch
 from dataforge.schema_inference import (
@@ -84,6 +90,7 @@ from dataforge.transactions.log import (
     snapshot_path_for,
 )
 from dataforge.transactions.txn import CellFix, RepairTransaction, generate_txn_id
+from dataforge.triage_clusters import CausalCluster, cluster_repairs
 from dataforge.verifier import SMTVerifier, VerificationResult, VerificationVerdict
 from dataforge.verifier.differential import differential_verify
 
@@ -369,11 +376,19 @@ class RepairReceipt(BaseModel):
     proof_obligations: list[ProofObligation] = Field(default_factory=list)
     accepted_constraint_ids: list[str] = Field(default_factory=list)
     constraints_artifact_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    gazetteer_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     patch_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     revert_command: str | None = None
     limitations: list[str] = Field(default_factory=list)
     abstentions: list[str] = Field(default_factory=list)
     failure_reasons: list[str] = Field(default_factory=list)
+    triage_clusters: list[CausalCluster] = Field(
+        default_factory=list,
+        description=(
+            "Rule-level causal determinant clusters compressing suggested/held fixes "
+            "for low-fatigue human and orchestrator review."
+        ),
+    )
     review_ranking: list[ReviewRankedCell] = Field(
         default_factory=list,
         description=(
@@ -470,6 +485,7 @@ class RepairPipelineRequest(BaseModel):
     #: library callers that build a policy in memory are not forced to fabricate a scope,
     #: while a policy loaded from a file still has to prove it belongs to this table.
     corrector_scope_verified: bool = False
+    gazetteer: object | None = None
 
     model_config = ConfigDict(
         strict=True,
@@ -514,9 +530,26 @@ def read_csv(path: Path) -> Table:
     return read_table_csv(path)
 
 
+def enforce_table_conservation(before_df: TableLike, after_df: TableLike) -> None:
+    """Refuse any CSV mutation that alters row count or column schema/order.
+
+    Cell repairs must conserve the table's structural shape (rows and columns).
+    Checked inside :func:`_csv_bytes_after_fixes` before bytes reach disk.
+    """
+    report = check_table_conservation(
+        before_df, after_df, allow_new_nulls=True, max_new_null_fraction=1.0
+    )
+    if not report.ok:
+        raise ValueError(
+            "Refusing to apply fixes that violate table structural conservation: "
+            + "; ".join(report.violations)
+        )
+
+
 def _csv_bytes_after_fixes(path: Path, fixes: list[CellFix]) -> bytes:
     """Validate fixes against a CSV and return the mutated CSV bytes."""
     df = read_csv(path)
+    before_df = copy_table(df)
     for fix in fixes:
         if fix.operation != "update":
             raise ValueError(f"Unsupported repair operation '{fix.operation}' for row {fix.row}.")
@@ -533,6 +566,7 @@ def _csv_bytes_after_fixes(path: Path, fixes: list[CellFix]) -> bytes:
             )
         set_cell_value(df, fix.row, fix.column, fix.new_value)
 
+    enforce_table_conservation(before_df, df)
     return table_to_csv_bytes(df)
 
 
@@ -819,6 +853,7 @@ def propose_repairs(
     allow_entity_consensus: bool = False,
     corrector_pool_constrained: bool = False,
     corrector_structured: bool = False,
+    gazetteer: object | None = None,
 ) -> tuple[list[ProposedFix], list[list[RepairAttempt]]]:
     """Run repairers and gates issue-by-issue against a working dataframe.
 
@@ -835,6 +870,7 @@ def propose_repairs(
     accepted only if both agree (fail-closed). A bug in either checker can then only
     withhold a fix for review, never wave through a corrupting one.
     """
+    pre_df = copy_table(working_df) if gazetteer is not None else None
     with repair_stage_span("propose", step="repairers_build", allow_llm=allow_llm):
         repairers = build_repairers(
             cache_dir=cache_dir_for(path),
@@ -843,6 +879,7 @@ def propose_repairs(
             allow_entity_consensus=allow_entity_consensus,
             corrector_pool_constrained=corrector_pool_constrained,
             corrector_structured=corrector_structured,
+            gazetteer=gazetteer,
         )
     safety_filter = SafetyFilter()
     verifier = SMTVerifier()
@@ -1012,6 +1049,38 @@ def propose_repairs(
                 }
             )
         attempt_groups.append(attempts)
+
+    if gazetteer is not None and pre_df is not None:
+        coupled_by_key: dict[tuple[str, str], list[tuple[int, ProposedFix]]] = {}
+        for idx, attempts in enumerate(attempt_groups):
+            if not attempts or attempts[-1].status == "accepted":
+                continue
+            for attempt in attempts:
+                if attempt.fix is not None and attempt.fix.provenance == "deterministic":
+                    key = (attempt.fix.fix.column, attempt.fix.fix.new_value)
+                    coupled_by_key.setdefault(key, []).append((idx, attempt.fix))
+                    break
+        for entries in coupled_by_key.values():
+            if len(entries) < 2:
+                continue
+            group_fixes = [f for _, f in entries]
+            joint = [*accepted_fixes, *group_fixes]
+            if schema is not None and require_independent_agreement:
+                verdict = differential_verify(pre_df, joint, schema).verdict
+            else:
+                verdict = verifier.verify(pre_df, joint, schema).verdict
+            if verdict == VerificationVerdict.ACCEPT:
+                for idx, item in entries:
+                    accepted_fixes.append(item)
+                    set_cell_value(working_df, item.fix.row, item.fix.column, item.fix.new_value)
+                    attempt_groups[idx][-1] = attempt_groups[idx][-1].model_copy(
+                        update={
+                            "fix": item,
+                            "status": "accepted",
+                            "reason": "Accepted by coupled multi-row gazetteer verification.",
+                            "unsat_core": [],
+                        }
+                    )
 
     return accepted_fixes, attempt_groups
 
@@ -1807,6 +1876,7 @@ def run_repair_pipeline(
             allow_entity_consensus=request.allow_entity_consensus,
             corrector_pool_constrained=request.corrector_pool_constrained,
             corrector_structured=request.corrector_structured,
+            gazetteer=request.gazetteer,
         )
 
     # Route LLM-origin corrections: auto-apply only when a calibrated per-class
@@ -2086,6 +2156,11 @@ def run_repair_pipeline(
     root_causes = _root_causes(issues, attempt_groups)
     limitations = _receipt_limitations(request, failures, batch_safety, txn_id, scope_guard_reason)
     patch_plan_sha256 = _patch_plan_sha256(source_sha256, accepted_fixes)
+    triage_clusters = list(cluster_repairs(df, suggestion_candidates, effective_schema).clusters)
+    raw_gaz_sha = (
+        getattr(request.gazetteer, "sha256_digest", None) if request.gazetteer is not None else None
+    )
+    gazetteer_sha256 = raw_gaz_sha if isinstance(raw_gaz_sha, str) else None
     with repair_stage_span(
         "receipt",
         issues_count=len(issues),
@@ -2118,11 +2193,13 @@ def run_repair_pipeline(
             proof_obligations=proof_obligations,
             accepted_constraint_ids=accepted_constraint_ids,
             constraints_artifact_sha256=request.constraints_artifact_sha256,
+            gazetteer_sha256=gazetteer_sha256,
             patch_plan_sha256=patch_plan_sha256,
             revert_command=f"dataforge revert {txn_id}" if txn_id is not None else None,
             limitations=limitations,
             abstentions=[failure.reason for failure in failures],
             failure_reasons=[failure.reason for failure in failures],
+            triage_clusters=triage_clusters,
             review_ranking=review_ranking,
             issues_count=len(issues),
             fixes_count=len(accepted_fixes),
@@ -2176,6 +2253,7 @@ class VerifyAndApplyRequest(BaseModel):
     mode: RepairMode = "dry_run"
     repair_schema: Schema | None = Field(default=None, alias="schema")
     constraints: ConstraintReviewArtifact | None = None
+    constraints_artifact_sha256: str | None = None
     proposer: str = Field(default="external", min_length=1)
     confirm_escalations: bool = False
     allow_unproven_autoapply: bool = False
@@ -2280,6 +2358,9 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         else request.repair_schema
     )
     covered_columns = authoritative_columns(authority_schema)
+    mined_only_columns: frozenset[str] = frozenset()
+    if not request.mined_constraints_grant_write_authority and effective_schema is not None:
+        mined_only_columns = authoritative_columns(effective_schema) - covered_columns
     verification_schema = infer_verification_schema(df) if effective_schema is None else None
 
     safety_filter = SafetyFilter()
@@ -2372,19 +2453,20 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         for group in coupled_groups.values():
             if len(group) < 2:
                 continue
+            joint_fixes = [*verified, *group]
             if effective_schema is not None and request.require_independent_agreement:
-                batch_verdict = differential_verify(working_df, group, effective_schema).verdict
+                batch_verdict = differential_verify(df, joint_fixes, effective_schema).verdict
             else:
                 guard = (
                     verification_schema
                     if (
                         effective_schema is None
-                        and any(f.provenance != "deterministic" for f in group)
+                        and any(f.provenance != "deterministic" for f in joint_fixes)
                     )
                     else None
                 )
                 batch_verdict = verifier.verify(
-                    working_df, group, effective_schema, verification_schema=guard
+                    df, joint_fixes, effective_schema, verification_schema=guard
                 ).verdict
             if batch_verdict == VerificationVerdict.ACCEPT:
                 for item in group:
@@ -2454,20 +2536,28 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         VerifiedFix(
             **CandidateFix.from_proposed(fix).model_dump(),
             verifier_reason="Accepted by the safety constitution and the shared prove gate.",
-            verification_strength=verification_strength_for(
-                fix.provenance, authoritative_schema_present=authoritative_schema_present
-            ),
+            verification_strength=strength_for_fix(fix, covered_columns),
         )
         for fix in auto
     ]
 
     suggestion_candidates = (
         _suggestion_candidates(
-            plausibility_held,
+            [f for f in plausibility_held if f.fix.column not in mined_only_columns],
             review_reason="floor_cannot_verify",
             verifier_reason=(
                 "Held for human review: an external value with no authoritative schema is not "
                 "proven; it is never auto-applied unless allow_unproven_autoapply is set."
+            ),
+        )
+        + _suggestion_candidates(
+            [f for f in plausibility_held if f.fix.column in mined_only_columns],
+            review_reason="mined_constraint_not_declared",
+            verifier_reason=(
+                "Held for human review: the only constraint covering this column was "
+                "MINED from your table and accepted in review, not declared. Declare the "
+                "constraint in a schema to authorise these writes, or pass "
+                "mined_constraints_grant_write_authority to restore the previous behaviour."
             ),
         )
         + _suggestion_candidates(
@@ -2516,6 +2606,12 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         )
     )
 
+    triage_clusters = list(cluster_repairs(df, suggestion_candidates, effective_schema).clusters)
+    raw_gaz_sha = (
+        getattr(request.gazetteer, "sha256_digest", None) if request.gazetteer is not None else None
+    )
+    gazetteer_sha256 = raw_gaz_sha if isinstance(raw_gaz_sha, str) else None
+
     receipt = RepairReceipt(
         mode=request.mode,
         applied=applied,
@@ -2539,12 +2635,16 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         applied_fixes=verified_fixes if applied else [],
         proof_obligations=proof_obligations,
         accepted_constraint_ids=accepted_constraint_ids,
+        constraints_artifact_sha256=request.constraints_artifact_sha256,
+        patch_plan_sha256=_patch_plan_sha256(source_sha256, auto),
+        gazetteer_sha256=gazetteer_sha256,
         revert_command=f"dataforge revert {txn_id}" if txn_id is not None else None,
         limitations=(
             [f"{noop_count} external fix(es) were no-ops (value already present)."]
             if noop_count
             else []
         ),
+        triage_clusters=triage_clusters,
         issues_count=len(request.fixes),
         fixes_count=len(auto),
         reason=reason,

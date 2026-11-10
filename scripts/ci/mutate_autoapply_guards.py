@@ -558,6 +558,119 @@ MUTANTS: tuple[Mutant, ...] = (
             "journal with neither a test nor a mutant"
         ),
     ),
+    Mutant(
+        name="M27-verify-and-apply-stamps-table-level-strength-again",
+        target="dataforge/engine/repair.py",
+        old=(
+            '            verifier_reason="Accepted by the safety constitution and the shared prove gate.",\n'
+            "            verification_strength=strength_for_fix(fix, covered_columns),\n"
+        ),
+        new=(
+            '            verifier_reason="Accepted by the safety constitution and the shared prove gate.",\n'
+            "            verification_strength=verification_strength_for(\n"
+            "                fix.provenance, authoritative_schema_present=authoritative_schema_present\n"
+            "            ),\n"
+        ),
+        tests=("tests/unit/test_column_scoped_authority.py",),
+        why=(
+            "verify_and_apply goes back to stamping every applied fix with table-level "
+            "authoritative_schema_present instead of column-scoped strength_for_fix(fix, covered_columns), "
+            "so under allow_unproven_autoapply=True an uncovered column fix beside a covered column "
+            "is falsely stamped 'proven' in the receipt"
+        ),
+    ),
+    Mutant(
+        name="M28-coupled-batch-verifies-against-mutated-working-df",
+        target="dataforge/engine/repair.py",
+        old=(
+            "            joint_fixes = [*verified, *group]\n"
+            "            if effective_schema is not None and request.require_independent_agreement:\n"
+            "                batch_verdict = differential_verify(df, joint_fixes, effective_schema).verdict\n"
+        ),
+        new=(
+            "            joint_fixes = [*verified, *group]\n"
+            "            if effective_schema is not None and request.require_independent_agreement:\n"
+            "                batch_verdict = differential_verify(working_df, group, effective_schema).verdict\n"
+        ),
+        tests=("tests/unit/test_gazetteer.py",),
+        why=(
+            "coupled multi-row batch promotion in verify_and_apply goes back to verifying "
+            "group against the partially-mutated working_df instead of [*verified, *group] "
+            "against the original pre-batch df, allowing a singleton fix that passed the "
+            "single-row loop to act as a fake unmodified witness row for a coupled untrusted batch"
+        ),
+    ),
+    Mutant(
+        name="M29-csv-bytes-writer-skips-table-conservation",
+        target="dataforge/engine/repair.py",
+        old=("    enforce_table_conservation(before_df, df)\n    return table_to_csv_bytes(df)\n"),
+        new="    return table_to_csv_bytes(df)\n",
+        tests=("tests/unit/test_conservation.py",),
+        why=(
+            "_csv_bytes_after_fixes stops calling enforce_table_conservation(before_df, df) "
+            "before serializing post-repair CSV bytes, removing the structural row/column "
+            "conservation invariant at the engine write boundary"
+        ),
+    ),
+    Mutant(
+        name="M30-gazetteer-hit-falls-through-to-corrupt-clean-minority",
+        target="dataforge/repairers/fd_violation.py",
+        old=(
+            "                    if ref_val != old_val and ref_val not in rejected:\n"
+            '                        return self._build_fix(issue, old_val, ref_val, "deterministic")\n'
+            "                    return None\n"
+        ),
+        new=(
+            "                    if ref_val != old_val and ref_val not in rejected:\n"
+            '                        return self._build_fix(issue, old_val, ref_val, "deterministic")\n'
+        ),
+        tests=("tests/unit/test_gazetteer.py",),
+        why=(
+            "FDViolationRepairer._propose stops returning None when a gazetteer covers "
+            "(key_tuple, issue.column) and ref_val == old_val (an already-clean cell), falling "
+            "through to the internal table strict-majority loop and overwriting a clean minority "
+            "row with the dirty majority"
+        ),
+    ),
+    Mutant(
+        name="M31-witness-attached-for-different-new-value",
+        target="dataforge/witness.py",
+        old=(
+            "        if (\n"
+            "            witness is not None\n"
+            '            and witness.new_value == str(fix.get("new_value", ""))\n'
+            '            and witness.old_value == str(fix.get("old_value", ""))\n'
+            "        ):\n"
+        ),
+        new="        if witness is not None:\n",
+        tests=("tests/unit/test_entailment_witness.py",),
+        why=(
+            "witnesses_for_applied_fixes attaches a pre-repair internal majority witness without "
+            "checking that witness.new_value and witness.old_value match the applied fix, attaching "
+            "a false witness when a gazetteer or coupled batch repairs a group away from a dirty "
+            "pre-repair majority"
+        ),
+    ),
+    Mutant(
+        name="M32-verify-and-apply-mislabels-mined-constraint-hold",
+        target="dataforge/engine/repair.py",
+        old=(
+            "    mined_only_columns: frozenset[str] = frozenset()\n"
+            "    if not request.mined_constraints_grant_write_authority and effective_schema is not None:\n"
+            "        mined_only_columns = authoritative_columns(effective_schema) - covered_columns\n"
+            "    verification_schema = infer_verification_schema(df) if effective_schema is None else None\n"
+        ),
+        new=(
+            "    mined_only_columns: frozenset[str] = frozenset()\n"
+            "    verification_schema = infer_verification_schema(df) if effective_schema is None else None\n"
+        ),
+        tests=("tests/unit/test_column_scoped_authority.py",),
+        why=(
+            "verify_and_apply stops computing mined_only_columns and stamps held external fixes "
+            "covered by accepted mined constraints as 'floor_cannot_verify' ('no authoritative "
+            "schema') instead of 'mined_constraint_not_declared'"
+        ),
+    ),
 )
 
 

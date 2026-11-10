@@ -472,3 +472,48 @@ class TestAttestationReachesTheAgent:
         report = verify_attestation(receipt.attestation, data_bytes=b"id,amount\n1,1\n")
 
         assert not report.ok
+
+    def test_verify_and_apply_supports_gazetteer_and_triage_clusters(self, tmp_path: Path) -> None:
+        csv_path = tmp_path / "providers.csv"
+        csv_path.write_text(
+            "id,zip,city\n1,35233,BIRMINGHHAM\n2,35233,BIRMINGHM\n3,30303,ATLANTA\n",
+            encoding="utf-8",
+        )
+        gaz_path = tmp_path / "gazetteer.csv"
+        gaz_path.write_text("zip,city\n35233,BIRMINGHAM\n30303,ATLANTA\n", encoding="utf-8")
+        schema_path = tmp_path / "schema.json"
+        schema_path.write_text(
+            json.dumps(
+                {
+                    "columns": {"id": "str", "zip": "str", "city": "str"},
+                    "functional_dependencies": [{"determinant": ["zip"], "dependent": "city"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        held_receipt = dataforge_verify_and_apply(
+            str(csv_path),
+            [
+                {"row": 0, "column": "city", "new_value": "BIRMINGHAM"},
+                {"row": 1, "column": "city", "new_value": "BIRMINGHAM"},
+            ],
+            mode="dry_run",
+        )
+        assert len(held_receipt.triage_clusters) == 1
+        assert held_receipt.triage_clusters[0]["member_count"] == 2
+
+        applied_receipt = dataforge_verify_and_apply(
+            str(csv_path),
+            [
+                {"row": 0, "column": "city", "new_value": "BIRMINGHAM"},
+                {"row": 1, "column": "city", "new_value": "BIRMINGHAM"},
+            ],
+            mode="apply",
+            schema_path=str(schema_path),
+            gazetteer_path=str(gaz_path),
+            confirm=True,
+        )
+        assert applied_receipt.applied is True
+        assert applied_receipt.fixes_count == 2
+        assert applied_receipt.gazetteer_sha256 is not None
