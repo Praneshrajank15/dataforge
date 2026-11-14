@@ -187,16 +187,23 @@ class MachineOutcome:
     next_actions: tuple[NextAction, ...]
     held_count: int
     reason: str
+    uncovered_columns: tuple[str, ...] = ()
+    weak_only_columns: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         """Serialize to a JSON-safe dict for embedding in receipts."""
-        return {
+        payload: dict[str, object] = {
             "schema_version": self.schema_version,
             "outcome_code": self.outcome_code,
             "next_actions": list(self.next_actions),
             "held_count": self.held_count,
             "reason": self.reason,
         }
+        if self.uncovered_columns:
+            payload["uncovered_columns"] = list(self.uncovered_columns)
+        if self.weak_only_columns:
+            payload["weak_only_columns"] = list(self.weak_only_columns)
+        return payload
 
 
 def _escalation_actions(
@@ -242,6 +249,8 @@ def outcome_for_batch(
     *,
     issues_count: int = 0,
     fixes_count: int = 0,
+    uncovered_columns: tuple[str, ...] = (),
+    weak_only_columns: tuple[str, ...] = (),
 ) -> MachineOutcome:
     """Derive a :class:`MachineOutcome` from a batch disposition and run counters.
 
@@ -256,6 +265,8 @@ def outcome_for_batch(
             next_actions=("none",),
             held_count=0,
             reason=disposition.reason,
+            uncovered_columns=uncovered_columns,
+            weak_only_columns=weak_only_columns,
         )
 
     if issues_count == 0:
@@ -265,6 +276,8 @@ def outcome_for_batch(
             next_actions=("none",),
             held_count=0,
             reason=disposition.reason,
+            uncovered_columns=uncovered_columns,
+            weak_only_columns=weak_only_columns,
         )
 
     if disposition.allowed and fixes_count == 0:
@@ -275,6 +288,8 @@ def outcome_for_batch(
                 next_actions=("needs_review",),
                 held_count=len(disposition.held),
                 reason=disposition.reason,
+                uncovered_columns=uncovered_columns,
+                weak_only_columns=weak_only_columns,
             )
         return MachineOutcome(
             schema_version=MACHINE_OUTCOME_SCHEMA_VERSION,
@@ -282,6 +297,8 @@ def outcome_for_batch(
             next_actions=("needs_declared_premise",),
             held_count=0,
             reason=disposition.reason,
+            uncovered_columns=uncovered_columns,
+            weak_only_columns=weak_only_columns,
         )
 
     # Non-ALLOW verdict: batch was refused by the constitution.
@@ -296,6 +313,8 @@ def outcome_for_batch(
             next_actions=_next_actions_for_escalation(disposition),
             held_count=len(disposition.held),
             reason=disposition.reason,
+            uncovered_columns=uncovered_columns,
+            weak_only_columns=weak_only_columns,
         )
 
     # escalate
@@ -305,6 +324,8 @@ def outcome_for_batch(
         next_actions=_next_actions_for_escalation(disposition),
         held_count=len(disposition.held),
         reason=disposition.reason,
+        uncovered_columns=uncovered_columns,
+        weak_only_columns=weak_only_columns,
     )
 
 

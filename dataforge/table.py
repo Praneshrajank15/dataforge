@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterable, Iterator, Sequence
+import json
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast, overload
+
+SUPPORTED_TABLE_EXTENSIONS: tuple[str, ...] = (".csv", ".parquet", ".jsonl", ".ndjson")
 
 
 class TableLike(Protocol):
@@ -216,12 +219,94 @@ class Table:
             writer.writerow({column: row.get(column, "") for column in self._columns})
 
 
-def read_csv(path: Path) -> Table:
-    """Read a CSV as a string-preserving ``Table``."""
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+def read_parquet(path: Path) -> Table:
+    """Read a Parquet file as a string-preserving ``Table``."""
+    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+    arrow_table = pq.read_table(path)
+    columns = [str(name) for name in arrow_table.column_names]
+    pydict = arrow_table.to_pydict()
+    num_rows = arrow_table.num_rows
+    rows = (
+        {col: "" if pydict[col][row_idx] is None else str(pydict[col][row_idx]) for col in columns}
+        for row_idx in range(num_rows)
+    )
+    return Table(columns, rows)
+
+
+def table_to_parquet_bytes(table: TableLike) -> bytes:
+    """Serialize a table-like object to deterministic Parquet bytes with string columns."""
+    import pyarrow as pa  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+    cols = column_names(table)
+    arrays = [
+        pa.array([str(val) for val in column_values(table, col)], type=pa.string()) for col in cols
+    ]
+    arrow_table = pa.Table.from_arrays(arrays, names=cols)
+    buffer = io.BytesIO()
+    pq.write_table(arrow_table, buffer, compression="snappy", write_statistics=False)
+    return buffer.getvalue()
+
+
+def read_jsonl(path: Path) -> Table:
+    """Read a UTF-8 JSON Lines (``.jsonl`` / ``.ndjson``) file as a string-preserving ``Table``."""
+    columns: list[str] = []
+    seen_columns: set[str] = set()
+    records: list[dict[str, object]] = []
+    with path.open("r", encoding="utf-8-sig") as handle:
+        for line_no, raw_line in enumerate(handle, start=1):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            parsed = json.loads(stripped)
+            if not isinstance(parsed, Mapping):
+                raise ValueError(
+                    f"JSONL line {line_no} in '{path}' must be a JSON object, got {type(parsed).__name__}."
+                )
+            row_dict: dict[str, object] = {}
+            for key, val in parsed.items():
+                col_name = str(key)
+                if col_name not in seen_columns:
+                    seen_columns.add(col_name)
+                    columns.append(col_name)
+                row_dict[col_name] = "" if val is None else str(val)
+            records.append(row_dict)
+    return Table(columns, records)
+
+
+def table_to_jsonl_bytes(table: TableLike) -> bytes:
+    """Serialize a table-like object to deterministic UTF-8 JSON Lines bytes."""
+    cols = column_names(table)
+    total = row_count(table)
+    lines = [
+        json.dumps(
+            {col: cell_value(table, row_idx, col) for col in cols},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        for row_idx in range(total)
+    ]
+    payload = ("\n".join(lines) + "\n") if lines else ""
+    return payload.encode("utf-8")
+
+
+def read_table(path: Path) -> Table:
+    """Read a tabular file (``.csv``, ``.parquet``, ``.jsonl``, ``.ndjson``) as a ``Table``."""
+    suffix = Path(path).suffix.lower()
+    if suffix == ".parquet":
+        return read_parquet(Path(path))
+    if suffix in {".jsonl", ".ndjson"}:
+        return read_jsonl(Path(path))
+    with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         columns = list(reader.fieldnames or [])
         return Table(columns, reader)
+
+
+def read_csv(path: Path) -> Table:
+    """Read a tabular file (CSV, Parquet, or JSONL) as a string-preserving ``Table``."""
+    return read_table(Path(path))
 
 
 def table_to_csv_bytes(table: TableLike) -> bytes:
@@ -233,6 +318,17 @@ def table_to_csv_bytes(table: TableLike) -> bytes:
         # pandas-compatible fallback for tests and optional integrations.
         table.to_csv(output, index=False, lineterminator="\n")
     return output.getvalue().encode("utf-8")
+
+
+def table_to_bytes(table: TableLike, path: Path | str | None = None) -> bytes:
+    """Serialize a table-like object to bytes matching ``path``'s file extension."""
+    if path is not None:
+        suffix = Path(path).suffix.lower()
+        if suffix == ".parquet":
+            return table_to_parquet_bytes(table)
+        if suffix in {".jsonl", ".ndjson"}:
+            return table_to_jsonl_bytes(table)
+    return table_to_csv_bytes(table)
 
 
 def column_names(table: TableLike) -> list[str]:

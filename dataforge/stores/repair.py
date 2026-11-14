@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -11,15 +13,22 @@ from dataforge.detectors import run_all_detectors
 from dataforge.detectors.base import Issue, Schema
 from dataforge.domain.premise import authoritative_columns
 from dataforge.engine.repair import (
+    ExternalFix,
+    ProposedFix,
+    RepairPipelineResult,
+    VerifyAndApplyRequest,
     partition_auto_apply,
     propose_repairs,
+    verify_and_apply,
 )
 from dataforge.safety.disposition import evaluate_batch_disposition
 from dataforge.safety.filter import SafetyContext
-from dataforge.schema_inference import infer_verification_schema
+from dataforge.schema_inference import ConstraintReviewArtifact, infer_verification_schema
 from dataforge.stores.base import StoreApplyReceipt, TableStore, TableStoreError
 from dataforge.stores.patch_plan import PatchPlan
-from dataforge.table import copy_table
+from dataforge.table import copy_table, table_to_csv_bytes
+from dataforge.transactions.log import sha256_bytes
+from dataforge.transactions.txn import CellFix
 
 
 class TableStoreRepairResult(BaseModel):
@@ -186,3 +195,122 @@ def run_table_store_repair(
         patch_plan=plan,
         apply_receipt=apply_receipt,
     )
+
+
+def run_table_store_verify_and_apply(
+    store: TableStore,
+    fixes: list[ExternalFix],
+    *,
+    mode: Literal["dry_run", "apply"] = "dry_run",
+    schema: Schema | None = None,
+    constraints: ConstraintReviewArtifact | None = None,
+    proposer: str = "external",
+    confirm_escalations: bool = False,
+    allow_unproven_autoapply: bool = False,
+    require_independent_agreement: bool = True,
+    mined_constraints_grant_write_authority: bool = False,
+    gazetteer: object | None = None,
+    state_root: Path | None = None,
+) -> RepairPipelineResult:
+    """Verify externally-proposed fixes against a table store and optionally apply them."""
+    if mode not in {"dry_run", "apply"}:
+        raise TableStoreError("Table-store verify_and_apply mode must be dry_run or apply.")
+    if store.backend in {"snowflake", "bigquery", "databricks"} and mode == "apply":
+        raise TableStoreError(f"Cloud backend {store.backend!r} is dry-run only.")
+
+    table = store.read_table()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        temp_csv = Path(tmp_dir) / "relation_snapshot.csv"
+        temp_csv.write_bytes(table_to_csv_bytes(table))
+        dry_result = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=temp_csv,
+                fixes=fixes,
+                mode="dry_run",
+                schema=schema,
+                constraints=constraints,
+                proposer=proposer,
+                confirm_escalations=confirm_escalations,
+                allow_unproven_autoapply=allow_unproven_autoapply,
+                require_independent_agreement=require_independent_agreement,
+                mined_constraints_grant_write_authority=mined_constraints_grant_write_authority,
+                gazetteer=gazetteer,
+            )
+        )
+
+    effective_schema = dry_result.authority_schema or schema
+    auto_proposed = [
+        ProposedFix(
+            fix=CellFix(
+                row=vfix.row,
+                column=vfix.column,
+                old_value=vfix.old_value,
+                new_value=vfix.new_value,
+                detector_id=vfix.detector_id,
+                operation=vfix.operation,
+            ),
+            reason=vfix.reason,
+            confidence=vfix.confidence,
+            provenance=vfix.provenance,
+        )
+        for vfix in dry_result.fixes
+    ]
+    safety_context = SafetyContext(confirm_escalations=confirm_escalations)
+    disposition = evaluate_batch_disposition(auto_proposed, safety_context)
+    plan = store.build_patch_plan(
+        list(disposition.applied),
+        schema=effective_schema,
+        safety_verdict=disposition.verdict.value,
+        touched_constraints=(),
+        smt_obligations=("SMTVerifier.verify", "DirectVerifier.verify")
+        if disposition.applied
+        else (),
+    )
+    snapshot_fn = getattr(store, "_snapshot_bytes", None)
+    source_sha256 = (
+        sha256_bytes(snapshot_fn(plan))
+        if callable(snapshot_fn)
+        else dry_result.receipt.source_sha256
+    )
+
+    if mode == "apply" and disposition.applied:
+        effective_state_root = (
+            state_root
+            if state_root is not None
+            else getattr(store, "database_path", Path.cwd()).parent
+        )
+        apply_receipt = store.apply_patch_plan(
+            plan,
+            state_root=effective_state_root,
+            allow_unproven_autoapply=allow_unproven_autoapply,
+            batch_context=safety_context,
+        )
+        updated_receipt = dry_result.receipt.model_copy(
+            update={
+                "mode": "apply",
+                "applied": True,
+                "source_path": store.target,
+                "source_sha256": source_sha256,
+                "post_sha256": apply_receipt.post_state_sha256,
+                "txn_id": apply_receipt.txn_id,
+                "patch_plan_sha256": apply_receipt.patch_plan_sha256,
+                "applied_fixes": dry_result.fixes,
+                "revert_command": f"dataforge revert {apply_receipt.txn_id}",
+                "reason": (
+                    f"Applied {len(dry_result.fixes)} proven external fix(es) "
+                    f"proposed by {proposer!r} to {store.target}."
+                ),
+            }
+        )
+        return dry_result.model_copy(update={"receipt": updated_receipt})
+
+    updated_receipt = dry_result.receipt.model_copy(
+        update={
+            "mode": mode,
+            "applied": False,
+            "source_path": store.target,
+            "source_sha256": source_sha256,
+            "patch_plan_sha256": plan.sha256() if disposition.applied else None,
+        }
+    )
+    return dry_result.model_copy(update={"receipt": updated_receipt})

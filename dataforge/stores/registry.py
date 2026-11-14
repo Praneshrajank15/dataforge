@@ -42,10 +42,15 @@ def parse_table_store_uri(raw: str, *, row_ids: tuple[str, ...] = ()) -> TableSt
     if not backend:
         raise TableStoreError("Warehouse URI must include a backend name.")
     query = {key: values[-1] for key, values in parse_qs(parsed.query).items() if values}
-    relation = unquote(query.get("relation", ""))
+    relation = unquote(query.get("relation") or query.get("table") or "")
     if not relation:
         raise TableStoreError("Warehouse URI must include relation=<schema.table>.")
     database = query.get("database") or query.get("path")
+    if not database and parsed.netloc and parsed.path and parsed.path != "/":
+        raw_path = unquote(parsed.path)
+        if len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[2] == ":":
+            raw_path = raw_path[1:]
+        database = raw_path
     row_id_query = query.get("row_id") or query.get("key")
     resolved_row_ids = row_ids
     if row_id_query:

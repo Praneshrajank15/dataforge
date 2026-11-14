@@ -253,6 +253,17 @@ def _attestation_fields(
     journal_head = (
         journal_head_sha256_for(source_path, txn_id) if isinstance(txn_id, str) and txn_id else None
     )
+    is_warehouse_target = str(receipt_payload.get("source_path", "")).startswith("warehouse://")
+    data_bytes = (
+        None
+        if is_warehouse_target
+        else (source_path.read_bytes() if source_path.is_file() else None)
+    )
+    witnesses = (
+        {}
+        if is_warehouse_target
+        else witnesses_for_applied_fixes(source_path, applied_fixes, schema)
+    )
     emission = attest_repair(
         receipt_payload,
         subject_name=source_path.name,
@@ -261,8 +272,8 @@ def _attestation_fields(
         constraints=constraints,
         authority_schema=schema,
         journal_head_sha256=journal_head,
-        data_bytes=source_path.read_bytes() if source_path.is_file() else None,
-        witnesses=witnesses_for_applied_fixes(source_path, applied_fixes, schema),
+        data_bytes=data_bytes,
+        witnesses=witnesses,
     )
     return emission.as_dict()
 
@@ -784,6 +795,23 @@ class VerifyAndApplyReceipt(BaseModel):
     attestation_unavailable: str | None = None
 
 
+def _build_external_fix(spec: dict[str, Any]) -> ExternalFix:
+    fix_kwargs: dict[str, Any] = {
+        "column": str(spec["column"]),
+        "new_value": str(spec["new_value"]),
+        "expected_old_value": (
+            None if spec.get("expected_old_value") is None else str(spec["expected_old_value"])
+        ),
+    }
+    if "row" in spec and spec["row"] is not None:
+        fix_kwargs["row"] = int(spec["row"])
+    if "where" in spec and spec["where"] is not None:
+        if not isinstance(spec["where"], dict):
+            raise ValueError("ExternalFix 'where' must be a JSON object mapping column->value.")
+        fix_kwargs["where"] = {str(k): str(v) for k, v in spec["where"].items()}
+    return ExternalFix(**fix_kwargs)
+
+
 def dataforge_verify_and_apply(
     path: str,
     fixes: list[dict[str, Any]],
@@ -796,7 +824,7 @@ def dataforge_verify_and_apply(
 ) -> VerifyAndApplyReceipt:
     """Verify externally-proposed cell fixes and apply only the proven ones.
 
-    Each fix (``{"row", "column", "new_value", "expected_old_value"?}``) runs the
+    Each fix (``{"row"? | "where"?, "column", "new_value", "expected_old_value"?}``) runs the
     same safety constitution and prove gate as an internal repair. A fix is
     auto-applied only when it clears the unconfirmed-write escalation (``confirm``)
     and is proven -- verified against an authoritative ``schema_path``. Without a
@@ -805,7 +833,12 @@ def dataforge_verify_and_apply(
     ``suggested_fixes`` with an honest review reason. ``expected_old_value`` is an
     optional compare-and-set precondition that rejects stale writes.
     """
-    csv_path = _resolve_csv_path(path)
+    from dataforge.stores import (
+        is_table_store_uri,
+        run_table_store_verify_and_apply,
+        store_from_uri,
+    )
+
     if mode not in {"dry_run", "apply"}:
         raise ValueError("mode must be 'dry_run' or 'apply'.")
     if mode == "apply" and not _apply_is_enabled():
@@ -815,21 +848,20 @@ def dataforge_verify_and_apply(
         )
     schema = _load_optional_schema(schema_path)
     gazetteer = _load_optional_gazetteer(gazetteer_path)
-    external_fixes = [
-        ExternalFix(
-            row=int(spec["row"]),
-            column=str(spec["column"]),
-            new_value=str(spec["new_value"]),
-            expected_old_value=(
-                None if spec.get("expected_old_value") is None else str(spec["expected_old_value"])
-            ),
+    external_fixes = [_build_external_fix(spec) for spec in fixes]
+    if is_table_store_uri(path):
+        default_id = (
+            tuple(sorted(schema.primary_key_columns))
+            if schema is not None and schema.primary_key_columns
+            else ()
         )
-        for spec in fixes
-    ]
-    result = verify_and_apply(
-        VerifyAndApplyRequest(
-            source_path=csv_path,
-            fixes=external_fixes,
+        store = store_from_uri(path, row_ids=default_id)
+        db_path = getattr(store, "database_path", None)
+        if isinstance(db_path, Path):
+            _ensure_under_allowed_root(db_path)
+        result = run_table_store_verify_and_apply(
+            store,
+            external_fixes,
             mode=mode,
             schema=schema,
             proposer=proposer,
@@ -837,7 +869,21 @@ def dataforge_verify_and_apply(
             allow_unproven_autoapply=allow_unproven,
             gazetteer=gazetteer,
         )
-    )
+        csv_path = db_path if isinstance(db_path, Path) else Path.cwd()
+    else:
+        csv_path = _resolve_csv_path(path)
+        result = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=external_fixes,
+                mode=mode,
+                schema=schema,
+                proposer=proposer,
+                confirm_escalations=confirm,
+                allow_unproven_autoapply=allow_unproven,
+                gazetteer=gazetteer,
+            )
+        )
     receipt = result.receipt
     unsat_by_cell = {
         obligation.obligation_id: list(obligation.unsat_core)

@@ -23,7 +23,11 @@ from dataforge.stores.registry import (
     parse_table_store_uri,
     store_from_uri,
 )
-from dataforge.stores.repair import TableStoreRepairResult, run_table_store_repair
+from dataforge.stores.repair import (
+    TableStoreRepairResult,
+    run_table_store_repair,
+    run_table_store_verify_and_apply,
+)
 
 __all__ = [
     "CSVStore",
@@ -42,5 +46,6 @@ __all__ = [
     "is_table_store_uri",
     "parse_table_store_uri",
     "run_table_store_repair",
+    "run_table_store_verify_and_apply",
     "store_from_uri",
 ]

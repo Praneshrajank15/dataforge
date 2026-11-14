@@ -144,10 +144,17 @@ class ReferenceGazetteer:
         value columns.
         """
         csv_path = Path(path)
-        with csv_path.open("r", encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
-            fieldnames = [str(f).strip() for f in (reader.fieldnames or []) if str(f).strip()]
-            records = list(reader)
+        if csv_path.suffix.lower() in {".parquet", ".jsonl", ".ndjson"}:
+            from dataforge.table import read_table
+
+            tbl = read_table(csv_path)
+            fieldnames = [str(f).strip() for f in tbl.columns if str(f).strip()]
+            records = tbl.to_dict(orient="records")
+        else:
+            with csv_path.open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.DictReader(handle)
+                fieldnames = [str(f).strip() for f in (reader.fieldnames or []) if str(f).strip()]
+                records = list(reader)
         resolved_keys = list(key_columns) if key_columns else fieldnames[:1]
         resolved_vals = (
             list(value_columns)
@@ -211,6 +218,42 @@ class ReferenceGazetteer:
             relationships=base_schema.relationships,
             domain_bounds=base_schema.domain_bounds,
             aggregate_dependencies=base_schema.aggregate_dependencies,
+        )
+
+    def to_verification_schema(self, base_schema: Schema | None = None) -> Schema:
+        """Compile gazetteer into a :class:`Schema` with tuple-exact ``reference_mapping`` on each FD."""
+        schema = self.to_schema(base_schema)
+        updated_fds: list[FunctionalDependency] = []
+        for fd in schema.functional_dependencies:
+            if fd.determinant == self.key_columns and fd.dependent in self.value_columns:
+                mapping_tuples = tuple(
+                    sorted(
+                        (key, val_map[fd.dependent])
+                        for key, val_map in self.entries.items()
+                        if fd.dependent in val_map
+                    )
+                )
+                updated_fds.append(
+                    FunctionalDependency(
+                        determinant=fd.determinant,
+                        dependent=fd.dependent,
+                        reference_mapping=mapping_tuples,
+                    )
+                )
+            else:
+                updated_fds.append(fd)
+        return Schema(
+            columns=schema.columns,
+            functional_dependencies=tuple(updated_fds),
+            pii_columns=schema.pii_columns,
+            primary_key_columns=schema.primary_key_columns,
+            not_null_columns=schema.not_null_columns,
+            unique_columns=schema.unique_columns,
+            accepted_values=schema.accepted_values,
+            regex_constraints=schema.regex_constraints,
+            relationships=schema.relationships,
+            domain_bounds=schema.domain_bounds,
+            aggregate_dependencies=schema.aggregate_dependencies,
         )
 
     def to_canonical_premise(self, base_schema: Schema | None = None) -> dict[str, Any]:

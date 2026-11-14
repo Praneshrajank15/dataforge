@@ -331,7 +331,9 @@ class DirectVerifier:
                     )
 
         # FUNCTIONAL DEPENDENCIES: for the candidate row, any other row that agrees
-        # on the determinant must agree on the dependent.
+        # on the determinant must agree on the dependent. When the FD carries an
+        # external reference_mapping (governed gazetteer), the candidate row's
+        # determinant tuple must also map to the exact reference dependent value.
         for fd in relevant_fds:
             dep_type = _normalize_type(schema.column_type(fd.dependent))
             det_types = {det: _normalize_type(schema.column_type(det)) for det in fd.determinant}
@@ -339,6 +341,28 @@ class DirectVerifier:
                 det: _typed(read(fix.row, det), det_types[det]) for det in fd.determinant
             }
             candidate_dep = _typed(read(fix.row, fd.dependent), dep_type)
+            if fd.reference_mapping:
+                ref_map = fd.reference_map()
+                raw_det_tuple = tuple(read(fix.row, det).strip() for det in fd.determinant)
+                if all(part != "" for part in raw_det_tuple):
+                    expected_ref_raw = ref_map.get(raw_det_tuple)
+                    label = "+".join(fd.determinant)
+                    if expected_ref_raw is None:
+                        return _reject(
+                            f"Functional dependency {label} -> {fd.dependent} reference key not found.",
+                            (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                        )
+                    try:
+                        expected_ref_typed = _typed(expected_ref_raw, dep_type)
+                    except (TypeError, ValueError):
+                        return _unknown(
+                            f"Could not encode reference value for column '{fd.dependent}' as type '{dep_type}'."
+                        )
+                    if candidate_dep != expected_ref_typed:
+                        return _reject(
+                            f"Functional dependency {label} -> {fd.dependent} violated against reference mapping.",
+                            (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                        )
             for index in range(row_count(df)):
                 if index == fix.row:
                     continue

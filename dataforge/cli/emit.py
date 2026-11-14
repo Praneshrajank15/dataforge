@@ -139,6 +139,21 @@ def attest_result(
     )
 
     applied = [fix.model_dump(mode="json") for fix in receipt.applied_fixes]
+    is_warehouse_target = str(receipt.source_path).startswith("warehouse://")
+    data_bytes = (
+        None
+        if is_warehouse_target
+        else (source_path.read_bytes() if source_path.is_file() else None)
+    )
+    witnesses = (
+        {}
+        if is_warehouse_target
+        else witnesses_for_applied_fixes(
+            source_path,
+            applied,
+            effective_schema,
+        )
+    )
     emission = attest_repair(
         receipt.model_dump(mode="json"),
         subject_name=source_path.name,
@@ -147,12 +162,8 @@ def attest_result(
         constraints=constraints_mapping,
         authority_schema=effective_schema,
         journal_head_sha256=journal_head_sha256_for(source_path, receipt.txn_id),
-        data_bytes=source_path.read_bytes() if source_path.is_file() else None,
-        witnesses=witnesses_for_applied_fixes(
-            source_path,
-            applied,
-            effective_schema,
-        ),
+        data_bytes=data_bytes,
+        witnesses=witnesses,
     )
     return emission.as_dict()
 

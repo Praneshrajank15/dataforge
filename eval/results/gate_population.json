@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3305,
-    "node_ids_sha256": "a22bf9cd0df78528f0b36a7372e6717f7ef9d315113f126166980dbb93caaf1d",
+    "node_id_count": 3314,
+    "node_ids_sha256": "66ef4255faf8cb23161a3046a76787ca1ce245fc1aceef4120da9c6d3e5327ea",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -1842,6 +1842,15 @@
       "tests/unit/test_format_violation.py::TestFormatRepairer::test_zero_pads_fixed_width_code",
       "tests/unit/test_format_violation.py::TestValueShape::test_shapes",
       "tests/unit/test_full_vision_gate.py::test_full_vision_gate_can_pass_with_external_evidence",
+      "tests/unit/test_future_ready_architecture.py::TestStage1TupleExactGazetteerVerification::test_run_repair_pipeline_with_gazetteer_only_repairs_singleton_and_attests",
+      "tests/unit/test_future_ready_architecture.py::TestStage1TupleExactGazetteerVerification::test_singleton_wrong_value_attack_rejected_by_smt_and_direct_verifiers",
+      "tests/unit/test_future_ready_architecture.py::TestStage2ResolvedForeignKeyRelationships::test_dbt_manifest_relationship_resolution_enforces_foreign_key_domain",
+      "tests/unit/test_future_ready_architecture.py::TestStage3PolyglotTabularIO::test_polyglot_apply_attest_audit_and_byte_identical_revert[.jsonl]",
+      "tests/unit/test_future_ready_architecture.py::TestStage3PolyglotTabularIO::test_polyglot_apply_attest_audit_and_byte_identical_revert[.parquet]",
+      "tests/unit/test_future_ready_architecture.py::TestStage4KeyAddressedWhereAndWarehouseVerifyApply::test_key_addressed_where_resolves_unique_and_rejects_ambiguous_or_missing",
+      "tests/unit/test_future_ready_architecture.py::TestStage4KeyAddressedWhereAndWarehouseVerifyApply::test_mcp_verify_and_apply_warehouse_and_gazetteer_only",
+      "tests/unit/test_future_ready_architecture.py::TestStage4KeyAddressedWhereAndWarehouseVerifyApply::test_warehouse_duckdb_verify_and_apply_attests_and_reverts",
+      "tests/unit/test_future_ready_architecture.py::TestStage5MachineOutcomePremiseCoverageDiagnostics::test_machine_outcome_reports_uncovered_and_weak_only_columns",
       "tests/unit/test_gate_invocation_integrity.py::TestEveryStepRunsTheScriptItNames::test_a_direct_script_invocation_passes_no_second_script[CycloneDX SBOM]",
       "tests/unit/test_gate_invocation_integrity.py::TestEveryStepRunsTheScriptItNames::test_a_direct_script_invocation_passes_no_second_script[HF Space front-matter]",
       "tests/unit/test_gate_invocation_integrity.py::TestEveryStepRunsTheScriptItNames::test_a_direct_script_invocation_passes_no_second_script[MCP pytest with tools coverage]",
@@ -3484,6 +3493,9 @@
     "M34-agent-executor-skips-episode-cumulative-verification": [
       "tests/unit/test_joint_batch_soundness.py"
     ],
+    "M35-verifier-skips-gazetteer-tuple-mapping": [
+      "tests/unit/test_future_ready_architecture.py"
+    ],
     "A1-envelope-type-unchecked": [
       "tests/unit/test_attestation_vectors.py"
     ],
@@ -3580,7 +3592,7 @@
       "tests/property/test_no_corruption_invariant.py"
     ]
   },
-  "mutant_count": 64,
+  "mutant_count": 65,
   "mutant_test_paths": [
     "playground/web/scripts/audit_vocabulary.mjs",
     "scripts/ci/generate_domain_vocabulary.py",
@@ -3600,6 +3612,7 @@
     "tests/unit/test_corpus_tiering.py",
     "tests/unit/test_duckdb_revert_integrity.py",
     "tests/unit/test_entailment_witness.py",
+    "tests/unit/test_future_ready_architecture.py",
     "tests/unit/test_gazetteer.py",
     "tests/unit/test_joint_batch_soundness.py",
     "tests/unit/test_label_noise_certification.py",

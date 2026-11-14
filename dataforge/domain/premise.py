@@ -174,6 +174,10 @@ def _rule_to_canonical(rule: object) -> dict[str, Any]:
     projected: dict[str, Any] = {}
     for field in dataclasses.fields(rule):  # type: ignore[arg-type]
         value = getattr(rule, field.name)
+        if field.name == "reference_mapping":
+            if value:
+                projected[field.name] = [[list(k), str(v)] for k, v in value]
+            continue
         if isinstance(value, tuple):
             projected[field.name] = list(value)
         elif isinstance(value, float):
@@ -247,7 +251,26 @@ def _rule_from_canonical(payload: object, rule_type: type, *, where: str) -> Any
         if field.name not in mapping:
             continue
         value = mapping[field.name]
-        if isinstance(value, list):
+        if field.name == "reference_mapping":
+            if not isinstance(value, Sequence) or isinstance(value, str):
+                raise PremiseFormatError(
+                    f"{where}.reference_mapping must be an array of [key, value] pairs"
+                )
+            parsed_pairs: list[tuple[tuple[str, ...], str]] = []
+            for pair in value:
+                if (
+                    not isinstance(pair, Sequence)
+                    or isinstance(pair, str)
+                    or len(pair) != 2
+                    or not isinstance(pair[1], str)
+                ):
+                    raise PremiseFormatError(
+                        f"{where}.reference_mapping entries must be [key_array, value_str]"
+                    )
+                key_seq = _require_str_list(pair[0], where=f"{where}.reference_mapping.key")
+                parsed_pairs.append((tuple(key_seq), pair[1]))
+            kwargs[field.name] = tuple(parsed_pairs)
+        elif isinstance(value, list):
             kwargs[field.name] = tuple(value)
         else:
             kwargs[field.name] = value

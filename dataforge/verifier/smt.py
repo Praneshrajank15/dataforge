@@ -707,10 +707,24 @@ class SchemaToSMT:
         self-evidently equivalent to the quantified form, and it keeps the encoding correct if the
         peer computation is ever widened.
         """
-        if not peer_rows:
+        if not peer_rows and not fd.reference_mapping:
             return
         candidate_row = IntVal(proposed_fix.fix.row)
         clauses = []
+        if fd.reference_mapping:
+            ref_map = fd.reference_map()
+            raw_det_tuple = tuple(
+                self._post_fix_value(proposed_fix.fix.row, col, proposed_fix).strip()
+                for col in fd.determinant
+            )
+            if all(part != "" for part in raw_det_tuple):
+                expected_ref_raw = ref_map.get(raw_det_tuple)
+                dep_expr = encodings[fd.dependent].function(candidate_row)
+                if expected_ref_raw is None:
+                    clauses.append(dep_expr != dep_expr)
+                else:
+                    expected_z3 = encodings[fd.dependent].value_factory(expected_ref_raw)
+                    clauses.append(dep_expr == expected_z3)
         for index in peer_rows:
             other_row = IntVal(index)
             determinant_equal = And(
@@ -723,6 +737,8 @@ class SchemaToSMT:
                 fd.dependent
             ].function(other_row)
             clauses.append(Implies(determinant_equal, dependent_equal))
+        if not clauses:
+            return
         determinant_label = "+".join(fd.determinant)
         label = Bool(f"fd::{determinant_label}::{fd.dependent}::row::{proposed_fix.fix.row}")
         solver.assert_and_track(And(*clauses), label)

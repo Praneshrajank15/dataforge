@@ -603,8 +603,10 @@ MUTANTS: tuple[Mutant, ...] = (
     Mutant(
         name="M29-csv-bytes-writer-skips-table-conservation",
         target="dataforge/engine/repair.py",
-        old=("    enforce_table_conservation(before_df, df)\n    return table_to_csv_bytes(df)\n"),
-        new="    return table_to_csv_bytes(df)\n",
+        old=(
+            "    enforce_table_conservation(before_df, df)\n    return table_to_bytes(df, path)\n"
+        ),
+        new="    return table_to_bytes(df, path)\n",
         tests=("tests/unit/test_conservation.py",),
         why=(
             "_csv_bytes_after_fixes stops calling enforce_table_conservation(before_df, df) "
@@ -698,6 +700,18 @@ MUTANTS: tuple[Mutant, ...] = (
         why=(
             "VerifiedActionExecutor._handle_fix stops re-verifying [*self._staged, proposed] against "
             "self._initial_df across turns, allowing an agent to walk a multi-row FD group one turn at a time"
+        ),
+    ),
+    Mutant(
+        name="M35-verifier-skips-gazetteer-tuple-mapping",
+        target="dataforge/verifier/direct.py",
+        old="            if fd.reference_mapping:\n",
+        new="            if False and fd.reference_mapping:\n",
+        tests=("tests/unit/test_future_ready_architecture.py",),
+        why=(
+            "DirectVerifier stops enforcing FunctionalDependency.reference_mapping on candidate rows, "
+            "allowing an untrusted external fix on a singleton key row to pass DirectVerifier with a "
+            "wrong dependent value from the accepted domain"
         ),
     ),
 )

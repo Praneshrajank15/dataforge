@@ -34,7 +34,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from dataforge.domain.vocabulary import WEAK_AUTHORITY_CONSTRAINT_KINDS
-from dataforge.verifier.schema import AcceptedValues, RelationshipConstraint, Schema
+from dataforge.verifier.schema import (
+    AcceptedValues,
+    RelationshipConstraint,
+    Schema,
+    resolve_schema_relationships,
+)
 
 DbtAuthorityMode = Literal["all_enforceable", "strong_only"]
 
@@ -45,6 +50,7 @@ def schema_from_dbt_artifacts(
     model_name: str | None = None,
     model_unique_id: str | None = None,
     authority_mode: DbtAuthorityMode = "all_enforceable",
+    reference_tables: Mapping[str, Any] | None = None,
 ) -> Schema:
     """Load a dbt manifest and map supported generic tests into a ``Schema``."""
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -55,6 +61,7 @@ def schema_from_dbt_artifacts(
         model_name=model_name,
         model_unique_id=model_unique_id,
         authority_mode=authority_mode,
+        reference_tables=reference_tables,
     )
 
 
@@ -63,6 +70,7 @@ def authoritative_schema_from_dbt_artifacts(
     *,
     model_name: str | None = None,
     model_unique_id: str | None = None,
+    reference_tables: Mapping[str, Any] | None = None,
 ) -> Schema:
     """Load a dbt manifest with weak authority kinds (``not_null``, ``unique``) withheld.
 
@@ -77,6 +85,7 @@ def authoritative_schema_from_dbt_artifacts(
         model_name=model_name,
         model_unique_id=model_unique_id,
         authority_mode="strong_only",
+        reference_tables=reference_tables,
     )
 
 
@@ -85,6 +94,7 @@ def authoritative_schema_from_dbt_manifest(
     *,
     model_name: str | None = None,
     model_unique_id: str | None = None,
+    reference_tables: Mapping[str, Any] | None = None,
 ) -> Schema:
     """Map a dbt manifest into an authority-safe ``Schema`` (``authority_mode='strong_only'``)."""
     return schema_from_dbt_manifest(
@@ -92,6 +102,7 @@ def authoritative_schema_from_dbt_manifest(
         model_name=model_name,
         model_unique_id=model_unique_id,
         authority_mode="strong_only",
+        reference_tables=reference_tables,
     )
 
 
@@ -101,6 +112,7 @@ def schema_from_dbt_manifest(
     model_name: str | None = None,
     model_unique_id: str | None = None,
     authority_mode: DbtAuthorityMode = "all_enforceable",
+    reference_tables: Mapping[str, Any] | None = None,
 ) -> Schema:
     """Map supported dbt generic tests from a manifest into DataForge constraints.
 
@@ -156,7 +168,7 @@ def schema_from_dbt_manifest(
     if authority_mode not in {"all_enforceable", "strong_only"}:
         raise ValueError(f"Unsupported authority_mode: {authority_mode!r}")
     include_weak = authority_mode == "all_enforceable"
-    return Schema(
+    schema = Schema(
         columns=columns,
         not_null_columns=(
             frozenset(not_null_columns)
@@ -171,6 +183,7 @@ def schema_from_dbt_manifest(
         accepted_values=tuple(accepted_values),
         relationships=tuple(relationships),
     )
+    return resolve_schema_relationships(schema, reference_tables)
 
 
 def _mapping(value: object) -> Mapping[str, Any]:

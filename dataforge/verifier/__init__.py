@@ -20,6 +20,7 @@ __all__ = [
     "VerificationVerdict",
     "constraint_ir_from_schema",
     "explain_unsat_core",
+    "resolve_schema_relationships",
 ]
 
 
@@ -33,6 +34,7 @@ def __getattr__(name: str) -> Any:
         "RegexConstraint",
         "RelationshipConstraint",
         "Schema",
+        "resolve_schema_relationships",
     }:
         from dataforge.verifier import schema as schema_module
 

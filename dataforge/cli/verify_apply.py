@@ -127,20 +127,24 @@ def _load_fixes(fixes_path: str) -> list[ExternalFix]:
         if not isinstance(spec, dict):
             raise typer.BadParameter(f"Fix #{index} is not a JSON object.")
         try:
-            fixes.append(
-                ExternalFix(
-                    row=int(spec["row"]),
-                    column=str(spec["column"]),
-                    new_value=str(spec["new_value"]),
-                    expected_old_value=(
-                        None
-                        if spec.get("expected_old_value") is None
-                        else str(spec["expected_old_value"])
-                    ),
-                )
-            )
-        except KeyError as exc:
-            raise typer.BadParameter(f"Fix #{index} is missing required key {exc}.") from exc
+            fix_kwargs: dict[str, Any] = {
+                "column": str(spec["column"]),
+                "new_value": str(spec["new_value"]),
+                "expected_old_value": (
+                    None
+                    if spec.get("expected_old_value") is None
+                    else str(spec["expected_old_value"])
+                ),
+            }
+            if "row" in spec and spec["row"] is not None:
+                fix_kwargs["row"] = int(spec["row"])
+            if "where" in spec and spec["where"] is not None:
+                if not isinstance(spec["where"], dict):
+                    raise typer.BadParameter(f"Fix #{index} 'where' must be a JSON object.")
+                fix_kwargs["where"] = {str(k): str(v) for k, v in spec["where"].items()}
+            fixes.append(ExternalFix(**fix_kwargs))
+        except (KeyError, ValueError) as exc:
+            raise typer.BadParameter(f"Fix #{index} is invalid: {exc}.") from exc
     if not fixes:
         raise typer.BadParameter("--fixes contained no fixes.")
     return fixes
@@ -243,25 +247,34 @@ def verify_apply(
         raise typer.Exit(code=2)
 
     try:
+        from dataforge.stores import is_table_store_uri
+
         parsed_schema = _resolve_schema(schema)
         resolved_schema_path = resolve_cli_path(schema) if schema is not None else None
         constraints_artifact, _constraints_sha256 = _resolve_constraints(constraints)
         resolved_gazetteer = _resolve_gazetteer(gazetteer, gazetteer_key, gazetteer_value)
         external_fixes = _load_fixes(fixes)
-        resolved_path = resolve_cli_path(Path(path))
-        if not resolved_path.exists():
+        is_warehouse = is_table_store_uri(path)
+        resolved_path = Path(path) if is_warehouse else resolve_cli_path(Path(path))
+        if not is_warehouse and not resolved_path.exists():
             raise typer.BadParameter(f"CSV file '{path}' does not exist.")
     except Exception as exc:
         _print_error(str(exc))
         raise typer.Exit(code=2) from exc
 
     try:
-        from dataforge.engine.repair import VerifyAndApplyRequest, verify_and_apply
+        if is_warehouse:
+            from dataforge.stores import run_table_store_verify_and_apply, store_from_uri
 
-        result = verify_and_apply(
-            VerifyAndApplyRequest(
-                source_path=resolved_path,
-                fixes=external_fixes,
+            default_id = (
+                tuple(sorted(parsed_schema.primary_key_columns))
+                if parsed_schema is not None and parsed_schema.primary_key_columns
+                else ()
+            )
+            store = store_from_uri(path, row_ids=default_id)
+            result = run_table_store_verify_and_apply(
+                store,
+                external_fixes,
                 mode="apply" if apply else "dry_run",
                 schema=parsed_schema,
                 constraints=constraints_artifact,
@@ -270,7 +283,24 @@ def verify_apply(
                 allow_unproven_autoapply=allow_unproven,
                 gazetteer=resolved_gazetteer,
             )
-        )
+            attest_source_path = getattr(store, "database_path", Path.cwd())
+        else:
+            from dataforge.engine.repair import VerifyAndApplyRequest, verify_and_apply
+
+            result = verify_and_apply(
+                VerifyAndApplyRequest(
+                    source_path=resolved_path,
+                    fixes=external_fixes,
+                    mode="apply" if apply else "dry_run",
+                    schema=parsed_schema,
+                    constraints=constraints_artifact,
+                    proposer=proposer,
+                    confirm_escalations=confirm_escalations,
+                    allow_unproven_autoapply=allow_unproven,
+                    gazetteer=resolved_gazetteer,
+                )
+            )
+            attest_source_path = resolved_path
     except Exception as exc:
         _print_error(
             f"Failed to apply external fixes: {exc}" if apply else f"Failed to verify: {exc}",
@@ -283,7 +313,7 @@ def verify_apply(
     # computed when a consumer asked for it -- attesting hashes the result file, and the human
     # who passed neither --json nor --attest-out has not asked to pay for it.
     attestation = (
-        attest_result(result, source_path=resolved_path, schema_path=resolved_schema_path)
+        attest_result(result, source_path=attest_source_path, schema_path=resolved_schema_path)
         if (json_output or attest_out is not None)
         else None
     )

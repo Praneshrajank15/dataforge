@@ -11,14 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from dataforge.calibration import (
     AbstentionPolicy,
@@ -31,7 +31,7 @@ from dataforge.calibration import (
 from dataforge.calibration_map import CalibrationMap
 from dataforge.detectors import run_all_detectors
 from dataforge.detectors.base import Issue, Schema
-from dataforge.domain.premise import authoritative_columns
+from dataforge.domain.premise import authoritative_columns, weak_only_authority_columns
 from dataforge.domain.vocabulary import (
     CALIBRATED_PROVENANCE,
     CONSTRAINT_CHECKABLE_DETECTORS,
@@ -68,7 +68,7 @@ from dataforge.table import (
     copy_table,
     row_count,
     set_cell_value,
-    table_to_csv_bytes,
+    table_to_bytes,
 )
 from dataforge.table import (
     read_csv as read_table_csv,
@@ -567,7 +567,7 @@ def _csv_bytes_after_fixes(path: Path, fixes: list[CellFix]) -> bytes:
         set_cell_value(df, fix.row, fix.column, fix.new_value)
 
     enforce_table_conservation(before_df, df)
-    return table_to_csv_bytes(df)
+    return table_to_bytes(df, path)
 
 
 def _apply_fixes_to_csv(path: Path, fixes: list[CellFix]) -> str:
@@ -1276,12 +1276,27 @@ def schema_for_fd_detection(
     if source == "none":
         return replace(schema, functional_dependencies=())
     declared = (
-        frozenset(declared_schema.functional_dependencies)
+        frozenset((fd.determinant, fd.dependent) for fd in declared_schema.functional_dependencies)
         if declared_schema is not None
         else frozenset()
     )
-    kept = tuple(fd for fd in schema.functional_dependencies if fd in declared)
+    kept = tuple(
+        fd for fd in schema.functional_dependencies if (fd.determinant, fd.dependent) in declared
+    )
     return replace(schema, functional_dependencies=kept)
+
+
+def _strip_fd_reference_mappings(schema: Schema | None) -> Schema | None:
+    """Return ``schema`` with ``reference_mapping`` stripped for canonical premise projection."""
+    if schema is None or not any(fd.reference_mapping for fd in schema.functional_dependencies):
+        return schema
+    return replace(
+        schema,
+        functional_dependencies=tuple(
+            replace(fd, reference_mapping=()) if fd.reference_mapping else fd
+            for fd in schema.functional_dependencies
+        ),
+    )
 
 
 def fd_flag_cost(df: TableLike, schema: Schema) -> int:
@@ -1924,17 +1939,24 @@ def run_repair_pipeline(
     source_path = request.source_path.resolve()
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
+    declared_repair_schema = request.repair_schema
+    if request.gazetteer is not None and callable(getattr(request.gazetteer, "to_schema", None)):
+        declared_repair_schema = request.gazetteer.to_schema(declared_repair_schema)
     effective_schema, accepted_constraint_ids = merge_schema_with_reviewed_constraints(
-        request.repair_schema,
+        declared_repair_schema,
         request.constraints,
         source_sha256=source_sha256,
     )
+    if request.gazetteer is not None and callable(
+        getattr(request.gazetteer, "to_verification_schema", None)
+    ):
+        effective_schema = request.gazetteer.to_verification_schema(effective_schema)
     df = read_csv(source_path)
     # Narrow which FDs may raise issues BEFORE detection. This is the only place the
     # queue-volume cost of an inferred FD can be controlled; the auto-apply guard below
     # runs too late to prevent flags.
     detection_schema = schema_for_fd_detection(
-        effective_schema, request.repair_schema, request.fd_detection_source
+        effective_schema, declared_repair_schema, request.fd_detection_source
     )
     with repair_stage_span("detect", row_count=row_count(df)):
         issues = run_all_detectors(df, detection_schema)
@@ -1997,9 +2019,9 @@ def run_repair_pipeline(
     # Mined constraints still take part in VERIFICATION via `effective_schema`, which only
     # makes the check stricter; they simply do not confer the right to write.
     authority_schema = (
-        effective_schema
+        _strip_fd_reference_mappings(effective_schema)
         if request.mined_constraints_grant_write_authority
-        else request.repair_schema
+        else _strip_fd_reference_mappings(declared_repair_schema)
     )
     covered_columns = authoritative_columns(authority_schema)
     # Columns that WOULD have had write authority if a mined constraint conferred it. Used
@@ -2054,8 +2076,8 @@ def run_repair_pipeline(
     withhold_mined_fd_authority = not request.mined_constraints_grant_write_authority
     if request.require_declared_fds_for_autoapply or withhold_mined_fd_authority:
         declared_fd_dependents = (
-            frozenset(fd.dependent for fd in request.repair_schema.functional_dependencies)
-            if request.repair_schema is not None
+            frozenset(fd.dependent for fd in declared_repair_schema.functional_dependencies)
+            if declared_repair_schema is not None
             else frozenset()
         )
         retained: list[ProposedFix] = []
@@ -2296,6 +2318,8 @@ def run_repair_pipeline(
                 batch_disposition,
                 issues_count=len(issues),
                 fixes_count=len(accepted_fixes),
+                uncovered_columns=tuple(sorted(set(column_names(df)) - covered_columns)),
+                weak_only_columns=tuple(sorted(weak_only_authority_columns(authority_schema))),
             ).to_dict(),
         )
     return RepairPipelineResult(
@@ -2314,14 +2338,50 @@ class ExternalFix(BaseModel):
     ``expected_old_value`` is an optional compare-and-set precondition: when set,
     the fix is rejected as stale if the current cell value differs (preventing a
     lost update when the data changed since the actor read it).
+
+    ``where`` is an optional key-selector mapping (for example ``{"id": "101"}``).
+    When supplied, DataForge resolves the selector against the table and rejects
+    the edit as ``invalid_target`` unless it matches **exactly one** row.
     """
 
-    row: int = Field(ge=0)
+    row: int = Field(default=0, ge=0)
+    where: dict[str, str] | None = None
     column: str = Field(min_length=1)
     new_value: str
     expected_old_value: str | None = None
 
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _require_row_or_where(cls, data: object) -> object:
+        if isinstance(data, Mapping) and "row" not in data and data.get("where") is None:
+            raise ValueError("ExternalFix requires either 'row' or 'where'.")
+        return data
+
+
+def _resolve_external_fix_row(
+    external: ExternalFix,
+    df: TableLike,
+    columns: set[str],
+    total_rows: int,
+) -> tuple[ExternalFix, bool]:
+    """Resolve an optional ``where`` key selector to an exact row index."""
+    if external.where is None:
+        return external, True
+    if not external.where or not set(external.where).issubset(columns):
+        return external, False
+    matches = [
+        r
+        for r in range(total_rows)
+        if all(cell_value(df, r, k) == str(v) for k, v in external.where.items())
+    ]
+    if len(matches) != 1:
+        return external, False
+    matched_row = matches[0]
+    if "row" in external.model_fields_set and external.row != matched_row:
+        return external, False
+    return external.model_copy(update={"row": matched_row}), True
 
 
 class VerifyAndApplyRequest(BaseModel):
@@ -2425,11 +2485,18 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     source_path = request.source_path.resolve()
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
+    declared_repair_schema = request.repair_schema
+    if request.gazetteer is not None and callable(getattr(request.gazetteer, "to_schema", None)):
+        declared_repair_schema = request.gazetteer.to_schema(declared_repair_schema)
     effective_schema, accepted_constraint_ids = merge_schema_with_reviewed_constraints(
-        request.repair_schema,
+        declared_repair_schema,
         request.constraints,
         source_sha256=source_sha256,
     )
+    if request.gazetteer is not None and callable(
+        getattr(request.gazetteer, "to_verification_schema", None)
+    ):
+        effective_schema = request.gazetteer.to_verification_schema(effective_schema)
     df = read_csv(source_path)
     working_df = copy_table(df)
     columns = set(column_names(df))
@@ -2441,9 +2508,9 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     # shape of the 2026-08-09 defect -- narrow evidence granting authority over a value nobody
     # checked -- with the evidence now coming from the miner rather than from the user.
     authority_schema = (
-        effective_schema
+        _strip_fd_reference_mappings(effective_schema)
         if request.mined_constraints_grant_write_authority
-        else request.repair_schema
+        else _strip_fd_reference_mappings(declared_repair_schema)
     )
     covered_columns = authoritative_columns(authority_schema)
     mined_only_columns: frozenset[str] = frozenset()
@@ -2465,7 +2532,17 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     seen_cells: set[tuple[int, str]] = set()
     noop_count = 0
 
-    for external in request.fixes:
+    for raw_external in request.fixes:
+        external, selector_ok = _resolve_external_fix_row(raw_external, df, columns, total_rows)
+        if not selector_ok:
+            invalid_target.append(
+                _external_proposed(
+                    external,
+                    old_value=external.expected_old_value or "",
+                    proposer=request.proposer,
+                )
+            )
+            continue
         cell = (external.row, external.column)
         # Invalid or conflicting target: unknown column, out-of-range row, or a
         # duplicate edit to a cell already targeted this batch.
@@ -2791,6 +2868,8 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
             batch_disposition,
             issues_count=len(request.fixes),
             fixes_count=len(auto),
+            uncovered_columns=tuple(sorted(set(column_names(df)) - covered_columns)),
+            weak_only_columns=tuple(sorted(weak_only_authority_columns(authority_schema))),
         ).to_dict(),
     )
     return RepairPipelineResult(

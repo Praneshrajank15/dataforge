@@ -60,7 +60,12 @@ class FDViolationDetector:
         issues: list[Issue] = []
 
         for fd in schema.functional_dependencies:
-            fd_issues = self._check_fd(df, fd.determinant, fd.dependent)
+            fd_issues = self._check_fd(
+                df,
+                fd.determinant,
+                fd.dependent,
+                reference_mapping=fd.reference_map() if fd.reference_mapping else None,
+            )
             issues.extend(fd_issues)
 
         return issues
@@ -70,6 +75,8 @@ class FDViolationDetector:
         df: TableLike,
         determinant: tuple[str, ...],
         dependent: str,
+        *,
+        reference_mapping: dict[tuple[str, ...], str] | None = None,
     ) -> list[Issue]:
         """Check a single functional dependency X -> Y.
 
@@ -109,6 +116,31 @@ class FDViolationDetector:
                     continue
                 unique_deps.append(value)
             if len(unique_deps) <= 1:
+                if reference_mapping and len(unique_deps) == 1:
+                    normalized_key = tuple(part.strip() for part in group_key)
+                    expected_ref = reference_mapping.get(normalized_key)
+                    if expected_ref is not None and unique_deps[0] != expected_ref:
+                        det_desc = self._format_determinant(determinant, group_key)
+                        for idx in row_indices:
+                            actual_val = cell_value(df, idx, dependent)
+                            if actual_val == "" or actual_val == expected_ref:
+                                continue
+                            issues.append(
+                                Issue(
+                                    row=int(idx),
+                                    column=dependent,
+                                    issue_type="fd_violation",
+                                    severity=Severity.UNSAFE,
+                                    confidence=0.95,
+                                    actual=actual_val,
+                                    expected=expected_ref,
+                                    reason=(
+                                        f"Functional dependency {determinant} -> {dependent} "
+                                        f"violated against reference mapping: {det_desc} maps to "
+                                        f"{actual_val!r}, expected {expected_ref!r}"
+                                    ),
+                                )
+                            )
                 continue
 
             det_desc = self._format_determinant(determinant, group_key)
