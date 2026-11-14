@@ -49,9 +49,14 @@ from dataforge.agent.scratchpad import Scratchpad
 from dataforge.detectors import run_all_detectors
 from dataforge.detectors.base import Issue, Schema
 from dataforge.domain.premise import authoritative_columns
-from dataforge.domain.vocabulary import CONSTRAINT_CHECKABLE_DETECTORS
+from dataforge.domain.vocabulary import (
+    CONSTRAINT_CHECKABLE_DETECTORS,
+    ReviewReason,
+    VerificationStrength,
+)
 from dataforge.engine.repair import (
     CandidateFix,
+    CandidateRepair,
     RepairMode,
     RepairReceipt,
     VerifiedFix,
@@ -72,6 +77,7 @@ from dataforge.table import (
     set_cell_value,
 )
 from dataforge.transactions.log import sha256_bytes, sha256_file
+from dataforge.triage_clusters import CausalCluster, cluster_repairs
 
 __all__ = [
     "AgentActionRecord",
@@ -150,8 +156,10 @@ class AgentRepairResult(BaseModel):
             "next_actions, held_count). See dataforge.safety.disposition.MachineOutcome."
         ),
     )
+    triage_clusters: tuple[CausalCluster, ...] = Field(default=(), exclude=True, repr=False)
+    authority_schema: Schema | None = Field(default=None, exclude=True, repr=False)
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
 
     def to_receipt(self) -> RepairReceipt:
         """Project this agent result into the canonical ``repair_receipt_v1``.
@@ -185,12 +193,13 @@ class AgentRepairResult(BaseModel):
             if self.applied
             else []
         )
+        suggested_fixes = [
+            CandidateRepair.model_validate(fix.model_dump()) for fix in self.held_fixes
+        ]
         provenance = sorted({fix.provenance for fix in self.fixes})
-        verifier_verdict = "accept" if (self.applied and self.fixes) else "not_run"
+        verifier_verdict = "accept" if self.fixes else "not_run"
         independent_verification: Literal["agreed", "not_run"] = (
-            "agreed"
-            if (self.applied and self.fixes and self.authoritative_schema_present)
-            else "not_run"
+            "agreed" if (self.fixes and self.authoritative_schema_present) else "not_run"
         )
         return RepairReceipt(
             mode=self.mode,
@@ -205,7 +214,9 @@ class AgentRepairResult(BaseModel):
             verifier_verdict=verifier_verdict,
             independent_verification=independent_verification,
             candidate_provenance=provenance,
+            suggested_fixes=suggested_fixes,
             applied_fixes=applied_fixes,
+            triage_clusters=list(self.triage_clusters),
             revert_command=self.revert_command,
             issues_count=self.issues_count,
             fixes_count=self.fixes_count,
@@ -278,11 +289,19 @@ def _build_observation(
     )
 
 
-def _verified_fix_payload(fix: ProposedFix, reason: str) -> VerifiedFix:
+def _verified_fix_payload(
+    fix: ProposedFix,
+    reason: str,
+    *,
+    review_reason: ReviewReason | None = None,
+    verification_strength: VerificationStrength | None = None,
+) -> VerifiedFix:
     """Build the public verified-fix payload from an accepted proposal."""
     return VerifiedFix(
         **CandidateFix.from_proposed(fix).model_dump(),
         verifier_reason=reason,
+        review_reason=review_reason,
+        verification_strength=verification_strength,
     )
 
 
@@ -518,22 +537,49 @@ def run_agent_repair(
         )
 
     fix_payloads = [
-        _verified_fix_payload(fix, "Accepted by safety and SMT verifier.") for fix in all_fixes
+        _verified_fix_payload(
+            fix,
+            "Accepted by safety and SMT verifier.",
+            verification_strength=strength_for_fix(fix, covered_columns),
+        )
+        for fix in all_fixes
     ]
     held_payloads = [
-        _verified_fix_payload(fix, "Held: not proven against an authoritative schema.")
+        _verified_fix_payload(
+            fix,
+            "Held: not proven against an authoritative schema.",
+            review_reason=(
+                "failed_conformal_threshold"
+                if (
+                    fix.provenance == "deterministic"
+                    and fix.fix.detector_id not in CONSTRAINT_CHECKABLE_DETECTORS
+                )
+                else "floor_cannot_verify"
+            ),
+            verification_strength=strength_for_fix(fix, covered_columns),
+        )
         for fix in held_fixes
     ]
     # Batch-voided fixes are verified and provable; they were withheld for BLAST RADIUS, not
     # for weak evidence. They therefore carry their own reason rather than the unproven one --
     # reporting them as "not proven" would be a second, quieter false statement.
+    batch_review_reason: ReviewReason = (
+        "safety_denied" if batch_disposition.verdict.value == "deny" else "safety_escalation"
+    )
     held_payloads.extend(
         _verified_fix_payload(
             fix,
             f"Held: {batch_disposition.reason}",
+            review_reason=batch_review_reason,
+            verification_strength=strength_for_fix(fix, covered_columns),
         )
         for fix in batch_held_fixes
     )
+    triage_clusters = cluster_repairs(
+        df,
+        [CandidateRepair.model_validate(item.model_dump()) for item in held_payloads],
+        schema,
+    ).clusters
 
     return AgentRepairResult(
         mode=request.mode,
@@ -566,4 +612,6 @@ def run_agent_repair(
             reason=reason,
             required_confirm_flags=batch_disposition.required_confirm_flags,
         ).to_dict(),
+        triage_clusters=triage_clusters,
+        authority_schema=schema,
     )

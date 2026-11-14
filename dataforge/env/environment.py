@@ -18,8 +18,6 @@ from typing import Any, cast
 
 import duckdb
 import pandas as pd
-import sqlglot
-import sqlglot.expressions as sqlglot_exp
 from pydantic import BaseModel, Field
 
 from dataforge.agent.scratchpad import Scratchpad
@@ -48,6 +46,7 @@ from dataforge.env.reward import (
     EpisodeMetrics,
     RewardEngine,
 )
+from dataforge.sql_sandbox import run_readonly_select, validate_readonly_sql_query
 
 logger = logging.getLogger("dataforge.env")
 
@@ -78,30 +77,8 @@ _MAX_STEPS = 30
 _MAX_RESULT_ROWS = 20
 _TOOL_HISTORY_LIMIT = 5
 _NOISE_EPSILON = 0.15
-_BLOCKED_SQL_FRAGMENTS = (
-    "attach",
-    "call ",
-    "copy ",
-    "detach",
-    "duckdb_extensions",
-    "filename",
-    "from_csv_auto",
-    "glob(",
-    "http://",
-    "https://",
-    "httpfs",
-    "install",
-    "load ",
-    "mysql_scan",
-    "parquet_scan",
-    "postgres_scan",
-    "pragma",
-    "read_csv",
-    "read_json",
-    "read_parquet",
-    "s3://",
-    "sqlite_scan",
-)
+# SQL_QUERY validation and execution live in ``dataforge.sql_sandbox``, shared with the
+# agent executor so the two agent-facing SQL surfaces cannot drift apart again.
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -415,81 +392,18 @@ class DataForgeEnv:
         return ToolResult(action_type="INSPECT_ROWS", success=True, data=row_dicts), bonus
 
     def _handle_sql(self, action: SqlQuery) -> tuple[ToolResult, float]:
-        """Handle SQL_QUERY: execute read-only SQL via DuckDB."""
-        # Validate read-only
-        try:
-            parsed = [stmt for stmt in sqlglot.parse(action.query) if stmt is not None]
-        except sqlglot.errors.ParseError as exc:
+        """Handle SQL_QUERY: execute read-only SQL via the shared DuckDB sandbox."""
+        validation_error = validate_readonly_sql_query(action.query)
+        if validation_error is not None:
             return ToolResult(
                 action_type="SQL_QUERY",
                 success=False,
-                error={
-                    "verdict": "error",
-                    "reason": str(exc),
-                    "suggested_constraint": "Use valid SQL syntax",
-                },
+                error=validation_error,
             ), P_INVALID
-
-        if len(parsed) != 1:
-            return ToolResult(
-                action_type="SQL_QUERY",
-                success=False,
-                error={
-                    "verdict": "rejected",
-                    "reason": "Exactly one SELECT statement is allowed.",
-                    "suggested_constraint": "Use a single read-only SELECT statement.",
-                },
-            ), P_INVALID
-
-        normalized_query = f" {action.query.lower()} "
-        blocked = next(
-            (fragment for fragment in _BLOCKED_SQL_FRAGMENTS if fragment in normalized_query),
-            None,
-        )
-        if blocked is not None:
-            return ToolResult(
-                action_type="SQL_QUERY",
-                success=False,
-                error={
-                    "verdict": "rejected",
-                    "reason": "SQL_QUERY may only read from the registered data relation.",
-                    "suggested_constraint": "Query the in-memory data table without file, network, extension, or table functions.",
-                },
-            ), P_INVALID
-
-        for stmt in parsed:
-            if stmt.key not in ("select",):
-                return ToolResult(
-                    action_type="SQL_QUERY",
-                    success=False,
-                    error={
-                        "verdict": "rejected",
-                        "reason": f"Only SELECT queries allowed, got {stmt.key.upper()}",
-                        "suggested_constraint": "Use SELECT statements only",
-                    },
-                ), P_INVALID
-
-            for table in stmt.find_all(sqlglot_exp.Table):
-                if table.name.lower() != "data":
-                    return ToolResult(
-                        action_type="SQL_QUERY",
-                        success=False,
-                        error={
-                            "verdict": "rejected",
-                            "reason": (
-                                "SQL_QUERY may only reference the registered data relation; "
-                                f"got '{table.name}'."
-                            ),
-                            "suggested_constraint": "Use FROM data for tabular queries.",
-                        },
-                    ), P_INVALID
 
         try:
-            conn = duckdb.connect(":memory:")
-            conn.register("data", self._df)
-            result_df = conn.execute(action.query).fetchdf()
-            conn.close()
-            rows = result_df.head(_MAX_RESULT_ROWS).to_dict(orient="records")
+            columns, records = run_readonly_select(self._df, action.query, _MAX_RESULT_ROWS)
+            rows = [dict(zip(columns, record, strict=False)) for record in records]
             return ToolResult(action_type="SQL_QUERY", success=True, data=rows), 0.0
         except duckdb.Error as exc:
             return ToolResult(

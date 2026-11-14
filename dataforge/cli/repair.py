@@ -247,6 +247,7 @@ def _run_agent_repair(
     resolved_path: Path,
     schema: Schema | None,
     *,
+    schema_path: Path | None = None,
     apply: bool,
     policy: str,
     provider: str | None,
@@ -278,7 +279,16 @@ def _run_agent_repair(
     )
 
     if json_output:
-        typer.echo(json.dumps(result.model_dump(mode="json"), indent=2, sort_keys=True))
+        payload = result.model_dump(mode="json")
+        payload["receipt"] = result.to_receipt().model_dump(mode="json")
+        payload.update(
+            attest_result(
+                result,
+                source_path=resolved_path,
+                schema_path=schema_path,
+            )
+        )
+        typer.echo(json.dumps(payload, indent=2, sort_keys=True))
         raise typer.Exit(code=0 if result.fixes else 1)
 
     output_console = Console()
@@ -601,6 +611,7 @@ def repair(
             _run_agent_repair(
                 resolved_path,
                 parsed_schema,
+                schema_path=schema,
                 apply=apply,
                 policy=policy,
                 provider=provider,

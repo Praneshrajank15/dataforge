@@ -671,6 +671,35 @@ MUTANTS: tuple[Mutant, ...] = (
             "schema') instead of 'mined_constraint_not_declared'"
         ),
     ),
+    Mutant(
+        name="M33-sequential-single-row-batch-skips-joint-verification",
+        target="dataforge/engine/repair.py",
+        old=(
+            "    if (\n"
+            "        len(verified) > 1\n"
+            '        and any(f.provenance != "deterministic" for f in verified)\n'
+            "        and _joint_verdict(verified).verdict != VerificationVerdict.ACCEPT\n"
+            "    ):\n"
+        ),
+        new="    if False and len(verified) > 1:\n",
+        tests=("tests/unit/test_joint_batch_soundness.py",),
+        why=(
+            "verify_and_apply skips joint re-verification of sequentially-admitted single-row fixes "
+            "against the original pre-batch table df, allowing an untrusted batch to evacuate a row "
+            "from a multi-row FD determinant group and then rewrite the dependent of the remaining row"
+        ),
+    ),
+    Mutant(
+        name="M34-agent-executor-skips-episode-cumulative-verification",
+        target="dataforge/agent/executor.py",
+        old="            if verifier_result.verdict == VerificationVerdict.ACCEPT and self._staged:\n",
+        new="            if False and self._staged:\n",
+        tests=("tests/unit/test_joint_batch_soundness.py",),
+        why=(
+            "VerifiedActionExecutor._handle_fix stops re-verifying [*self._staged, proposed] against "
+            "self._initial_df across turns, allowing an agent to walk a multi-row FD group one turn at a time"
+        ),
+    ),
 )
 
 

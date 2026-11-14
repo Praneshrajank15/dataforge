@@ -978,5 +978,13 @@
     "direct_tests": [
       "tests/unit/test_spend.py"
     ]
+  },
+  "dataforge/sql_sandbox.py": {
+    "direct_tests": [
+      "tests/unit/test_sql_sandbox.py"
+    ],
+    "regression_tests": [
+      "tests/regression/test_env.py"
+    ]
   }
 }

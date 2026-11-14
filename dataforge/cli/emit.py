@@ -49,7 +49,7 @@ def result_json(result: RepairPipelineResult, *, attestation: dict[str, Any] | N
 
 
 def attest_result(
-    result: RepairPipelineResult,
+    result: Any,
     *,
     source_path: Path,
     schema_path: Path | None,
@@ -101,7 +101,10 @@ def attest_result(
     from dataforge.transactions.log import journal_head_sha256_for
     from dataforge.witness import witnesses_for_applied_fixes
 
-    if not result.receipt.applied:
+    receipt = result.receipt if hasattr(result, "receipt") else result.to_receipt()
+    authority_schema = getattr(result, "authority_schema", None)
+
+    if not receipt.applied:
         return {
             "attestation_unavailable": (
                 "nothing was applied, so there is no post-state to attest. Re-run with "
@@ -109,7 +112,7 @@ def attest_result(
             )
         }
 
-    if mined_authority and result.receipt.authoritative_columns and result.authority_schema is None:
+    if mined_authority and receipt.authoritative_columns and authority_schema is None:
         return {
             "attestation_unavailable": (
                 "write authority came from the declared schema merged with accepted mined "
@@ -121,9 +124,9 @@ def attest_result(
         }
 
     effective_schema = (
-        result.authority_schema
-        if (mined_authority and result.authority_schema is not None)
-        else (load_schema(schema_path) if schema_path is not None else result.authority_schema)
+        authority_schema
+        if (mined_authority and authority_schema is not None)
+        else (load_schema(schema_path) if schema_path is not None else authority_schema)
     )
     constraints_mapping: dict[str, Any] | None = (
         premise_to_canonical(effective_schema)
@@ -135,15 +138,15 @@ def attest_result(
         )
     )
 
-    applied = [fix.model_dump(mode="json") for fix in result.receipt.applied_fixes]
+    applied = [fix.model_dump(mode="json") for fix in receipt.applied_fixes]
     emission = attest_repair(
-        result.receipt.model_dump(mode="json"),
+        receipt.model_dump(mode="json"),
         subject_name=source_path.name,
         tool_version=__version__,
         produced_at=datetime.now(UTC).isoformat(),
         constraints=constraints_mapping,
         authority_schema=effective_schema,
-        journal_head_sha256=journal_head_sha256_for(source_path, result.receipt.txn_id),
+        journal_head_sha256=journal_head_sha256_for(source_path, receipt.txn_id),
         data_bytes=source_path.read_bytes() if source_path.is_file() else None,
         witnesses=witnesses_for_applied_fixes(
             source_path,

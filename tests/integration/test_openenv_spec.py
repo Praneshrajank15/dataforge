@@ -291,6 +291,22 @@ class TestServerState:
         assert client.get("/state", params={"episode_id": first}).json()["step_count"] == 1
         assert client.get("/state", params={"episode_id": second}).json()["step_count"] == 0
 
+    def test_session_registry_is_bounded_and_evicts_oldest(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import dataforge.env.server as server_mod
+
+        monkeypatch.setattr(server_mod, "_MAX_SESSIONS", 3)
+        server_mod._sessions.clear()
+        client = TestClient(app)
+        ids = [
+            client.post("/reset", params={"seed": seed}).json()["info"]["episode_id"]
+            for seed in (10, 20, 30, 40)
+        ]
+        assert len(server_mod._sessions) == 3
+        assert client.get("/state", params={"episode_id": ids[0]}).status_code == 404
+        assert client.get("/state", params={"episode_id": ids[3]}).status_code == 200
+
 
 class TestToolHistory:
     """Tests for tool usage history tracking."""

@@ -41,12 +41,14 @@ Three properties make this safe to consult before a write:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from dataforge.safety.constitution import HIGH_VOLUME_CELL_BUDGET
 from dataforge.safety.filter import SafetyContext
 from dataforge.transactions.log import load_transaction, transactions_dir_for
+from dataforge.transactions.txn import RepairTransaction
 
 #: The confirmation flag that clears a cumulative overrun.
 #:
@@ -101,29 +103,45 @@ class CumulativeExposure:
         }
 
 
-def cumulative_exposure_for(
-    source_path: Path,
-    *,
-    budget: int = HIGH_VOLUME_CELL_BUDGET,
-) -> CumulativeExposure:
-    """Return cells already written to ``source_path`` by applied, unreverted transactions.
+def _empty(budget: int) -> CumulativeExposure:
+    return CumulativeExposure(
+        cells_written=0, budget=budget, transactions_counted=0, transactions_unreadable=0
+    )
 
-    Reads the existing journal. Never writes, so consulting the budget cannot itself change
-    it, and a read-only or absent ``.dataforge`` directory is a zero rather than an error.
+
+def _cells_written(transaction: RepairTransaction) -> int:
+    """Distinct cells a journaled transaction wrote, from whichever record carries them.
+
+    File transactions record cells in ``fixes``. Table-store transactions record
+    ``fixes=[]`` and carry the cells in ``patch_plan["operations"]`` -- the plan is the
+    write contract for non-CSV stores, so it is the authoritative record of what was written.
+    Until 2026-11-10 only ``fixes`` was read, so every warehouse transaction counted zero
+    and repeated warehouse runs could never trip the cumulative budget.
     """
-    journal_dir = transactions_dir_for(source_path)
-    if not journal_dir.is_dir():
-        return CumulativeExposure(
-            cells_written=0,
-            budget=budget,
-            transactions_counted=0,
-            transactions_unreadable=0,
-        )
+    if transaction.fixes:
+        return len({(fix.row, fix.column) for fix in transaction.fixes})
+    plan = transaction.patch_plan or {}
+    operations = plan.get("operations") if isinstance(plan, dict) else None
+    if not isinstance(operations, list):
+        return 0
+    cells = {
+        (op.get("row"), op.get("column"))
+        for op in operations
+        if isinstance(op, dict) and op.get("row") is not None and op.get("column")
+    }
+    return len(cells)
 
+
+def _exposure_from_journal(
+    journal_dir: Path,
+    matches: Callable[[RepairTransaction], bool],
+    budget: int,
+) -> CumulativeExposure:
+    if not journal_dir.is_dir():
+        return _empty(budget)
     cells = 0
     counted = 0
     unreadable = 0
-    resolved_source = source_path.resolve()
     for log_path in sorted(journal_dir.glob("*.jsonl")):
         try:
             transaction = load_transaction(log_path)
@@ -134,19 +152,71 @@ def cumulative_exposure_for(
             continue
         if not transaction.applied or transaction.reverted_at is not None:
             continue
-        # The journal is keyed by directory, and two files can share one `.dataforge`, so the
-        # recorded source path is checked rather than assumed.
-        if Path(transaction.source_path).resolve() != resolved_source:
+        if not matches(transaction):
             continue
-        cells += len({(fix.row, fix.column) for fix in transaction.fixes})
+        cells += _cells_written(transaction)
         counted += 1
-
     return CumulativeExposure(
         cells_written=cells,
         budget=budget,
         transactions_counted=counted,
         transactions_unreadable=unreadable,
     )
+
+
+def cumulative_exposure_for(
+    source_path: Path,
+    *,
+    budget: int = HIGH_VOLUME_CELL_BUDGET,
+) -> CumulativeExposure:
+    """Return cells already written to ``source_path`` by applied, unreverted transactions.
+
+    Reads the existing journal. Never writes, so consulting the budget cannot itself change
+    it, and a read-only or absent ``.dataforge`` directory is a zero rather than an error.
+    """
+    resolved_source = source_path.resolve()
+
+    def matches(transaction: RepairTransaction) -> bool:
+        # The journal is keyed by directory, and two files can share one `.dataforge`, so the
+        # recorded source path is checked rather than assumed.
+        if transaction.source_kind == "table_store":
+            if transaction.source_path == str(source_path):
+                return True
+            plan = transaction.patch_plan or {}
+            return isinstance(plan, dict) and plan.get("relation") == source_path.name
+        return Path(transaction.source_path).resolve() == resolved_source
+
+    return _exposure_from_journal(transactions_dir_for(source_path), matches, budget)
+
+
+def table_store_exposure_for(
+    *,
+    state_root: Path,
+    backend: str,
+    database: str,
+    relation: str,
+    budget: int = HIGH_VOLUME_CELL_BUDGET,
+) -> CumulativeExposure:
+    """Return cells already written to one warehouse relation by applied, unreverted runs.
+
+    Identity is ``(backend, database, relation)`` taken from each journaled patch plan, not
+    the free-form ``target`` string, because two invocations can describe the same relation
+    with differently spelled targets and must still share one budget.
+    """
+    wanted_db = str(Path(database).resolve()) if database else ""
+
+    def matches(transaction: RepairTransaction) -> bool:
+        if transaction.source_kind != "table_store" or transaction.backend != backend:
+            return False
+        plan = transaction.patch_plan or {}
+        if not isinstance(plan, dict) or plan.get("relation") != relation:
+            return False
+        meta = plan.get("audit_metadata") or {}
+        recorded_db = meta.get("database", "") if isinstance(meta, dict) else ""
+        return bool(recorded_db) and str(Path(recorded_db).resolve()) == wanted_db
+
+    journal_dir = state_root.resolve() / ".dataforge" / "transactions"
+    return _exposure_from_journal(journal_dir, matches, budget)
 
 
 def cumulative_refusal_reason(
@@ -182,7 +252,34 @@ def cumulative_write_permitted(
     not it refused.
     """
     exposure = cumulative_exposure_for(source_path, budget=budget)
+    return _permit(exposure, additional_cells, context)
+
+
+def _permit(
+    exposure: CumulativeExposure, additional_cells: int, context: SafetyContext | None
+) -> tuple[bool, CumulativeExposure, str | None]:
     if context is not None and context.confirms(CUMULATIVE_CONFIRM_FLAG):
         return True, exposure, None
     reason = cumulative_refusal_reason(exposure, additional_cells)
     return reason is None, exposure, reason
+
+
+def table_store_write_permitted(
+    *,
+    state_root: Path,
+    backend: str,
+    database: str,
+    relation: str,
+    additional_cells: int,
+    context: SafetyContext | None,
+    budget: int = HIGH_VOLUME_CELL_BUDGET,
+) -> tuple[bool, CumulativeExposure, str | None]:
+    """The warehouse analogue of :func:`cumulative_write_permitted`: same budget, same flag."""
+    exposure = table_store_exposure_for(
+        state_root=state_root,
+        backend=backend,
+        database=database,
+        relation=relation,
+        budget=budget,
+    )
+    return _permit(exposure, additional_cells, context)

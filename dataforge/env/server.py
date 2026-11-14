@@ -61,6 +61,7 @@ app.add_middleware(
 app.add_exception_handler(HTTPException, problem_exception_handler)
 configure_fastapi_observability(app, service_name="dataforge-openenv")
 
+_MAX_SESSIONS = 64
 _registry_lock = RLock()
 _default_env = DataForgeEnv()
 _sessions: dict[str, DataForgeEnv] = {}
@@ -72,7 +73,9 @@ def _get_env(episode_id: str | None) -> DataForgeEnv:
         return _default_env
     with _registry_lock:
         try:
-            return _sessions[episode_id]
+            env = _sessions.pop(episode_id)
+            _sessions[episode_id] = env
+            return env
         except KeyError as exc:
             raise HTTPException(
                 status_code=404,
@@ -84,6 +87,12 @@ def _remember_env(env: DataForgeEnv, episode_id: str) -> None:
     """Register a session and update the legacy default environment."""
     global _default_env
     with _registry_lock:
+        if episode_id in _sessions:
+            _sessions.pop(episode_id, None)
+        while len(_sessions) >= _MAX_SESSIONS:
+            oldest_id = next(iter(_sessions))
+            evicted = _sessions.pop(oldest_id)
+            evicted.close()
         _sessions[episode_id] = env
         _default_env = env
 

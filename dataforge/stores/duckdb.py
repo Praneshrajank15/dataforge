@@ -11,6 +11,7 @@ from typing import Any
 from dataforge.detectors.base import Schema
 from dataforge.domain.premise import authoritative_columns
 from dataforge.repairers.base import ProposedFix
+from dataforge.safety.cumulative import table_store_write_permitted
 from dataforge.safety.filter import SafetyContext
 from dataforge.stores.base import StoreApplyReceipt, TableStore, TableStoreError
 from dataforge.stores.patch_plan import (
@@ -21,6 +22,7 @@ from dataforge.stores.patch_plan import (
 )
 from dataforge.stores.sql import ensure_safe_relation, quote_identifier, sql_literal
 from dataforge.table import Table, TableLike, cell_value, column_names, row_count
+from dataforge.transactions.files import source_path_lock
 from dataforge.transactions.log import (
     append_applied_event,
     append_created_transaction,
@@ -28,7 +30,7 @@ from dataforge.transactions.log import (
     load_transaction,
     sha256_bytes,
 )
-from dataforge.transactions.txn import RepairTransaction, generate_txn_id
+from dataforge.transactions.txn import CellFix, RepairTransaction, generate_txn_id
 
 
 class DuckDBStore(TableStore):
@@ -272,74 +274,86 @@ class DuckDBStore(TableStore):
         batch_context: SafetyContext | None = None,
     ) -> StoreApplyReceipt:
         """Apply a verified DuckDB patch plan inside a transaction."""
-        # Accepted for protocol conformance and deliberately unused, but the scope of what is
-        # NOT enforced is narrower than this comment claimed until 2026-09-12, and the
-        # imprecision mattered because it read as "the warehouse path has no volume gate".
-        #
-        # What IS enforced: the single-batch safety disposition, including the
-        # `confirm_high_volume` rule. `stores/repair.py` calls `evaluate_batch_disposition`
-        # with this same context and applies only `disposition.applied`, so a 150-cell batch
-        # without `--confirm-escalations` is escalated and held before a plan is ever built --
-        # measured, not assumed (`tests/unit/test_warehouse_cumulative_gap.py`).
-        #
-        # What is NOT enforced: cumulative exposure ACROSS runs. `cumulative_exposure_for`
-        # counts `len({(fix.row, fix.column) for fix in transaction.fixes})` over the journal,
-        # and the transaction this method records sets `fixes=[]` -- the changed cells live in
-        # `patch_plan` instead. So the count is structurally 0 for every warehouse transaction,
-        # and no threshold can rescue it without teaching the counter to read a patch plan.
-        # A user may therefore apply up-to-budget batches repeatedly to a warehouse table
-        # without tripping the cumulative ceiling a CSV file would trip.
-        #
-        # Silently accepting the context while enforcing nothing would be the honest-looking
-        # version of the defect this parameter was added to fix, so the omission stays named:
-        # cumulative-across-runs exposure is UNENFORCED on the DuckDB backend, for the stated
-        # structural reason rather than by oversight.
-        del batch_context
+        # Both volume budgets now hold on the DuckDB backend:
+        # 1. Single-batch disposition (`evaluate_batch_disposition` in `stores/repair.py`).
+        # 2. Cross-run cumulative exposure (`table_store_write_permitted` below), backed by
+        #    recording per-cell `fixes` on `RepairTransaction` and reading `patch_plan` in
+        #    `safety/cumulative.py`.
         if plan.backend != self.backend:
             raise TableStoreError(f"Patch plan backend {plan.backend!r} does not match DuckDB.")
         enforce_plan_write_gates(plan, allow_unproven_autoapply=allow_unproven_autoapply)
         state_dir = (state_root or Path.cwd()).resolve()
-        txn_id = generate_txn_id()
-        snapshot_bytes = self._snapshot_bytes(plan)
-        snapshot_path = self._write_snapshot(state_dir, txn_id, snapshot_bytes)
-        transaction = RepairTransaction(
-            txn_id=txn_id,
-            created_at=datetime.now(UTC),
-            source_path=self.target,
-            source_sha256=sha256_bytes(snapshot_bytes),
-            source_snapshot_path=str(snapshot_path),
-            fixes=[],
-            applied=False,
-            source_kind="table_store",
-            backend=self.backend,
-            patch_plan=plan.model_dump(mode="json"),
-        )
-        try:
-            log_path = append_created_transaction(transaction, log_root=state_dir)
-        except Exception:
-            snapshot_path.unlink(missing_ok=True)
-            raise
-
-        with self._connect(read_only=False) as connection:
+        cells_now = len({(op.row, op.column) for op in plan.operations})
+        with source_path_lock(self.database_path):
+            permitted, _, refusal = table_store_write_permitted(
+                state_root=state_dir,
+                backend=self.backend,
+                database=str(self.database_path),
+                relation=self.relation,
+                additional_cells=cells_now,
+                context=batch_context,
+            )
+            if not permitted and refusal is not None:
+                raise TableStoreError(refusal)
+            txn_id = generate_txn_id()
+            with self._connect(read_only=True) as connection:
+                pre_rows = self._relation_rows(connection)
+            snapshot_bytes = self._snapshot_payload_bytes(pre_rows, plan)
+            snapshot_path = self._write_snapshot(state_dir, txn_id, snapshot_bytes)
+            transaction = RepairTransaction(
+                txn_id=txn_id,
+                created_at=datetime.now(UTC),
+                source_path=self.target,
+                source_sha256=sha256_bytes(snapshot_bytes),
+                source_snapshot_path=str(snapshot_path),
+                fixes=[
+                    CellFix(
+                        row=op.row,
+                        column=op.column,
+                        old_value=op.old_value,
+                        new_value=op.new_value,
+                        detector_id=op.detector_id,
+                        operation=op.operation,
+                    )
+                    for op in plan.operations
+                ],
+                applied=False,
+                source_kind="table_store",
+                backend=self.backend,
+                patch_plan=plan.model_dump(mode="json"),
+            )
             try:
-                connection.execute("BEGIN TRANSACTION")
-                for sql in plan.preflight_probes:
-                    if self._execute_scalar_int(connection, sql) != 1:
-                        raise TableStoreError(
-                            f"Preflight probe did not match exactly one row: {sql}"
-                        )
-                for sql in plan.forward_sql:
-                    connection.execute(sql)
-                for sql in plan.verification_queries:
-                    if self._execute_scalar_int(connection, sql) != 1:
-                        raise TableStoreError(f"Verification query failed: {sql}")
-                post_rows = self._relation_rows(connection)
-                post_sha256 = self._post_state_sha256(post_rows)
-                connection.execute("COMMIT")
-                append_applied_event(log_path, txn_id, post_sha256=post_sha256)
+                log_path = append_created_transaction(transaction, log_root=state_dir)
             except Exception:
-                connection.execute("ROLLBACK")
+                snapshot_path.unlink(missing_ok=True)
                 raise
+
+            with self._connect(read_only=False) as connection:
+                try:
+                    connection.execute("BEGIN TRANSACTION")
+                    for sql in plan.preflight_probes:
+                        if self._execute_scalar_int(connection, sql) != 1:
+                            raise TableStoreError(
+                                f"Preflight probe did not match exactly one row: {sql}"
+                            )
+                    for sql in plan.forward_sql:
+                        connection.execute(sql)
+                    for sql in plan.verification_queries:
+                        if self._execute_scalar_int(connection, sql) != 1:
+                            raise TableStoreError(f"Verification query failed: {sql}")
+                    post_rows = self._relation_rows(connection)
+                    if len(post_rows) != len(pre_rows) or (
+                        pre_rows and list(post_rows[0].keys()) != list(pre_rows[0].keys())
+                    ):
+                        raise TableStoreError(
+                            "DuckDB apply violated table row/column conservation."
+                        )
+                    post_sha256 = self._post_state_sha256(post_rows)
+                    connection.execute("COMMIT")
+                    append_applied_event(log_path, txn_id, post_sha256=post_sha256)
+                except Exception:
+                    connection.execute("ROLLBACK")
+                    raise
 
         return StoreApplyReceipt(
             ok=True,
@@ -388,7 +402,7 @@ class DuckDBStore(TableStore):
 
         expected_rows = self._snapshot_rows(transaction, plan)
 
-        with self._connect(read_only=False) as connection:
+        with source_path_lock(self.database_path), self._connect(read_only=False) as connection:
             try:
                 connection.execute("BEGIN TRANSACTION")
 

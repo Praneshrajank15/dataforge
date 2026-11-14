@@ -82,3 +82,51 @@ class TestAgentCli:
         )
         assert result.exit_code != 0
         assert "API key" in result.output or "Agent repair failed" in result.output
+
+    def test_agent_apply_json_emits_receipt_and_verifiable_attestation(
+        self, tmp_path: Path
+    ) -> None:
+        import json
+
+        from dataforge.attestation import verify_attestation
+
+        table = _premised(tmp_path)
+        result = runner.invoke(
+            app,
+            [
+                "repair",
+                str(table.csv_path),
+                "--apply",
+                "--agent",
+                "--policy",
+                "deterministic",
+                "--schema",
+                str(table.schema_path),
+                "--json",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert "receipt" in payload
+        assert payload["receipt"]["applied"] is True
+        assert "attestation" in payload
+        verification = verify_attestation(
+            payload["attestation"],
+            data_bytes=table.csv_path.read_bytes(),
+        )
+        assert verification.ok, [c for c in verification.checks if not c.ok]
+
+    def test_agent_held_fixes_carry_canonical_review_reason_and_populate_receipt(
+        self, tmp_path: Path
+    ) -> None:
+        from dataforge.agent import AgentRepairRequest, run_agent_repair
+
+        csv_path = _csv(tmp_path)
+        result = run_agent_repair(
+            AgentRepairRequest(source_path=csv_path, mode="dry_run", policy="deterministic")
+        )
+        assert result.held_fixes
+        assert result.held_fixes[0].review_reason == "failed_conformal_threshold"
+        receipt = result.to_receipt()
+        assert receipt.suggested_fixes
+        assert receipt.suggested_fixes[0].review_reason == "failed_conformal_threshold"

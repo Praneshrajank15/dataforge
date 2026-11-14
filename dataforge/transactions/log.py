@@ -620,6 +620,26 @@ def verify_transaction_log(
                 and sha256_file(source_path) != transaction.post_sha256
             ):
                 revert_errors.append("Source file no longer matches the recorded post-state hash.")
+        elif (
+            transaction.source_kind == "table_store"
+            and transaction.backend == "duckdb"
+            and transaction.post_sha256 is not None
+        ):
+            try:
+                from dataforge.stores.duckdb import load_duckdb_transaction
+
+                store, _ = load_duckdb_transaction(resolved_log_path)
+                if not store.database_path.exists():
+                    revert_errors.append(f"Source database not found: {store.database_path}")
+                else:
+                    with store._connect(read_only=True) as connection:
+                        current_sha = store._post_state_sha256(store._relation_rows(connection))
+                    if current_sha != transaction.post_sha256:
+                        revert_errors.append(
+                            "Relation no longer matches the recorded post-state hash."
+                        )
+            except Exception as exc:
+                revert_errors.append(str(exc))
         if not snapshot_path.exists():
             revert_errors.append(f"Source snapshot not found: {snapshot_path}")
         if revert_errors:

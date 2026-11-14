@@ -194,6 +194,7 @@ def _attestation_fields(
     source_path: Path,
     applied: bool,
     schema_path: object = None,
+    authority_schema: Schema | None = None,
 ) -> dict[str, Any]:
     """Return the attestation fields for a write-tool response.
 
@@ -236,11 +237,16 @@ def _attestation_fields(
             )
         }
     constraints = None
-    schema = None
+    schema = authority_schema
     if schema_path is not None:
         resolved_schema = _ensure_under_allowed_root(Path(str(schema_path)))
         constraints = load_schema_mapping(resolved_schema)
-        schema = load_schema(resolved_schema)
+        if schema is None:
+            schema = load_schema(resolved_schema)
+    elif schema is not None:
+        from dataforge.domain.premise import premise_to_canonical
+
+        constraints = premise_to_canonical(schema)
     receipt_payload = receipt.model_dump(mode="json")
     applied_fixes = receipt_payload.get("applied_fixes") or []
     txn_id = receipt_payload.get("txn_id")
@@ -685,7 +691,11 @@ def dataforge_apply_repairs(
     )
     receipt = result.receipt
     attest_fields = _attestation_fields(
-        receipt, source_path=csv_path, applied=receipt.applied, schema_path=schema_path
+        receipt,
+        source_path=csv_path,
+        applied=receipt.applied,
+        schema_path=schema_path,
+        authority_schema=getattr(result, "authority_schema", None),
     )
     machine_outcome = dict(receipt.machine_outcome) if receipt.machine_outcome else None
     return TxnReceipt(
@@ -835,7 +845,11 @@ def dataforge_verify_and_apply(
         if obligation.unsat_core
     }
     attest_fields = _attestation_fields(
-        receipt, source_path=csv_path, applied=receipt.applied, schema_path=schema_path
+        receipt,
+        source_path=csv_path,
+        applied=receipt.applied,
+        schema_path=schema_path,
+        authority_schema=getattr(result, "authority_schema", None),
     )
     machine_outcome = dict(receipt.machine_outcome) if receipt.machine_outcome else None
     return VerifyAndApplyReceipt(
@@ -1011,6 +1025,7 @@ def dataforge_agent_repair(
         source_path=csv_path,
         applied=result.applied,
         schema_path=schema_path,
+        authority_schema=getattr(result, "authority_schema", None),
     )
     machine_outcome = dict(result.machine_outcome) if result.machine_outcome else None
     return AgentRepairReceipt(

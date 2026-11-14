@@ -84,31 +84,81 @@ class TestSingleBatchVolumeIsEnforced:
 
 
 class TestCumulativeExposureGap:
-    """The half that does not hold, pinned so it cannot change unnoticed."""
+    """Cross-run cumulative exposure on the DuckDB warehouse backend."""
 
-    def test_warehouse_transaction_records_no_per_cell_fixes(self) -> None:
-        """``fixes=[]`` is the structural reason cumulative counting reads zero.
-
-        Asserted against the source rather than a live apply so the pin holds without a
-        DuckDB connection, and so it names the exact line a future fix must change.
-        """
+    def test_warehouse_transaction_records_per_cell_fixes(self) -> None:
+        """DuckDBStore records per-cell fixes on RepairTransaction and enforces cumulative exposure."""
         source = Path("dataforge/stores/duckdb.py").read_text(encoding="utf-8")
-        assert "fixes=[]," in source, (
-            "DuckDBStore no longer records an empty fix list. If it now records the cells it "
-            "wrote, cumulative exposure may have become computable for the warehouse backend "
-            "-- update the comment in apply_patch_plan and this test together."
+        assert "fixes=[]" not in source
+        assert "table_store_write_permitted(" in source
+
+    def test_cumulative_counting_tracks_applied_warehouse_batches_and_revert(
+        self, tmp_path: Path
+    ) -> None:
+        """Applying warehouse batches accumulates exposure until HIGH_VOLUME_CELL_BUDGET, and revert restores it."""
+        duckdb = pytest.importorskip("duckdb")
+        from dataforge.detectors.base import Schema
+        from dataforge.stores.base import TableStoreError
+        from dataforge.stores.duckdb import DuckDBStore
+        from dataforge.transactions.log import find_transaction_log, load_transaction
+
+        db_path = tmp_path / "warehouse.duckdb"
+        with duckdb.connect(str(db_path)) as conn:
+            conn.execute("CREATE TABLE items(id INTEGER, state VARCHAR, city VARCHAR)")
+            values = ", ".join(f"({i}, 'MA', 'bostonn')" for i in range(1, 130))
+            conn.execute(f"INSERT INTO items VALUES {values}")
+
+        store = DuckDBStore(
+            database_path=db_path,
+            relation="items",
+            row_identity_columns=("id",),
         )
+        schema = Schema(columns={"id": "int", "state": "str", "city": "str"})
 
-    def test_cumulative_counting_is_structurally_impossible_today(self, tmp_path: Path) -> None:
-        """A table target has no file journal, so exposure is zero by construction.
+        batch_1 = _fixes(60)
+        plan_1 = store.build_patch_plan(batch_1, schema=schema, safety_verdict="allow")
+        receipt_1 = store.apply_patch_plan(plan_1, state_root=tmp_path)
 
-        This is not asserting that zero is *correct*. It is asserting that zero is what the
-        current design produces, so that closing the gap breaks this test and forces the
-        comment in ``apply_patch_plan`` to be revisited.
-        """
-        exposure = cumulative_exposure_for(tmp_path / "some_warehouse_table")
-        assert exposure.cells_written == 0
-        assert exposure.transactions_counted == 0
+        exposure_after_1 = cumulative_exposure_for(tmp_path / "items")
+        assert exposure_after_1.cells_written == 60
+        assert exposure_after_1.transactions_counted == 1
+
+        batch_2 = [
+            ProposedFix(
+                fix=CellFix(
+                    row=60 + idx,
+                    column="city",
+                    old_value="bostonn",
+                    new_value="boston",
+                    detector_id="fd_violation",
+                ),
+                reason="declared functional dependency",
+                confidence=1.0,
+                provenance="deterministic",
+            )
+            for idx in range(50)
+        ]
+        plan_2 = store.build_patch_plan(batch_2, schema=schema, safety_verdict="allow")
+        with pytest.raises(TableStoreError, match="NO_CUMULATIVE_HIGH_VOLUME_AUTO_APPLY"):
+            store.apply_patch_plan(
+                plan_2,
+                state_root=tmp_path,
+                batch_context=SafetyContext(confirm_escalations=False),
+            )
+
+        # Confirming escalations permits the cumulative overrun.
+        receipt_2 = store.apply_patch_plan(
+            plan_2,
+            state_root=tmp_path,
+            batch_context=SafetyContext(confirm_escalations=True),
+        )
+        assert cumulative_exposure_for(tmp_path / "items").cells_written == 110
+
+        # Reverting receipt_2 returns its 50 cells to the budget.
+        log_2 = find_transaction_log(receipt_2.txn_id, search_root=tmp_path)
+        store.revert_transaction(load_transaction(log_2), log_path=log_2)
+        assert cumulative_exposure_for(tmp_path / "items").cells_written == 60
+        assert receipt_1.ok is True
 
     def test_budget_constant_is_shared_not_redeclared(self) -> None:
         """Both surfaces must read one budget, or they cannot be compared at all."""

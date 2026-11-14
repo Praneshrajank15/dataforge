@@ -805,14 +805,17 @@ class SMTVerifier:
                 if proposed.provenance == "deterministic":
                     continue
                 for fd in schema.functional_dependencies:
-                    if proposed.fix.column != fd.dependent:
+                    is_dependent = proposed.fix.column == fd.dependent
+                    is_determinant = proposed.fix.column in fd.determinant
+                    if not (is_dependent or is_determinant):
                         continue
                     if not all(col in columns for col in (*fd.determinant, fd.dependent)):
                         continue
                     try:
+                        key_source_df = working_df if is_dependent else df
                         target_key = tuple(
                             _canonical_value_key(
-                                cell_value(working_df, proposed.fix.row, col),
+                                cell_value(key_source_df, proposed.fix.row, col),
                                 (schema.column_type(col) or "str").strip().lower(),
                             )
                             for col in fd.determinant
@@ -831,6 +834,7 @@ class SMTVerifier:
                         ]
                     except (TypeError, ValueError):
                         continue
+                    min_group_size = 1 if is_dependent else 2
                     touched_in_group = {
                         r
                         for r in pre_group_rows
@@ -838,7 +842,9 @@ class SMTVerifier:
                             (r, col) in staged_targets for col in (*fd.determinant, fd.dependent)
                         )
                     }
-                    if pre_group_rows and len(touched_in_group) == len(pre_group_rows):
+                    if len(pre_group_rows) >= min_group_size and len(touched_in_group) == len(
+                        pre_group_rows
+                    ):
                         det_label = "+".join(fd.determinant)
                         label = f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}"
                         return VerificationResult(

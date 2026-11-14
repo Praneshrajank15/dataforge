@@ -1082,7 +1082,95 @@ def propose_repairs(
                         }
                     )
 
+    accepted_fixes = _jointly_sound_subset(
+        working_df,
+        accepted_fixes,
+        attempt_groups,
+        schema,
+        verifier=verifier,
+        verification_schema=verification_schema,
+        require_independent_agreement=require_independent_agreement,
+    )
     return accepted_fixes, attempt_groups
+
+
+def _jointly_sound_subset(
+    working_df: TableLike,
+    accepted_fixes: list[ProposedFix],
+    attempt_groups: list[list[RepairAttempt]],
+    schema: Schema | None,
+    *,
+    verifier: SMTVerifier,
+    verification_schema: Schema | None,
+    require_independent_agreement: bool,
+) -> list[ProposedFix]:
+    """Re-verify an incrementally accepted batch against the PRE-batch table.
+
+    ``propose_repairs`` verifies each candidate against ``working_df`` after earlier
+    acceptances were staged into it. That is sound for each step but not for the set: an
+    untrusted step can move a row out of a multi-row FD determinant group, and a later
+    untrusted step can then rewrite the dependent of the shrunken group with no unmodified
+    witness left. The same defect was measured in ``verify_and_apply`` at commit 57e58bc.
+
+    Deterministic fixes are trusted by construction and are kept unconditionally (the
+    witness rule does not apply to them). Untrusted fixes are re-admitted one at a time in
+    acceptance order; any that cannot join the jointly verified set is demoted, and its
+    attempt group records why. Mutates ``working_df`` back to match the returned subset.
+    """
+    untrusted = [f for f in accepted_fixes if f.provenance != "deterministic"]
+    if len(accepted_fixes) < 2 or not untrusted:
+        return accepted_fixes
+    # Issues are per-cell deduplicated (``run_all_detectors``), so one cell carries at most
+    # one accepted fix. If that ever stops holding, a joint check over the raw list would
+    # reject on "conflicting candidate updates" rather than on soundness, so it is skipped
+    # rather than allowed to demote for the wrong reason. Recorded as an accepted risk.
+    if len({(f.fix.row, f.fix.column) for f in accepted_fixes}) != len(accepted_fixes):
+        return accepted_fixes
+
+    pre_df = copy_table(working_df)
+    for item in reversed(accepted_fixes):
+        set_cell_value(pre_df, item.fix.row, item.fix.column, item.fix.old_value)
+
+    def joint(fixes: list[ProposedFix]) -> VerificationResult:
+        if schema is not None and require_independent_agreement:
+            return differential_verify(pre_df, fixes, schema)
+        guard = verification_schema if schema is None else None
+        return verifier.verify(pre_df, fixes, schema, verification_schema=guard)
+
+    if joint(accepted_fixes).verdict == VerificationVerdict.ACCEPT:
+        return accepted_fixes
+
+    kept: list[ProposedFix] = [f for f in accepted_fixes if f.provenance == "deterministic"]
+    demoted: dict[int, VerificationResult] = {}
+    for item in untrusted:
+        result = joint([*kept, item])
+        if result.verdict == VerificationVerdict.ACCEPT:
+            kept.append(item)
+        else:
+            demoted[id(item)] = result
+    if not demoted:
+        return accepted_fixes
+
+    for group in attempt_groups:
+        if not group or group[-1].status != "accepted" or group[-1].fix is None:
+            continue
+        result = demoted.get(id(group[-1].fix))
+        if result is None:
+            continue
+        item = group[-1].fix
+        set_cell_value(working_df, item.fix.row, item.fix.column, item.fix.old_value)
+        group[-1] = group[-1].model_copy(
+            update={
+                "status": "attempted_not_fixed",
+                "reason": (
+                    "Accepted individually but rejected by joint batch verification "
+                    f"against the pre-batch table: {result.reason}"
+                ),
+                "unsat_core": list(result.unsat_core),
+            }
+        )
+    kept_ids = {id(f) for f in kept}
+    return [f for f in accepted_fixes if id(f) in kept_ids]
 
 
 _LLM_PROVENANCE_HISTORICAL_NOTE = (
@@ -2440,6 +2528,57 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
             continue
         verified.append(preferred)
         set_cell_value(working_df, preferred.fix.row, preferred.fix.column, preferred.fix.new_value)
+
+    def _joint_verdict(joint_fixes: list[ProposedFix]) -> VerificationResult:
+        """Verify a candidate batch against the ORIGINAL pre-batch table ``df``."""
+        if effective_schema is not None and request.require_independent_agreement:
+            return differential_verify(df, joint_fixes, effective_schema)
+        guard = (
+            verification_schema
+            if (
+                effective_schema is None
+                and any(f.provenance != "deterministic" for f in joint_fixes)
+            )
+            else None
+        )
+        return verifier.verify(df, joint_fixes, effective_schema, verification_schema=guard)
+
+    # Joint re-verification of sequentially-admitted single-row fixes against the ORIGINAL
+    # table ``df``. Each single-row fix above was verified against ``working_df`` AFTER
+    # earlier fixes had been staged into it, so an untrusted batch could first move a row
+    # out of a multi-row FD determinant group (a locally valid single-row edit) and then
+    # rewrite the dependent of the now-"singleton" remainder -- corrupting the group with
+    # no unmodified witness row left. Measured at commit 57e58bc: [zip 60601->99999 on
+    # row 1, city chicago->peoria on row 3] was applied as "proven" here while
+    # ``differential_verify(df, both)`` rejects it. Checked here BEFORE coupled-group
+    # promotion so coupled groups continue to run their own joint check below (pinned by M28).
+    if (
+        len(verified) > 1
+        and any(f.provenance != "deterministic" for f in verified)
+        and _joint_verdict(verified).verdict != VerificationVerdict.ACCEPT
+    ):
+        readmitted: list[ProposedFix] = []
+        for item in verified:
+            result = _joint_verdict([*readmitted, item])
+            if result.verdict == VerificationVerdict.ACCEPT:
+                readmitted.append(item)
+                continue
+            verifier_rejected.append(item)
+            proof_obligations.append(
+                ProofObligation(
+                    obligation_id=f"row_{item.fix.row}_{item.fix.column}",
+                    verifier="smt",
+                    status=(
+                        "rejected" if result.verdict == VerificationVerdict.REJECT else "unknown"
+                    ),
+                    reason=f"Joint batch verification: {result.reason}",
+                    unsat_core=tuple(result.unsat_core),
+                )
+            )
+        verified = readmitted
+        working_df = copy_table(df)
+        for item in verified:
+            set_cell_value(working_df, item.fix.row, item.fix.column, item.fix.new_value)
 
     if len(verifier_rejected) >= 2:
         # Coupled multi-row repairs (for example when every row in an FD determinant

@@ -313,3 +313,19 @@ class TestRevertGoesThroughTheHelper:
 
         with pytest.raises(TableStoreError):
             revert_table_store_transaction(log_path)
+
+    def test_audit_verifies_live_duckdb_post_state_digest(self, tmp_path: Path) -> None:
+        from dataforge.transactions.log import TransactionAuditVerdict, verify_transaction_log
+
+        store = _store(tmp_path)
+        log_path, txn_id = _apply(tmp_path, store, _fix_row_two())
+        assert verify_transaction_log(txn_id, log_path=log_path).verdict == (
+            TransactionAuditVerdict.VERIFIED
+        )
+
+        with store._connect(read_only=False) as connection:
+            connection.execute("UPDATE items SET city='cambridge' WHERE id=2")
+
+        report = verify_transaction_log(txn_id, log_path=log_path)
+        assert report.verdict == TransactionAuditVerdict.UNREVERTIBLE
+        assert any("post-state hash" in err for err in report.errors)

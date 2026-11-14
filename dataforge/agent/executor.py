@@ -53,6 +53,7 @@ from dataforge.table import (
     cell_value,
     column_names,
     column_values,
+    copy_table,
     row_count,
     set_cell_value,
 )
@@ -113,6 +114,7 @@ class VerifiedActionExecutor:
         provenance: str = "llm_live",
     ) -> None:
         self._df = working_df
+        self._initial_df = copy_table(working_df)
         self._schema = schema
         self._verification_schema_cache: Schema | None = None
         self._verification_schema_inferred = False
@@ -254,9 +256,21 @@ class VerifiedActionExecutor:
                 rejection_reason=safety_result.reason,
             )
 
+        # Each step is verified twice: against the current working table (the step is locally
+        # valid) and, once anything is staged, as part of the WHOLE episode against the
+        # table the episode started from. The second check is what stops an agent walking a
+        # multi-row FD group one turn at a time -- e.g. moving row A out of the group, then
+        # rewriting row B's dependent once B looks like a singleton. Measured at 57e58bc:
+        # both turns were accepted while the same two fixes as one batch are rejected.
         verifier_result: Any
+        cumulative = False
         if self._schema is not None:
             verifier_result = differential_verify(self._df, [proposed], self._schema)
+            if verifier_result.verdict == VerificationVerdict.ACCEPT and self._staged:
+                cumulative = True
+                verifier_result = differential_verify(
+                    self._initial_df, [*self._staged, proposed], self._schema
+                )
         else:
             verifier_result = self._verifier.verify(
                 self._df,
@@ -264,6 +278,14 @@ class VerifiedActionExecutor:
                 None,
                 verification_schema=self._verification_schema(),
             )
+            if verifier_result.verdict == VerificationVerdict.ACCEPT and self._staged:
+                cumulative = True
+                verifier_result = self._verifier.verify(
+                    self._initial_df,
+                    [*self._staged, proposed],
+                    None,
+                    verification_schema=self._verification_schema(),
+                )
         if verifier_result.verdict == VerificationVerdict.ACCEPT:
             set_cell_value(self._df, action.row, action.column, action.new_value)
             self._staged.append(proposed)
@@ -277,9 +299,10 @@ class VerifiedActionExecutor:
             )
 
         core = list(verifier_result.unsat_core)
+        scope = "episode-cumulative " if cumulative else ""
         return ActionOutcome(
             "FIX",
-            f"FIX rejected by SMT verifier ({verifier_result.verdict.value}): "
+            f"FIX rejected by {scope}SMT verifier ({verifier_result.verdict.value}): "
             f"{verifier_result.reason}" + (f" unsat_core={core}" if core else ""),
             accepted=False,
             rejection_reason=verifier_result.reason,
@@ -370,26 +393,38 @@ class VerifiedActionExecutor:
         return [i for i, v in numeric if abs((v - mean) / std) > k]
 
     def _handle_sql(self, action: SqlQuery) -> ActionOutcome:
-        """Execute a read-only SELECT against the working table, if duckdb is present."""
+        """Execute a read-only SELECT against the working table through the shared sandbox.
+
+        Until 2026-11-10 this accepted anything matching ``^select`` on an unrestricted DuckDB
+        connection, so ``SELECT * FROM read_text('.env')`` put host file contents into the
+        agent's observation. It now uses ``dataforge.sql_sandbox`` -- the same static check
+        and engine lockdown as the OpenEnv environment.
+        """
         query = action.query.strip()
-        if not re.match(r"^\s*select\b", query, re.IGNORECASE) or ";" in query.rstrip(";"):
+        try:
+            from dataforge.sql_sandbox import run_readonly_select, validate_readonly_sql_query
+        except ImportError:  # pragma: no cover - sqlglot is a core dependency
             return ActionOutcome(
-                "SQL_QUERY", "SQL_QUERY rejected: only a single read-only SELECT is allowed."
+                "SQL_QUERY", "SQL_QUERY unavailable: the SQL sandbox could not be loaded."
+            )
+        validation_error = validate_readonly_sql_query(query)
+        if validation_error is not None:
+            return ActionOutcome(
+                "SQL_QUERY",
+                f"SQL_QUERY {validation_error['verdict']}: {validation_error['reason']}",
             )
         try:
-            import duckdb
+            import duckdb  # noqa: F401  (availability probe; run_readonly_select imports it)
         except ImportError:
             return ActionOutcome(
                 "SQL_QUERY", "SQL_QUERY unavailable: duckdb is not installed in this environment."
             )
         try:
             records = self._df.to_dict("records")  # type: ignore[attr-defined]
-            connection = duckdb.connect()
-            connection.register("data", _records_relation(connection, records))
-            rows = connection.execute(query).fetchmany(_MAX_SQL_ROWS)
-            columns = [c[0] for c in connection.description] if connection.description else []
-            connection.close()
-        except Exception as exc:  # malformed query / engine error
+            columns, rows = run_readonly_select(
+                _records_relation(None, records), query, _MAX_SQL_ROWS
+            )
+        except Exception as exc:  # malformed query / engine error / refused external access
             return ActionOutcome("SQL_QUERY", f"SQL_QUERY error: {exc}")
         payload = [dict(zip(columns, row, strict=False)) for row in rows]
         return ActionOutcome("SQL_QUERY", f"SQL_QUERY columns={columns} rows={payload}")
