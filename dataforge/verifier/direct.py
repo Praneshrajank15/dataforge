@@ -34,6 +34,7 @@ from dataforge.table import (
     TableLike,
     cell_value,
     column_names,
+    column_values,
     copy_table,
     row_count,
     set_cell_value,
@@ -99,6 +100,71 @@ def _typed(value: str, column_type: str) -> int | Decimal | str:
 class DirectVerifier:
     """Independent, z3-free constraint checker (an N-version twin of SMTVerifier)."""
 
+    def __init__(self) -> None:
+        self._table_id: int | None = None
+        self._str_buckets: dict[
+            tuple[str, ...],
+            tuple[tuple[int, ...], dict[tuple[str, ...], list[int]]],
+        ] = {}
+        self._coercion_bad_rows: dict[tuple[str, str, int], tuple[int, ...]] = {}
+
+    def _sync_table(self, df: TableLike) -> None:
+        tid = id(df)
+        if self._table_id != tid:
+            self._str_buckets.clear()
+            self._coercion_bad_rows.clear()
+            self._table_id = tid
+
+    def _rows_matching_str_det(
+        self,
+        df: TableLike,
+        determinant: tuple[str, ...],
+        target: tuple[str, ...],
+    ) -> list[int]:
+        if hasattr(df, "column_revision"):
+            try:
+                revs = tuple(int(df.column_revision(col)) for col in determinant)
+            except KeyError:
+                revs = None
+            if revs is not None:
+                self._sync_table(df)
+                cached = self._str_buckets.get(determinant)
+                if cached is not None and cached[0] == revs:
+                    return cached[1].get(target, [])
+                det_cols = [column_values(df, col) for col in determinant]
+                buckets: dict[tuple[str, ...], list[int]] = {}
+                if len(det_cols) == 1:
+                    col0 = det_cols[0]
+                    for r_idx, v0 in enumerate(col0):
+                        k = (v0 if isinstance(v0, str) else str(v0),)
+                        b = buckets.get(k)
+                        if b is None:
+                            buckets[k] = [r_idx]
+                        else:
+                            b.append(r_idx)
+                else:
+                    for r_idx in range(row_count(df)):
+                        k = tuple(
+                            vals[r_idx] if isinstance(vals[r_idx], str) else str(vals[r_idx])
+                            for vals in det_cols
+                        )
+                        b = buckets.get(k)
+                        if b is None:
+                            buckets[k] = [r_idx]
+                        else:
+                            b.append(r_idx)
+                self._str_buckets[determinant] = (revs, buckets)
+                return buckets.get(target, [])
+        det_cols = [column_values(df, col) for col in determinant]
+        return [
+            r_idx
+            for r_idx in range(row_count(df))
+            if all(
+                (vals[r_idx] if isinstance(vals[r_idx], str) else str(vals[r_idx])) == exp
+                for vals, exp in zip(det_cols, target, strict=True)
+            )
+        ]
+
     def verify(
         self,
         df: TableLike,
@@ -126,9 +192,8 @@ class DirectVerifier:
                     )
             return _accept("All proposed fixes passed structural verification (direct).")
 
-        working_df = copy_table(df)
-        total_rows = row_count(working_df)
-        columns = set(column_names(working_df))
+        total_rows = row_count(df)
+        columns = set(column_names(df))
         staged_targets: dict[tuple[int, str], str] = {}
         for proposed in fixes:
             fix = proposed.fix
@@ -144,9 +209,19 @@ class DirectVerifier:
                     f"Conflicting candidate updates for row {fix.row}, column '{fix.column}'."
                 )
             staged_targets[target] = fix.new_value
-            set_cell_value(working_df, fix.row, fix.column, fix.new_value)
 
-        if len(fixes) > 1 and any(f.provenance != "deterministic" for f in fixes):
+        if len(fixes) <= 1:
+            for proposed in fixes:
+                result = self._verify_fix(df, schema, proposed)
+                if result.verdict != VerificationVerdict.ACCEPT:
+                    return result
+            return _accept("All proposed fixes passed the direct verifier.")
+
+        working_df = copy_table(df)
+        for (fix_row, fix_col), new_val in staged_targets.items():
+            set_cell_value(working_df, fix_row, fix_col, new_val)
+
+        if any(f.provenance != "deterministic" for f in fixes):
             for proposed in fixes:
                 if proposed.provenance == "deterministic":
                     continue
@@ -159,25 +234,37 @@ class DirectVerifier:
                         continue
                     try:
                         key_source_df = working_df if is_dependent else df
-                        target_key = tuple(
-                            _typed(
-                                cell_value(key_source_df, proposed.fix.row, col),
-                                _normalize_type(schema.column_type(col)),
-                            )
-                            for col in fd.determinant
+                        det_types = tuple(
+                            _normalize_type(schema.column_type(col)) for col in fd.determinant
                         )
-                        pre_group_rows = [
-                            r
-                            for r in range(total_rows)
-                            if tuple(
-                                _typed(
-                                    cell_value(df, r, col),
-                                    _normalize_type(schema.column_type(col)),
-                                )
+                        if all(dtype in _STR_TYPES for dtype in det_types):
+                            str_key = tuple(
+                                cell_value(key_source_df, proposed.fix.row, col)
                                 for col in fd.determinant
                             )
-                            == target_key
-                        ]
+                            pre_group_rows = self._rows_matching_str_det(
+                                df, tuple(fd.determinant), str_key
+                            )
+                        else:
+                            target_key = tuple(
+                                _typed(
+                                    cell_value(key_source_df, proposed.fix.row, col),
+                                    dtype,
+                                )
+                                for col, dtype in zip(fd.determinant, det_types, strict=True)
+                            )
+                            pre_group_rows = [
+                                r
+                                for r in range(total_rows)
+                                if tuple(
+                                    _typed(
+                                        cell_value(df, r, col),
+                                        dtype,
+                                    )
+                                    for col, dtype in zip(fd.determinant, det_types, strict=True)
+                                )
+                                == target_key
+                            ]
                     except (TypeError, ValueError):
                         continue
                     min_group_size = 1 if is_dependent else 2
@@ -210,7 +297,8 @@ class DirectVerifier:
         fix = proposed.fix
         if fix.operation != "update":
             return _reject("Only cell updates are supported by the verifier.")
-        if fix.row < 0 or fix.row >= row_count(df):
+        total_rows = row_count(df)
+        if fix.row < 0 or fix.row >= total_rows:
             return _reject(f"Row {fix.row} is out of bounds for the input file.")
         columns = set(column_names(df))
         if fix.column not in columns:
@@ -222,7 +310,8 @@ class DirectVerifier:
         relevant_fds = tuple(
             fd
             for fd in schema.functional_dependencies
-            if column == fd.dependent or column in fd.determinant
+            if (column == fd.dependent or column in fd.determinant)
+            and all(col in columns for col in (*fd.determinant, fd.dependent))
         )
         relevant_columns = {column}
         for fd in relevant_fds:
@@ -241,11 +330,54 @@ class DirectVerifier:
             ctype = _normalize_type(schema.column_type(col))
             if ctype not in _INT_TYPES | _FLOAT_TYPES | _STR_TYPES:
                 return _unknown(f"Unsupported schema type '{ctype}' for column '{col}'.")
-            for index in range(row_count(df)):
+            if ctype in _STR_TYPES:
+                continue
+            if col == column:
                 try:
-                    _typed(read(index, col), ctype)
+                    _typed(new_value, ctype)
                 except (TypeError, ValueError):
                     return _unknown(f"Could not encode value for column '{col}' as type '{ctype}'.")
+            if hasattr(df, "column_revision"):
+                self._sync_table(df)
+                rev = int(df.column_revision(col))
+                ckey = (col, ctype, rev)
+                bad_indices = self._coercion_bad_rows.get(ckey)
+                if bad_indices is None:
+                    found: list[int] = []
+                    for index, raw_val in enumerate(column_values(df, col)):
+                        try:
+                            _typed(
+                                raw_val if isinstance(raw_val, str) else str(raw_val),
+                                ctype,
+                            )
+                        except (TypeError, ValueError):
+                            found.append(index)
+                            if len(found) >= 2:
+                                break
+                    bad_indices = tuple(found)
+                    self._coercion_bad_rows[ckey] = bad_indices
+                for bad_idx in bad_indices:
+                    if col == column and bad_idx == fix.row:
+                        continue
+                    return _unknown(f"Could not encode value for column '{col}' as type '{ctype}'.")
+            else:
+                col_vals = column_values(df, col)
+                for index in range(total_rows):
+                    val_to_check = (
+                        new_value
+                        if (index == fix.row and col == column)
+                        else (
+                            col_vals[index]
+                            if isinstance(col_vals[index], str)
+                            else str(col_vals[index])
+                        )
+                    )
+                    try:
+                        _typed(val_to_check, ctype)
+                    except (TypeError, ValueError):
+                        return _unknown(
+                            f"Could not encode value for column '{col}' as type '{ctype}'."
+                        )
 
         ctype = _normalize_type(schema.column_type(column))
         if schema.domain_bounds_for(column):
@@ -273,10 +405,14 @@ class DirectVerifier:
         # UNIQUE / PRIMARY KEY uniqueness: candidate distinct from all other rows.
         if column in schema.unique_columns or column in schema.primary_key_columns:
             typed_new = _typed(new_value, ctype)
-            for index in range(row_count(df)):
+            col_vals = column_values(df, column)
+            for index in range(total_rows):
                 if index == fix.row:
                     continue
-                if _typed(cell_value(df, index, column), ctype) == typed_new:
+                raw_cell = (
+                    col_vals[index] if isinstance(col_vals[index], str) else str(col_vals[index])
+                )
+                if _typed(raw_cell, ctype) == typed_new:
                     return _reject(
                         f"Value for column '{column}' must be unique.",
                         (f"unique::{column}::row::{fix.row}",),
@@ -286,17 +422,24 @@ class DirectVerifier:
         for accepted_rule in schema.accepted_values_for(column):
             if not accepted_rule.values:
                 continue
-            try:
-                allowed = {_typed(value, ctype) for value in accepted_rule.values}
-            except (TypeError, ValueError):
-                return _unknown(
-                    f"Could not encode accepted values for column '{column}' as type '{ctype}'."
-                )
-            if _typed(new_value, ctype) not in allowed:
-                return _reject(
-                    f"Value for column '{column}' is not in the accepted set.",
-                    (f"accepted_values::{column}::row::{fix.row}",),
-                )
+            if ctype in _STR_TYPES:
+                if new_value not in accepted_rule.values:
+                    return _reject(
+                        f"Value for column '{column}' is not in the accepted set.",
+                        (f"accepted_values::{column}::row::{fix.row}",),
+                    )
+            else:
+                try:
+                    allowed = {_typed(value, ctype) for value in accepted_rule.values}
+                except (TypeError, ValueError):
+                    return _unknown(
+                        f"Could not encode accepted values for column '{column}' as type '{ctype}'."
+                    )
+                if _typed(new_value, ctype) not in allowed:
+                    return _reject(
+                        f"Value for column '{column}' is not in the accepted set.",
+                        (f"accepted_values::{column}::row::{fix.row}",),
+                    )
 
         # REGEX: candidate string must fully match the declared pattern.
         for regex_rule in schema.regex_constraints_for(column):
@@ -363,21 +506,42 @@ class DirectVerifier:
                             f"Functional dependency {label} -> {fd.dependent} violated against reference mapping.",
                             (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
                         )
-            for index in range(row_count(df)):
-                if index == fix.row:
-                    continue
-                same_determinant = all(
-                    _typed(read(index, det), det_types[det]) == candidate_det[det]
-                    for det in fd.determinant
+            dep_col_vals = column_values(df, fd.dependent)
+            if all(det_types[det] in _STR_TYPES for det in fd.determinant):
+                target_str_tuple = tuple(str(candidate_det[det]) for det in fd.determinant)
+                matching_rows = self._rows_matching_str_det(
+                    df, tuple(fd.determinant), target_str_tuple
                 )
-                if (
-                    same_determinant
-                    and _typed(read(index, fd.dependent), dep_type) != candidate_dep
-                ):
-                    label = "+".join(fd.determinant)
-                    return _reject(
-                        f"Functional dependency {label} -> {fd.dependent} violated.",
-                        (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                for index in matching_rows:
+                    if index == fix.row:
+                        continue
+                    raw_dep = (
+                        dep_col_vals[index]
+                        if isinstance(dep_col_vals[index], str)
+                        else str(dep_col_vals[index])
                     )
+                    if _typed(raw_dep, dep_type) != candidate_dep:
+                        label = "+".join(fd.determinant)
+                        return _reject(
+                            f"Functional dependency {label} -> {fd.dependent} violated.",
+                            (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                        )
+            else:
+                for index in range(total_rows):
+                    if index == fix.row:
+                        continue
+                    same_determinant = all(
+                        _typed(read(index, det), det_types[det]) == candidate_det[det]
+                        for det in fd.determinant
+                    )
+                    if (
+                        same_determinant
+                        and _typed(read(index, fd.dependent), dep_type) != candidate_dep
+                    ):
+                        label = "+".join(fd.determinant)
+                        return _reject(
+                            f"Functional dependency {label} -> {fd.dependent} violated.",
+                            (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                        )
 
         return _accept("The candidate fix satisfied all tracked verifier constraints (direct).")

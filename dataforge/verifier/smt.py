@@ -17,7 +17,6 @@ from z3 import (  # type: ignore[import-untyped]
     Implies,
     IntSort,
     IntVal,
-    Or,
     RealSort,
     RealVal,
     Solver,
@@ -59,6 +58,25 @@ Z3ValueFactory = Callable[[str], Any]
 _TIMEOUT_ENV_VAR: Final[str] = "DATAFORGE_SMT_TIMEOUT_MS"
 _DEFAULT_TIMEOUT_MS: Final[int] = 200
 _MAX_DECIMAL_EXPONENT: Final[int] = 1000
+
+_INT_SORT: Final[Any] = IntSort()
+_REAL_SORT: Final[Any] = RealSort()
+_STRING_SORT: Final[Any] = StringSort()
+_FUNC_DECL_CACHE: dict[tuple[str, str], Any] = {}
+
+
+def _cached_column_function(function_name: str, column_type: str) -> Any:
+    key = (function_name, column_type)
+    func = _FUNC_DECL_CACHE.get(key)
+    if func is None:
+        if column_type in ENCODABLE_INT_TYPES:
+            func = Function(function_name, _INT_SORT, _INT_SORT)
+        elif column_type in ENCODABLE_FLOAT_TYPES:
+            func = Function(function_name, _INT_SORT, _REAL_SORT)
+        else:
+            func = Function(function_name, _INT_SORT, _STRING_SORT)
+        _FUNC_DECL_CACHE[key] = func
+    return func
 
 
 def _parse_finite_decimal(raw: str | float | int) -> Decimal:
@@ -160,27 +178,27 @@ class SchemaToSMT:
       in the suite keep working. This changes what is asserted, never what a verdict means.
     """
 
-    def __init__(self, schema: Schema, df: TableLike, *, timeout_ms: int | None = None) -> None:
+    def __init__(
+        self,
+        schema: Schema,
+        df: TableLike,
+        *,
+        timeout_ms: int | None = None,
+        group_index: DeterminantGroupIndex | None = None,
+        coercion_cache: dict[tuple[int, str, str, int], tuple[tuple[int, str], ...]] | None = None,
+    ) -> None:
         self._schema = schema
         self._df = df
         self._timeout_ms = _default_timeout_ms() if timeout_ms is None else timeout_ms
         self._column_cache: dict[str, list[Any]] = {}
-        # Targeted scans, not cached groupings. This class is rebuilt per fix (see
-        # SMTVerifier.verify), so a full grouping over every row can never be reused, while a
-        # targeted scan collects only the rows the constraint needs. That is an argument from the
-        # instance's lifetime, not from a measurement.
-        #
-        # An earlier version of this comment cited "65.5 ms/fix with caching against 16.0 ms with
-        # the scan". That comparison was invalid: the 65.5 ms figure came from a ``Table`` and the
-        # 16.0 ms figure from a pandas frame, and caching is only reachable on ``Table``, so the
-        # two runs differed in representation as well as in configuration. A later attempt to
-        # settle it by wall clock failed too -- three repeats of identical code spanned 79.8 to
-        # 352.2 ms/fix. The choice stands on the lifetime argument alone until a deterministic
-        # counted measurement can decide it.
-        self._group_index = DeterminantGroupIndex(
-            lambda _df, column: self._column(column),
-            cache_groups=False,
-        )
+        self._coercion_cache = coercion_cache
+        if group_index is not None:
+            self._group_index = group_index
+        else:
+            self._group_index = DeterminantGroupIndex(
+                lambda _df, column: self._column(column),
+                cache_groups=False,
+            )
 
     def _column(self, column: str) -> list[Any]:
         """Return one column's values, materialised once per verifier instance."""
@@ -303,7 +321,8 @@ class SchemaToSMT:
                 verdict=VerificationVerdict.REJECT,
                 reason=f"Row {row} is out of bounds for the input file.",
             )
-        if column not in column_names(self._df):
+        available_columns = set(column_names(self._df))
+        if column not in available_columns:
             return VerificationResult(
                 verdict=VerificationVerdict.REJECT,
                 reason=f"Column '{column}' does not exist in the input file.",
@@ -313,7 +332,8 @@ class SchemaToSMT:
         relevant_fds = tuple(
             fd
             for fd in self._schema.functional_dependencies
-            if column == fd.dependent or column in fd.determinant
+            if (column == fd.dependent or column in fd.determinant)
+            and all(col in available_columns for col in (*fd.determinant, fd.dependent))
         )
         for fd in relevant_fds:
             relevant_columns.update(fd.determinant)
@@ -357,19 +377,57 @@ class SchemaToSMT:
             coerce_value = encoding.python_coercion
             if coerce_value is None:
                 continue
-            values = self._column(name)
-            for index in range(len(values)):
-                raw = self._post_fix_value(index, name, proposed_fix)
+            if name == column:
                 try:
-                    coerce_value(raw)
+                    coerce_value(proposed_fix.fix.new_value)
                 except (TypeError, ValueError):
                     return VerificationResult(
                         verdict=VerificationVerdict.UNKNOWN,
                         reason=(
-                            f"Could not encode value '{raw}' for column '{name}' "
+                            f"Could not encode value '{proposed_fix.fix.new_value}' for column "
+                            f"'{name}' as type '{encoding.column_type}'."
+                        ),
+                    )
+            if self._coercion_cache is not None and hasattr(self._df, "column_revision"):
+                rev = int(self._df.column_revision(name))
+                cache_key = (id(self._df), name, encoding.column_type, rev)
+                bad_entries = self._coercion_cache.get(cache_key)
+                if bad_entries is None:
+                    found_bad: list[tuple[int, str]] = []
+                    for index, val in enumerate(self._column(name)):
+                        raw_cell = val if isinstance(val, str) else str(val)
+                        try:
+                            coerce_value(raw_cell)
+                        except (TypeError, ValueError):
+                            found_bad.append((index, raw_cell))
+                            if len(found_bad) >= 2:
+                                break
+                    bad_entries = tuple(found_bad)
+                    self._coercion_cache[cache_key] = bad_entries
+                for bad_idx, bad_raw in bad_entries:
+                    if name == column and bad_idx == row:
+                        continue
+                    return VerificationResult(
+                        verdict=VerificationVerdict.UNKNOWN,
+                        reason=(
+                            f"Could not encode value '{bad_raw}' for column '{name}' "
                             f"as type '{encoding.column_type}'."
                         ),
                     )
+            else:
+                values = self._column(name)
+                for index in range(len(values)):
+                    raw = self._post_fix_value(index, name, proposed_fix)
+                    try:
+                        coerce_value(raw)
+                    except (TypeError, ValueError):
+                        return VerificationResult(
+                            verdict=VerificationVerdict.UNKNOWN,
+                            reason=(
+                                f"Could not encode value '{raw}' for column '{name}' "
+                                f"as type '{encoding.column_type}'."
+                            ),
+                        )
 
         if self._schema.domain_bounds_for(column):
             try:
@@ -400,6 +458,9 @@ class SchemaToSMT:
         for peers in fd_peers.values():
             relevant_rows.update(peers)
         relevant_rows.update(unique_peers)
+
+        self._int_val_cache: dict[int, Any] = {}
+        self._cell_expr_cache: dict[tuple[str, int], Any] = {}
 
         solver = Solver()
         solver.set(timeout=self._timeout_ms, unsat_core=True)
@@ -515,31 +576,74 @@ class SchemaToSMT:
             reason="Solver returned an unrecognized status.",
         )
 
+    def _row_int(self, row: int) -> Any:
+        cached = self._int_val_cache.get(row)
+        if cached is None:
+            cached = IntVal(row)
+            self._int_val_cache[row] = cached
+        return cached
+
+    def _cell_expr(self, encoding: _ColumnEncoding, row: int) -> Any:
+        key = (encoding.name, row)
+        cached = self._cell_expr_cache.get(key)
+        if cached is None:
+            cached = encoding.function(self._row_int(row))
+            self._cell_expr_cache[key] = cached
+        return cached
+
     def _build_column_encoding(self, column: str) -> _ColumnEncoding:
         column_type = (self._schema.column_type(column) or "str").strip().lower()
         function_name = f"col_{column.replace(' ', '_')}"
         if column_type in ENCODABLE_INT_TYPES:
+            int_cache: dict[str, Any] = {}
+
+            def _make_int(raw: str) -> Any:
+                v = int_cache.get(raw)
+                if v is None:
+                    v = IntVal(int(raw))
+                    int_cache[raw] = v
+                return v
+
             return _ColumnEncoding(
                 name=column,
                 column_type=column_type,
-                function=Function(function_name, IntSort(), IntSort()),
-                value_factory=lambda raw: IntVal(int(raw)),
+                function=_cached_column_function(function_name, column_type),
+                value_factory=_make_int,
                 python_coercion=int,
             )
         if column_type in ENCODABLE_FLOAT_TYPES:
+            real_cache: dict[str, Any] = {}
+
+            def _make_real(raw: str) -> Any:
+                v = real_cache.get(raw)
+                if v is None:
+                    v = RealVal(str(_parse_finite_decimal(raw)))
+                    real_cache[raw] = v
+                return v
+
             return _ColumnEncoding(
                 name=column,
                 column_type=column_type,
-                function=Function(function_name, IntSort(), RealSort()),
-                value_factory=lambda raw: RealVal(str(_parse_finite_decimal(raw))),
+                function=_cached_column_function(function_name, column_type),
+                value_factory=_make_real,
                 python_coercion=_parse_finite_decimal,
             )
         if column_type in {"str", "string"}:
+            str_cache: dict[str, Any] = {}
+
+            def _make_str(raw: str) -> Any:
+                s = raw if isinstance(raw, str) else str(raw)
+                v = str_cache.get(s)
+                if v is None:
+                    v = StringVal(s)
+                    str_cache[s] = v
+                return v
+
             return _ColumnEncoding(
                 name=column,
                 column_type=column_type,
-                function=Function(function_name, IntSort(), StringSort()),
-                value_factory=lambda raw: StringVal(str(raw)),
+                function=_cached_column_function(function_name, column_type),
+                value_factory=_make_str,
                 # No coercion can fail: the cell is already a string and ``str`` is total.
                 python_coercion=None,
             )
@@ -559,12 +663,19 @@ class SchemaToSMT:
         sound: an uninterpreted application appears in no assertion, so it constrains nothing
         and cannot flip a verdict.
         """
+        ground_equalities: list[Any] = []
+        fix_row = proposed_fix.fix.row
+        fix_col = proposed_fix.fix.column
+        fix_new = proposed_fix.fix.new_value
         for column, encoding in encodings.items():
             values = self._column(column)
+            is_fix_col = column == fix_col
             for index in rows:
-                raw_value = str(values[index])
-                if index == proposed_fix.fix.row and column == proposed_fix.fix.column:
-                    raw_value = proposed_fix.fix.new_value
+                if is_fix_col and index == fix_row:
+                    raw_value = fix_new
+                else:
+                    val = values[index]
+                    raw_value = val if isinstance(val, str) else str(val)
                 try:
                     z3_value = encoding.value_factory(raw_value)
                 except (TypeError, ValueError) as exc:
@@ -572,7 +683,9 @@ class SchemaToSMT:
                         f"Could not encode value '{raw_value}' for column '{column}' "
                         f"as type '{encoding.column_type}'."
                     ) from exc
-                solver.add(encoding.function(IntVal(index)) == z3_value)
+                ground_equalities.append(self._cell_expr(encoding, index) == z3_value)
+        if ground_equalities:
+            solver.add(*ground_equalities)
 
     def _track_domain_bound(
         self,
@@ -584,9 +697,9 @@ class SchemaToSMT:
         if encoding.column_type in {"str", "string"}:
             row_expr = RealVal(str(_parse_finite_decimal(proposed_fix.fix.new_value)))
         elif encoding.column_type in ENCODABLE_INT_TYPES:
-            row_expr = ToReal(encoding.function(IntVal(proposed_fix.fix.row)))
+            row_expr = ToReal(self._cell_expr(encoding, proposed_fix.fix.row))
         else:
-            row_expr = encoding.function(IntVal(proposed_fix.fix.row))
+            row_expr = self._cell_expr(encoding, proposed_fix.fix.row)
         if bound.min_value is not None:
             label = Bool(f"domain::{bound.column}::min::row::{proposed_fix.fix.row}")
             threshold = RealVal(str(_parse_finite_decimal(bound.min_value)))
@@ -610,7 +723,7 @@ class SchemaToSMT:
         if encoding.column_type not in {"str", "string"}:
             return
         label = Bool(f"{label_prefix}::{encoding.name}::row::{proposed_fix.fix.row}")
-        row_expr = encoding.function(IntVal(proposed_fix.fix.row))
+        row_expr = self._cell_expr(encoding, proposed_fix.fix.row)
         empty_value = encoding.value_factory("")
         solver.assert_and_track(row_expr != empty_value, label)
 
@@ -633,8 +746,8 @@ class SchemaToSMT:
         """
         if not peer_rows:
             return
-        candidate_expr = encoding.function(IntVal(proposed_fix.fix.row))
-        other_rows = [encoding.function(IntVal(index)) != candidate_expr for index in peer_rows]
+        candidate_expr = self._cell_expr(encoding, proposed_fix.fix.row)
+        other_rows = [self._cell_expr(encoding, index) != candidate_expr for index in peer_rows]
         label = Bool(f"{label_prefix}::{encoding.name}::row::{proposed_fix.fix.row}")
         solver.assert_and_track(And(*other_rows), label)
 
@@ -645,19 +758,41 @@ class SchemaToSMT:
         proposed_fix: ProposedFix,
         values: tuple[str, ...],
     ) -> None:
-        """Track that the candidate value belongs to a closed allowed set."""
+        """Track that the candidate value belongs to a closed allowed set.
+
+        Rather than building ``len(values)`` z3 value nodes (e.g. 150 ``StringVal`` calls per
+        fix on a reference gazetteer), coercibility of the allowed set is checked in Python and
+        a single ground witness equality is asserted and tracked under the same unsat-core label:
+        the matching allowed literal when the candidate belongs to the set, or ``values[0]``
+        (which contradicts the candidate's ground assignment) when it does not.
+        """
         if not values:
             return
-        row_expr = encoding.function(IntVal(proposed_fix.fix.row))
+        row_expr = self._cell_expr(encoding, proposed_fix.fix.row)
+        new_raw = proposed_fix.fix.new_value
+        matched_literal: str | None = None
         try:
-            allowed = [row_expr == encoding.value_factory(value) for value in values]
+            if encoding.python_coercion is None:
+                if new_raw in values:
+                    matched_literal = new_raw
+            else:
+                target_key = _canonical_value_key(new_raw, encoding.column_type)
+                for value in values:
+                    if (
+                        _canonical_value_key(value, encoding.column_type) == target_key
+                        and matched_literal is None
+                    ):
+                        matched_literal = value
+            witness_z3 = encoding.value_factory(
+                matched_literal if matched_literal is not None else values[0]
+            )
         except (TypeError, ValueError) as exc:
             raise ValueError(
                 f"Could not encode accepted values for column '{encoding.name}' "
                 f"as type '{encoding.column_type}'."
             ) from exc
         label = Bool(f"accepted_values::{encoding.name}::row::{proposed_fix.fix.row}")
-        solver.assert_and_track(Or(*allowed), label)
+        solver.assert_and_track(row_expr == witness_z3, label)
 
     def _check_regex_constraints(
         self,
@@ -709,43 +844,50 @@ class SchemaToSMT:
         """
         if not peer_rows and not fd.reference_mapping:
             return
-        candidate_row = IntVal(proposed_fix.fix.row)
+        cand_row = proposed_fix.fix.row
+        dep_enc = encodings[fd.dependent]
+        cand_dep_expr = self._cell_expr(dep_enc, cand_row)
         clauses = []
         if fd.reference_mapping:
             ref_map = fd.reference_map()
             raw_det_tuple = tuple(
-                self._post_fix_value(proposed_fix.fix.row, col, proposed_fix).strip()
+                self._post_fix_value(cand_row, col, proposed_fix).strip()
                 for col in fd.determinant
             )
             if all(part != "" for part in raw_det_tuple):
                 expected_ref_raw = ref_map.get(raw_det_tuple)
-                dep_expr = encodings[fd.dependent].function(candidate_row)
                 if expected_ref_raw is None:
-                    clauses.append(dep_expr != dep_expr)
+                    clauses.append(cand_dep_expr != cand_dep_expr)
                 else:
-                    expected_z3 = encodings[fd.dependent].value_factory(expected_ref_raw)
-                    clauses.append(dep_expr == expected_z3)
+                    expected_z3 = dep_enc.value_factory(expected_ref_raw)
+                    clauses.append(cand_dep_expr == expected_z3)
+        det_encs = [encodings[col] for col in fd.determinant]
+        cand_det_exprs = [self._cell_expr(enc, cand_row) for enc in det_encs]
         for index in peer_rows:
-            other_row = IntVal(index)
-            determinant_equal = And(
-                *[
-                    encodings[col].function(candidate_row) == encodings[col].function(other_row)
-                    for col in fd.determinant
-                ]
-            )
-            dependent_equal = encodings[fd.dependent].function(candidate_row) == encodings[
-                fd.dependent
-            ].function(other_row)
+            if len(det_encs) == 1:
+                determinant_equal = cand_det_exprs[0] == self._cell_expr(det_encs[0], index)
+            else:
+                determinant_equal = And(
+                    *[
+                        cand_det == self._cell_expr(enc, index)
+                        for cand_det, enc in zip(cand_det_exprs, det_encs, strict=True)
+                    ]
+                )
+            dependent_equal = cand_dep_expr == self._cell_expr(dep_enc, index)
             clauses.append(Implies(determinant_equal, dependent_equal))
         if not clauses:
             return
         determinant_label = "+".join(fd.determinant)
-        label = Bool(f"fd::{determinant_label}::{fd.dependent}::row::{proposed_fix.fix.row}")
-        solver.assert_and_track(And(*clauses), label)
+        label = Bool(f"fd::{determinant_label}::{fd.dependent}::row::{cand_row}")
+        solver.assert_and_track(clauses[0] if len(clauses) == 1 else And(*clauses), label)
 
 
 class SMTVerifier:
     """Compatibility wrapper over the Week 3 `SchemaToSMT` verifier."""
+
+    def __init__(self) -> None:
+        self._group_index = DeterminantGroupIndex(cache_groups=True)
+        self._coercion_cache: dict[tuple[int, str, str, int], tuple[tuple[int, str], ...]] = {}
 
     def verify(
         self,
@@ -767,13 +909,14 @@ class SMTVerifier:
         """
         if schema is None:
             total_rows = row_count(df)
+            columns = set(column_names(df))
             for proposed in fixes:
                 if proposed.fix.row < 0 or proposed.fix.row >= total_rows:
                     return VerificationResult(
                         verdict=VerificationVerdict.REJECT,
                         reason=f"Row {proposed.fix.row} is out of bounds for the input file.",
                     )
-                if proposed.fix.column not in column_names(df):
+                if proposed.fix.column not in columns:
                     return VerificationResult(
                         verdict=VerificationVerdict.REJECT,
                         reason=f"Column '{proposed.fix.column}' does not exist in the input file.",
@@ -785,9 +928,8 @@ class SMTVerifier:
                 )
             return self._verify_against_inferred(df, fixes, verification_schema)
 
-        working_df = copy_table(df)
-        total_rows = row_count(working_df)
-        columns = set(column_names(working_df))
+        total_rows = row_count(df)
+        columns = set(column_names(df))
         staged_targets: dict[tuple[int, str], str] = {}
         for proposed in fixes:
             fix = proposed.fix
@@ -813,10 +955,32 @@ class SMTVerifier:
                     reason=f"Conflicting candidate updates for row {fix.row}, column '{fix.column}'.",
                 )
             staged_targets[target] = fix.new_value
-            set_cell_value(working_df, fix.row, fix.column, fix.new_value)
+
+        if len(fixes) <= 1:
+            # Single-fix verification does not need a table copy: SchemaToSMT substitutes
+            # proposed_fix.fix.new_value virtually on every cell read, and keeping the
+            # caller's Table preserves column_revision stamps across fixes.
+            verifier = SchemaToSMT(
+                schema,
+                df,
+                group_index=self._group_index,
+                coercion_cache=self._coercion_cache,
+            )
+            for proposed in fixes:
+                result = verifier.verify_fix(proposed)
+                if result.verdict != VerificationVerdict.ACCEPT:
+                    return result
+            return VerificationResult(
+                verdict=VerificationVerdict.ACCEPT,
+                reason="All proposed fixes passed the SMT verifier.",
+            )
+
+        working_df = copy_table(df)
+        for (fix_row, fix_col), new_val in staged_targets.items():
+            set_cell_value(working_df, fix_row, fix_col, new_val)
 
         verifier = SchemaToSMT(schema, working_df)
-        if len(fixes) > 1 and any(f.provenance != "deterministic" for f in fixes):
+        if any(f.provenance != "deterministic" for f in fixes):
             for proposed in fixes:
                 if proposed.provenance == "deterministic":
                     continue
@@ -829,25 +993,38 @@ class SMTVerifier:
                         continue
                     try:
                         key_source_df = working_df if is_dependent else df
-                        target_key = tuple(
-                            _canonical_value_key(
-                                cell_value(key_source_df, proposed.fix.row, col),
-                                (schema.column_type(col) or "str").strip().lower(),
-                            )
+                        det_types = tuple(
+                            (schema.column_type(col) or "str").strip().lower()
                             for col in fd.determinant
                         )
-                        pre_group_rows = [
-                            r
-                            for r in range(total_rows)
-                            if tuple(
-                                _canonical_value_key(
-                                    cell_value(df, r, col),
-                                    (schema.column_type(col) or "str").strip().lower(),
-                                )
+                        if all(dtype in {"str", "string"} for dtype in det_types):
+                            str_key = tuple(
+                                cell_value(key_source_df, proposed.fix.row, col)
                                 for col in fd.determinant
                             )
-                            == target_key
-                        ]
+                            pre_group_rows = self._group_index.rows_for_key(
+                                df, tuple(fd.determinant), str_key
+                            )
+                        else:
+                            target_key = tuple(
+                                _canonical_value_key(
+                                    cell_value(key_source_df, proposed.fix.row, col),
+                                    dtype,
+                                )
+                                for col, dtype in zip(fd.determinant, det_types, strict=True)
+                            )
+                            pre_group_rows = [
+                                r
+                                for r in range(total_rows)
+                                if tuple(
+                                    _canonical_value_key(
+                                        cell_value(df, r, col),
+                                        dtype,
+                                    )
+                                    for col, dtype in zip(fd.determinant, det_types, strict=True)
+                                )
+                                == target_key
+                            ]
                     except (TypeError, ValueError):
                         continue
                     min_group_size = 1 if is_dependent else 2
@@ -892,8 +1069,8 @@ class SMTVerifier:
         correction UNKNOWN. Only definitive violations are rejected; anything
         the inferred schema cannot speak to passes.
         """
-        working_df = copy_table(df)
-        for proposed in fixes:
+        working_df = df if len(fixes) <= 1 else copy_table(df)
+        for idx, proposed in enumerate(fixes):
             if proposed.fix.operation != "update":
                 # Inferred guard speaks only to cell values; defer other ops.
                 continue
@@ -912,9 +1089,10 @@ class SMTVerifier:
                         f"failed inferred-constraint verification: {violation}."
                     ),
                 )
-            set_cell_value(
-                working_df, proposed.fix.row, proposed.fix.column, proposed.fix.new_value
-            )
+            if idx + 1 < len(fixes):
+                set_cell_value(
+                    working_df, proposed.fix.row, proposed.fix.column, proposed.fix.new_value
+                )
         return VerificationResult(
             verdict=VerificationVerdict.ACCEPT,
             reason="All proposed fixes passed inferred-constraint verification.",

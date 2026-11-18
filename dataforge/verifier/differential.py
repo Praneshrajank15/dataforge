@@ -13,6 +13,7 @@ auto-applies, never increase it.
 
 from __future__ import annotations
 
+import threading
 from typing import Protocol
 
 from pydantic import BaseModel, Field
@@ -52,11 +53,26 @@ class DifferentialResult(BaseModel):
     model_config = {"frozen": True}
 
 
+_TLS = threading.local()
+
+
 def _make_smt_verifier() -> ConstraintVerifier:
     # Imported lazily so callers that only need the diverse checker stay z3-free.
     from dataforge.verifier.smt import SMTVerifier
 
-    return SMTVerifier()
+    cached = getattr(_TLS, "smt_verifier", None)
+    if cached is None or type(cached) is not SMTVerifier:
+        cached = SMTVerifier()
+        _TLS.smt_verifier = cached
+    return cached
+
+
+def _default_direct_verifier() -> ConstraintVerifier:
+    cached = getattr(_TLS, "direct_verifier", None)
+    if cached is None or type(cached) is not DirectVerifier:
+        cached = DirectVerifier()
+        _TLS.direct_verifier = cached
+    return cached
 
 
 def differential_verify(
@@ -85,7 +101,7 @@ def differential_verify(
         UNKNOWN into the accept path.
     """
     primary = primary if primary is not None else _make_smt_verifier()
-    secondary = secondary if secondary is not None else DirectVerifier()
+    secondary = secondary if secondary is not None else _default_direct_verifier()
 
     primary_result = primary.verify(df, fixes, schema, verification_schema=verification_schema)
     secondary_result = secondary.verify(df, fixes, schema, verification_schema=verification_schema)

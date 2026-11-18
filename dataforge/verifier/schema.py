@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -14,6 +15,13 @@ from pydantic.dataclasses import dataclass
 AggregateLiteral = Literal["sum", "avg"]
 
 _CONFIG = ConfigDict(frozen=True)
+
+
+@lru_cache(maxsize=128)
+def _cached_reference_map(
+    mapping: tuple[tuple[tuple[str, ...], str], ...],
+) -> dict[tuple[str, ...], str]:
+    return dict(mapping)
 
 
 @dataclass(config=_CONFIG, kw_only=True)
@@ -26,7 +34,9 @@ class FunctionalDependency:
 
     def reference_map(self) -> dict[tuple[str, ...], str]:
         """Return the external reference lookup map when present."""
-        return dict(self.reference_mapping)
+        if not self.reference_mapping:
+            return {}
+        return _cached_reference_map(self.reference_mapping)
 
 
 @dataclass(config=_CONFIG, kw_only=True)
