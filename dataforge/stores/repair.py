@@ -108,7 +108,7 @@ def run_table_store_repair(
     # Advisory value-level net for untrusted corrections when no authoritative schema
     # exists -- mirrors run_repair_pipeline. Without it a schema-less LLM value reaches
     # the verifier's vacuous structural ACCEPT.
-    verification_schema = infer_verification_schema(table) if schema is None else None
+    verification_schema = infer_verification_schema(table) if (schema is None and allow_llm) else None
     accepted_fixes, attempt_groups = propose_repairs(
         issues,
         Path.cwd() / ".dataforge" / "warehouse-target.csv",

@@ -65,6 +65,7 @@ from dataforge.table import (
     TableLike,
     cell_value,
     column_names,
+    column_values,
     copy_table,
     row_count,
     set_cell_value,
@@ -93,6 +94,7 @@ from dataforge.transactions.txn import CellFix, RepairTransaction, generate_txn_
 from dataforge.triage_clusters import CausalCluster, cluster_repairs
 from dataforge.verifier import SMTVerifier, VerificationResult, VerificationVerdict
 from dataforge.verifier.differential import differential_verify
+from dataforge.verifier.direct import DirectVerifier
 
 if TYPE_CHECKING:
     from dataforge.review import ReviewRanker
@@ -805,6 +807,7 @@ def _verify_fix(
     schema: Schema | None,
     *,
     verifier: SMTVerifier,
+    direct_verifier: DirectVerifier | None = None,
     verification_schema: Schema | None,
     require_independent_agreement: bool,
 ) -> VerificationResult:
@@ -826,7 +829,13 @@ def _verify_fix(
         verification_schema if (schema is None and fix.provenance != "deterministic") else None
     )
     if schema is not None and require_independent_agreement:
-        differential = differential_verify(working_df, [fix], schema)
+        differential = differential_verify(
+            working_df,
+            [fix],
+            schema,
+            primary=verifier,
+            secondary=direct_verifier,
+        )
         return VerificationResult(
             verdict=differential.verdict,
             reason=differential.reason,
@@ -870,7 +879,11 @@ def propose_repairs(
     accepted only if both agree (fail-closed). A bug in either checker can then only
     withhold a fix for review, never wave through a corrupting one.
     """
-    pre_df = copy_table(working_df) if gazetteer is not None else None
+    pre_df = (
+        copy_table(working_df)
+        if (gazetteer is not None or (schema is None and verification_schema is None))
+        else None
+    )
     with repair_stage_span("propose", step="repairers_build", allow_llm=allow_llm):
         repairers = build_repairers(
             cache_dir=cache_dir_for(path),
@@ -883,6 +896,7 @@ def propose_repairs(
         )
     safety_filter = SafetyFilter()
     verifier = SMTVerifier()
+    direct_verifier = DirectVerifier()
     safety_context = SafetyContext(
         allow_pii=allow_pii,
         confirm_pii=confirm_pii,
@@ -984,6 +998,15 @@ def propose_repairs(
                 )
                 break
 
+            if (
+                schema is None
+                and verification_schema is None
+                and preferred.provenance != "deterministic"
+            ):
+                verification_schema = infer_verification_schema(
+                    pre_df if pre_df is not None else working_df
+                )
+
             with repair_stage_span(
                 "smt_verify",
                 issue_type=issue.issue_type,
@@ -994,6 +1017,7 @@ def propose_repairs(
                     preferred,
                     schema,
                     verifier=verifier,
+                    direct_verifier=direct_verifier,
                     verification_schema=verification_schema,
                     require_independent_agreement=require_independent_agreement,
                 )
@@ -1967,8 +1991,13 @@ def run_repair_pipeline(
     )
     # Inferred, advisory safety net for untrusted corrections when no
     # authoritative schema exists. Never drives repairs or raises issues; only
-    # gates LLM-originated values in propose_repairs.
-    verification_schema = infer_verification_schema(df) if effective_schema is None else None
+    # gates non-deterministic values in propose_repairs, so it is computed lazily
+    # inside propose_repairs only when an untrusted candidate is actually verified.
+    verification_schema = (
+        infer_verification_schema(df)
+        if (effective_schema is None and (request.allow_llm or request.allow_entity_consensus))
+        else None
+    )
     with repair_stage_span("propose", issue_count=len(issues)):
         accepted_fixes, attempt_groups = propose_repairs(
             issues,
@@ -2365,17 +2394,49 @@ def _resolve_external_fix_row(
     df: TableLike,
     columns: set[str],
     total_rows: int,
+    *,
+    where_index_cache: dict[tuple[str, ...], dict[tuple[str, ...], list[int]]] | None = None,
 ) -> tuple[ExternalFix, bool]:
     """Resolve an optional ``where`` key selector to an exact row index."""
     if external.where is None:
         return external, True
     if not external.where or not set(external.where).issubset(columns):
         return external, False
-    matches = [
-        r
-        for r in range(total_rows)
-        if all(cell_value(df, r, k) == str(v) for k, v in external.where.items())
-    ]
+    if where_index_cache is not None:
+        key_cols = tuple(external.where.keys())
+        index_map = where_index_cache.get(key_cols)
+        if index_map is None:
+            index_map = {}
+            col_lists = [column_values(df, k) for k in key_cols]
+            if len(col_lists) == 1:
+                col0 = col_lists[0]
+                for r_idx, v0 in enumerate(col0):
+                    k_tuple = (v0 if isinstance(v0, str) else str(v0),)
+                    bucket = index_map.get(k_tuple)
+                    if bucket is None:
+                        index_map[k_tuple] = [r_idx]
+                    else:
+                        bucket.append(r_idx)
+            else:
+                for r_idx in range(total_rows):
+                    k_tuple = tuple(
+                        vals[r_idx] if isinstance(vals[r_idx], str) else str(vals[r_idx])
+                        for vals in col_lists
+                    )
+                    bucket = index_map.get(k_tuple)
+                    if bucket is None:
+                        index_map[k_tuple] = [r_idx]
+                    else:
+                        bucket.append(r_idx)
+            where_index_cache[key_cols] = index_map
+        target_tuple = tuple(str(external.where[k]) for k in key_cols)
+        matches = index_map.get(target_tuple, [])
+    else:
+        matches = [
+            r
+            for r in range(total_rows)
+            if all(cell_value(df, r, k) == str(v) for k, v in external.where.items())
+        ]
     if len(matches) != 1:
         return external, False
     matched_row = matches[0]
@@ -2516,11 +2577,13 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     mined_only_columns: frozenset[str] = frozenset()
     if not request.mined_constraints_grant_write_authority and effective_schema is not None:
         mined_only_columns = authoritative_columns(effective_schema) - covered_columns
-    verification_schema = infer_verification_schema(df) if effective_schema is None else None
+    verification_schema: Schema | None = None
 
     safety_filter = SafetyFilter()
     verifier = SMTVerifier()
+    direct_verifier = DirectVerifier()
     safety_context = SafetyContext(confirm_escalations=request.confirm_escalations)
+    where_index_cache: dict[tuple[str, ...], dict[tuple[str, ...], list[int]]] = {}
 
     verified: list[ProposedFix] = []
     invalid_target: list[ProposedFix] = []
@@ -2533,7 +2596,13 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     noop_count = 0
 
     for raw_external in request.fixes:
-        external, selector_ok = _resolve_external_fix_row(raw_external, df, columns, total_rows)
+        external, selector_ok = _resolve_external_fix_row(
+            raw_external,
+            df,
+            columns,
+            total_rows,
+            where_index_cache=where_index_cache,
+        )
         if not selector_ok:
             invalid_target.append(
                 _external_proposed(
@@ -2579,11 +2648,18 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         if safety_result.verdict == SafetyVerdict.ESCALATE:
             safety_escalated.append(preferred)
             continue
+        if (
+            effective_schema is None
+            and verification_schema is None
+            and preferred.provenance != "deterministic"
+        ):
+            verification_schema = infer_verification_schema(df)
         verifier_result = _verify_fix(
             working_df,
             preferred,
             effective_schema,
             verifier=verifier,
+            direct_verifier=direct_verifier,
             verification_schema=verification_schema,
             require_independent_agreement=request.require_independent_agreement,
         )
@@ -2608,8 +2684,21 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
 
     def _joint_verdict(joint_fixes: list[ProposedFix]) -> VerificationResult:
         """Verify a candidate batch against the ORIGINAL pre-batch table ``df``."""
+        nonlocal verification_schema
         if effective_schema is not None and request.require_independent_agreement:
-            return differential_verify(df, joint_fixes, effective_schema)
+            return differential_verify(
+                df,
+                joint_fixes,
+                effective_schema,
+                primary=verifier,
+                secondary=direct_verifier,
+            )
+        if (
+            effective_schema is None
+            and verification_schema is None
+            and any(f.provenance != "deterministic" for f in joint_fixes)
+        ):
+            verification_schema = infer_verification_schema(df)
         guard = (
             verification_schema
             if (

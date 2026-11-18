@@ -62,7 +62,7 @@ from typing import Any, Final
 from pydantic import BaseModel, Field
 
 from dataforge.detectors.base import FunctionalDependency, Schema
-from dataforge.table import TableLike, column_names, row_count
+from dataforge.table import Table, TableLike, cell_value, column_names, row_count
 
 WITNESS_SCHEMA_VERSION: Final = "entailment_witness_v1"
 
@@ -189,8 +189,8 @@ def value_digest(value: str) -> str:
 
 
 def _cell(table: TableLike, row: int, column: str) -> str:
-    from dataforge.table import cell_value
-
+    if isinstance(table, Table):
+        return table.cell(row, column)
     return str(cell_value(table, row, column))
 
 
@@ -224,7 +224,7 @@ class _GroupIndex:
     within one afternoon, so a wall-clock budget here would gate on scheduler noise.
     """
 
-    __slots__ = ("fd", "keys", "counts")
+    __slots__ = ("fd", "keys", "counts", "resolved")
 
     def __init__(self, table: TableLike, fd: FunctionalDependency) -> None:
         self.fd = fd
@@ -233,17 +233,44 @@ class _GroupIndex:
         rows = row_count(table)
         self.keys: list[tuple[str, ...]] = []
         self.counts: dict[tuple[str, ...], Counter[str]] = {}
-        for row in range(rows):
-            key = tuple(_cell(table, row, name) for name in determinant)
-            self.keys.append(key)
-            bucket = self.counts.get(key)
-            if bucket is None:
-                bucket = Counter()
-                self.counts[key] = bucket
-            bucket[_cell(table, row, dependent)] += 1
+        self.resolved: dict[tuple[str, ...], tuple[str, int, GroupDistribution] | None] = {}
+        if len(determinant) == 1:
+            det0 = determinant[0]
+            for row in range(rows):
+                key = (_cell(table, row, det0),)
+                self.keys.append(key)
+                bucket = self.counts.get(key)
+                if bucket is None:
+                    bucket = Counter()
+                    self.counts[key] = bucket
+                bucket[_cell(table, row, dependent)] += 1
+        else:
+            for row in range(rows):
+                key = tuple(_cell(table, row, name) for name in determinant)
+                self.keys.append(key)
+                bucket = self.counts.get(key)
+                if bucket is None:
+                    bucket = Counter()
+                    self.counts[key] = bucket
+                bucket[_cell(table, row, dependent)] += 1
 
     def group_for(self, row: int) -> Counter[str]:
         return self.counts[self.keys[row]]
+
+    def resolved_for(self, row: int) -> tuple[str, int, GroupDistribution] | None:
+        key = self.keys[row]
+        if key in self.resolved:
+            return self.resolved[key]
+        counts = self.counts[key]
+        winner = _strict_majority(counts)
+        if winner is None:
+            self.resolved[key] = None
+            return None
+        new_val, support = winner
+        dist = GroupDistribution.from_counts(counts)
+        res = (new_val, support, dist)
+        self.resolved[key] = res
+        return res
 
     def key_for(self, row: int) -> tuple[str, ...]:
         return self.keys[row]
@@ -284,10 +311,10 @@ def _witness_from_indexes(
         # `FDViolationRepairer._propose`. Falling through to a dependency that disagrees is
         # how a clean cell gets overwritten, so the early return is the semantics, not an
         # optimisation.
-        winner = _strict_majority(counts)
-        if winner is None:
+        resolved = index.resolved_for(row)
+        if resolved is None:
             return None
-        new_value, support = winner
+        new_value, support, distribution = resolved
         old_value = _cell(table, row, column)
         if new_value == old_value:
             return None
@@ -297,7 +324,7 @@ def _witness_from_indexes(
             constraint=fd_label(index.fd),
             constraint_kind="functional_dependency",
             determinant=tuple(zip(index.fd.determinant, index.key_for(row), strict=True)),
-            distribution=GroupDistribution.from_counts(counts),
+            distribution=distribution,
             old_value=old_value,
             new_value=new_value,
             support=support,
@@ -338,12 +365,17 @@ def blast_radius(
     """
     indexes = _build_indexes(table, fds)
     columns = frozenset(column_names(table))
-    dependents = sorted({index.fd.dependent for index in indexes if index.fd.dependent in columns})
+    by_dependent: dict[str, list[_GroupIndex]] = {}
+    for index in indexes:
+        if index.fd.dependent in columns:
+            by_dependent.setdefault(index.fd.dependent, []).append(index)
+    dependents = sorted(by_dependent)
     rows = row_count(table)
     witnesses: list[EntailmentWitness] = []
     for column in dependents:
+        col_indexes = by_dependent[column]
         for row in range(rows):
-            witness = _witness_from_indexes(table, row, column, indexes)
+            witness = _witness_from_indexes(table, row, column, col_indexes)
             if witness is not None:
                 witnesses.append(witness)
     return witnesses
