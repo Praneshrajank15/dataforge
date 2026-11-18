@@ -284,6 +284,15 @@ export interface RepairJournal {
   note: string;
 }
 
+export interface MachineOutcomeView {
+  disposition?: string;
+  blocking_gates?: string[];
+  uncovered_columns?: string[];
+  weak_only_columns?: string[];
+  next_actions?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
 export interface RepairReceipt {
   schema_version: string;
   receipt_version: string;
@@ -315,7 +324,7 @@ export interface RepairReceipt {
   triage_clusters?: CausalCluster[];
   limitations: string[];
   reason: string;
-  machine_outcome?: Record<string, unknown>;
+  machine_outcome?: MachineOutcomeView;
 }
 
 export interface VerificationSummary {
@@ -465,7 +474,8 @@ export interface AnalyzeStreamOptions {
 }
 
 export interface ExternalFix {
-  row: number;
+  row?: number;
+  where?: Record<string, string>;
   column: string;
   new_value: string;
   expected_old_value?: string | null;

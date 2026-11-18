@@ -624,6 +624,8 @@ function App() {
                 capability={capability}
                 backendState={backendState}
                 maxUploadBytes={maxUploadBytes}
+                initialDataset={dataset}
+                latestAnalysis={latestAnalysis}
                 onBackendRetry={() => void probeBackend()}
                 onNavigate={navigate}
               />

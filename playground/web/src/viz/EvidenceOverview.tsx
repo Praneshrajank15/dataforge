@@ -55,10 +55,12 @@ export function EvidenceOverview({ analysis, onZoom, textOnly }: Props) {
   );
 
   const field: DensityField | null = useMemo(() => {
-    if (model === null || size.widthPx <= 0) {
+    if (model === null) {
       return null;
     }
-    return buildDensityField(model, size);
+    const effectiveSize =
+      size.widthPx > 0 ? size : { widthPx: 480, heightPx: MIN_HEIGHT };
+    return buildDensityField(model, effectiveSize);
   }, [model, size]);
 
   // Size from the CONTAINER, not from the row count. The previous version derived
@@ -209,6 +211,7 @@ export function EvidenceOverview({ analysis, onZoom, textOnly }: Props) {
                     <button
                       type="button"
                       className="evidence-surface__jump"
+                      data-claim-inspect={row.column}
                       onClick={() => handleZoom(row.column)}
                     >
                       Inspect {row.column}

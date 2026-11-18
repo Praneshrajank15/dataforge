@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { AnalyzeResponse, VerifyFixesResponse } from "./types";
 import { createWorkflowState, workflowReducer } from "./workflow";
+import { resolveDockContent } from "./components/evidence";
+import { groupIssues } from "./csv";
+import { selectPrimaryRepairMoment } from "./productLoop";
 import {
   buildEvidenceGroups,
   buildGuardrailVerdict,
   buildObservatoryView,
   buildReviewQueue,
   buildTrustVerdict,
+  heldItemKey,
   humanizeIndependentVerification,
   humanizeProvenance,
   humanizeReviewReason,
@@ -500,3 +504,137 @@ describe("guardrail verdict", () => {
     expect(verdict.guaranteeLine).toContain("No authoritative schema");
   });
 });
+
+describe("Wave 2 frontier coherence: held moments, evidence tile routing, and dock attribution", () => {
+  it("reports a held primary repair moment instead of 'No repair needed' on C1/C4 held runs", () => {
+    const analysis = analysisFixture();
+    analysis.repairs = [];
+    analysis.verification.failures = [];
+    analysis.receipt.suggested_fixes = [
+      {
+        row: 5,
+        column: "rating",
+        old_value: "45.0",
+        new_value: "4.5",
+        detector_id: "decimal_shift",
+        operation: "update",
+        reason: "Decimal shift outlier.",
+        confidence: 0.94,
+        provenance: "deterministic",
+        verifier_reason: "Held: no declared schema.",
+        verification_strength: "plausibility_only",
+        review_reason: "not_inferable_from_data",
+      },
+    ];
+
+    const moment = selectPrimaryRepairMoment(analysis);
+    expect(moment.kind).toBe("held");
+    expect(moment.title).toBe("Held for review");
+    expect(moment.note).toContain("Row 6 rating: 45.0 -> 4.5");
+
+    const workflow = workflowReducer(createWorkflowState(), { type: "analysis", analysis });
+    const view = buildObservatoryView({
+      analysis,
+      dataset: null,
+      workflow,
+      selectedConstraintIds: [],
+    });
+    expect(view.reviewQueue.some((item) => item.kind === "held")).toBe(true);
+    const humanQueueMetric = view.runPosture.metrics.find((m) => m.label === "Human queue");
+    expect(Number(humanQueueMetric?.value)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("resolves all 6 Evidence Map group IDs in EvidenceDock without falling through to generic content", () => {
+    const analysis = analysisFixture();
+    const workflow = workflowReducer(createWorkflowState(), { type: "analysis", analysis });
+    const issues = groupIssues(analysis.issues);
+
+    for (const tileId of ["source", "issues", "constraints", "repairs", "proof"]) {
+      const content = resolveDockContent(
+        { kind: "stage", id: tileId },
+        workflow.stages,
+        analysis,
+        issues,
+        null,
+      );
+      expect(content.title).not.toBe("Operating boundary");
+    }
+
+    const receiptContent = resolveDockContent(
+      { kind: "receipt", id: "receipt" },
+      workflow.stages,
+      analysis,
+      issues,
+      null,
+    );
+    expect(receiptContent.title).toBe("Receipt boundary");
+  });
+
+  it("decodes unsat_core on failure selections and resolves held and cluster selections in EvidenceDock", () => {
+    const analysis = analysisFixture();
+    analysis.verification.failures[0].unsat_core = ["fd::id::state::row::1"];
+    const heldCandidate = {
+      row: 1,
+      column: "state",
+      old_value: "IL",
+      new_value: "IN",
+      detector_id: "fd_violation",
+      operation: "update",
+      reason: "FD proposal",
+      confidence: 0.9,
+      provenance: "deterministic" as const,
+      verifier_reason: "Held under C4",
+      verification_strength: "plausibility_only" as const,
+      review_reason: "mined_constraint_not_declared" as const,
+    };
+    analysis.receipt.suggested_fixes = [heldCandidate];
+    analysis.receipt.triage_clusters = [
+      {
+        cluster_id: "cls-1",
+        detector_id: "fd_violation",
+        column: "state",
+        determinant_columns: ["id"],
+        new_value: "IL",
+        member_rows: [1, 2],
+        member_count: 2,
+        min_confidence: 0.9,
+        max_confidence: 0.95,
+        summary: "2 rows where id -> state proposes IL",
+      },
+    ];
+    const workflow = workflowReducer(createWorkflowState(), { type: "analysis", analysis });
+    const issues = groupIssues(analysis.issues);
+
+    const failureDock = resolveDockContent(
+      { kind: "failure", id: "1:state:fd_violation" },
+      workflow.stages,
+      analysis,
+      issues,
+      null,
+    );
+    expect(failureDock.rows.find((r) => r.label === "Blocked by")?.value).toContain(
+      "id → state dependency blocked this change",
+    );
+
+    const heldDock = resolveDockContent(
+      { kind: "held", id: heldItemKey(heldCandidate) },
+      workflow.stages,
+      analysis,
+      issues,
+      null,
+    );
+    expect(heldDock.meta).toBe("held for review");
+    expect(heldDock.rows.find((r) => r.label === "Proposed")?.value).toBe("IN");
+
+    const clusterDock = resolveDockContent(
+      { kind: "cluster", id: "cls-1" },
+      workflow.stages,
+      analysis,
+      issues,
+      null,
+    );
+    expect(clusterDock.title).toBe("state (2 rows)");
+    expect(clusterDock.rows.find((r) => r.label === "Determinant")?.value).toBe("id");
+  });
+});
+

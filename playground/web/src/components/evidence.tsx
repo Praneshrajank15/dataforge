@@ -2,7 +2,7 @@
 import { ConfidenceBadge, EmptyState, RiskBadge, SeverityBadge } from "../components/primitives";
 import { formatRows, problemToMessage } from "../csv";
 import { motionDurations, panelVariants } from "../motion";
-import { formatLabel, formatPercent, humanizeProvenance, humanizeSafetyVerdict, humanizeVerifierVerdict, parseUnsatCore, shortHash } from "../observatory";
+import { formatLabel, formatPercent, heldItemKey, humanizeProvenance, humanizeReviewReason, humanizeSafetyVerdict, humanizeVerifierVerdict, parseUnsatCore, shortHash } from "../observatory";
 import type { InstrumentTone, SelectedEvidence } from "../observatory";
 import type { AnalyzeResponse, ConstraintCandidate, CsvPreview, IssueGroup, ProblemDetail, RepairReadiness, RiskLevel, Severity } from "../types";
 import { failureKey, formatConstraintColumns, repairKey, toneClass, toneForSeverity } from "../ui/helpers";
@@ -246,7 +246,15 @@ export function resolveDockContent(
     };
   }
   if (selectedEvidence?.kind === "stage") {
-    const stage = stages.find((candidate) => candidate.id === selectedEvidence.id);
+    const stageAliases: Record<string, string> = {
+      source: "intake",
+      issues: "detectors",
+      constraints: "constraint_review",
+      repairs: "repair_candidates",
+      proof: "smt_verifier",
+    };
+    const resolvedId = stageAliases[selectedEvidence.id] ?? selectedEvidence.id;
+    const stage = stages.find((candidate) => candidate.id === resolvedId);
     if (stage) {
       return {
         title: stage.label,
@@ -332,9 +340,50 @@ export function resolveDockContent(
       };
     }
   }
+  if (analysis && selectedEvidence?.kind === "held") {
+    const held = (analysis.receipt.suggested_fixes ?? []).find(
+      (item) => heldItemKey(item) === selectedEvidence.id,
+    );
+    if (held) {
+      return {
+        title: `Row ${held.row}, ${held.column}`,
+        detail: humanizeReviewReason(held.review_reason),
+        meta: "held for review",
+        tone: "review",
+        rows: [
+          { label: "Current", value: held.old_value || "(empty)" },
+          { label: "Proposed", value: held.new_value || "(empty)" },
+          { label: "Detector", value: held.detector_id },
+          { label: "Provenance", value: humanizeProvenance(held.provenance) },
+          { label: "Confidence", value: formatPercent(held.confidence) },
+        ],
+      };
+    }
+  }
+  if (analysis && selectedEvidence?.kind === "cluster") {
+    const cluster = (analysis.receipt.triage_clusters ?? []).find(
+      (item) => item.cluster_id === selectedEvidence.id,
+    );
+    if (cluster) {
+      return {
+        title: `${cluster.column} (${cluster.member_count} rows)`,
+        detail: cluster.summary,
+        meta: cluster.detector_id,
+        tone: "review",
+        rows: [
+          { label: "Target value", value: cluster.new_value || "(empty)" },
+          { label: "Rows", value: cluster.member_rows.map((r) => `#${r}`).join(", ") },
+          ...(cluster.determinant_columns && cluster.determinant_columns.length > 0
+            ? [{ label: "Determinant", value: cluster.determinant_columns.join(" + ") }]
+            : []),
+        ],
+      };
+    }
+  }
   if (analysis && selectedEvidence?.kind === "failure") {
     const failure = analysis.verification.failures.find((item) => failureKey(item) === selectedEvidence.id);
     if (failure) {
+      const attributions = parseUnsatCore(failure.unsat_core);
       return {
         title: formatLabel(failure.issue_type),
         detail: failure.reason,
@@ -344,6 +393,14 @@ export function resolveDockContent(
           { label: "Row", value: failure.row },
           { label: "Column", value: failure.column },
           { label: "Attempts", value: failure.attempt_count },
+          ...(attributions.length > 0
+            ? [
+                {
+                  label: "Blocked by",
+                  value: attributions.map((attr) => attr.sentence).join(" "),
+                },
+              ]
+            : []),
         ],
       };
     }

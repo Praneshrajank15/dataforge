@@ -260,7 +260,7 @@ declaring only column types is exactly `{"premise_format": "dataforge.premise/v1
 | `primary_key_columns` | `[column]`, sorted | declared key |
 | `not_null_columns` | `[column]`, sorted | must not be empty |
 | `unique_columns` | `[column]`, sorted | values distinct |
-| `functional_dependencies` | `[{determinant: [column], dependent: column}]` | determinant fixes dependent |
+| `functional_dependencies` | `[{determinant: [column], dependent: column, reference_mapping?: [[[string], string]]}]` | determinant fixes dependent; optional canonical key-tuple lookup |
 | `accepted_values` | `[{column, values: [string]}]` | closed value set |
 | `regex_constraints` | `[{column, pattern}]` | value must match |
 | `relationships` | `[{column, reference, reference_column}]` | referential constraint |
@@ -270,7 +270,12 @@ declaring only column types is exactly `{"premise_format": "dataforge.premise/v1
 The four `[column]` fields are **sorted**, because they represent unordered sets and sorting is the
 only canonical form of one. The six rule arrays are **in the producer's own order and are not
 sorted**, because the projection must reproduce the object it was given; rule order affects no
-verdict, since the rule below unions across rules.
+verdict, since the rule below unions across rules. When `reference_mapping` is present on a
+`functional_dependencies` rule, it MUST be a non-empty array of two-element
+`[determinant_tuple, dependent_value]` pairs in strictly ascending lexicographical order by
+`determinant_tuple` (with no duplicate `determinant_tuple` keys), where `determinant_tuple` is an
+array of strings of the same length as `determinant` and `dependent_value` is a string; when a rule
+carries no reference mapping, `reference_mapping` is omitted.
 
 **A verifier MUST fail closed on this object.** Specifically it MUST reject, rather than ignore:
 

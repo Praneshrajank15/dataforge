@@ -66,8 +66,12 @@ VECTORS_ADDED_AFTER_ARM_C: dict[str, str] = {
     "reject-authority-from-a-non-discriminating-type": "check 13: str type confers no authority",
     "reject-authority-from-a-type-no-verifier-can-encode": "check 13: date type cannot be encoded by verifiers",
     "reject-authority-wider-than-the-premise-entails": "check 13: authoritative_columns wider than premise",
+    "reject-invalid-journal-head-sha256": "journal.head_sha256 hex format check added after Arm C",
     "reject-premise-with-an-unrecognised-key": "check 13: unknown top-level key in premise",
+    "reject-premise-with-arity-mismatched-reference-mapping": "check 13: reference_mapping key arity mismatch",
+    "reject-premise-with-unsorted-reference-mapping": "check 13: reference_mapping keys not strictly sorted",
     "reject-premise-without-a-recognised-format": "check 13: missing or unrecognised premise_format",
+    "valid-premise-with-reference-mapping": "check 13: canonical functional_dependencies.reference_mapping",
 }
 
 #: Vectors added AFTER arms A and B were built and measured, each with the reason.

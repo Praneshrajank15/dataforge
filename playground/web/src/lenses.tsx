@@ -249,8 +249,8 @@ export function RepairsLens({
       />
       <VerificationStrengthLegend />
       <RepairComparison repairs={analysis.repairs} analysis={analysis} onSelect={onSelect} />
-      <TriageClusterList clusters={analysis.receipt.triage_clusters ?? []} />
-      <HeldForReviewList items={analysis.receipt.suggested_fixes ?? []} />
+      <TriageClusterList clusters={analysis.receipt.triage_clusters ?? []} onSelect={onSelect} />
+      <HeldForReviewList items={analysis.receipt.suggested_fixes ?? []} onSelect={onSelect} />
       <CandidateRepairList candidates={analysis.receipt.candidate_repairs} />
       <FailureList failures={analysis.verification.failures} onSelect={onSelect} titleId="repair-failures-title" />
     </div>

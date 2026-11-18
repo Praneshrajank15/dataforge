@@ -269,6 +269,23 @@ def build_schema() -> dict[str, Any]:
                                                     "items": {"type": "string"},
                                                 },
                                                 "dependent": {"type": "string"},
+                                                "reference_mapping": {
+                                                    "type": "array",
+                                                    "minItems": 1,
+                                                    "items": {
+                                                        "type": "array",
+                                                        "minItems": 2,
+                                                        "maxItems": 2,
+                                                        "prefixItems": [
+                                                            {
+                                                                "type": "array",
+                                                                "minItems": 1,
+                                                                "items": {"type": "string"},
+                                                            },
+                                                            {"type": "string"},
+                                                        ],
+                                                    },
+                                                },
                                             },
                                         },
                                     },

@@ -166,6 +166,27 @@
                             },
                             "minItems": 1,
                             "type": "array"
+                          },
+                          "reference_mapping": {
+                            "items": {
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "prefixItems": [
+                                {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ],
+                              "type": "array"
+                            },
+                            "minItems": 1,
+                            "type": "array"
                           }
                         },
                         "required": [

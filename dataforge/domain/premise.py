@@ -252,11 +252,18 @@ def _rule_from_canonical(payload: object, rule_type: type, *, where: str) -> Any
             continue
         value = mapping[field.name]
         if field.name == "reference_mapping":
-            if not isinstance(value, Sequence) or isinstance(value, str):
+            if not isinstance(value, Sequence) or isinstance(value, str) or len(value) == 0:
                 raise PremiseFormatError(
-                    f"{where}.reference_mapping must be an array of [key, value] pairs"
+                    f"{where}.reference_mapping must be a non-empty array of [key, value] pairs"
                 )
+            det_raw = mapping.get("determinant")
+            det_len = (
+                len(det_raw)
+                if isinstance(det_raw, Sequence) and not isinstance(det_raw, str)
+                else -1
+            )
             parsed_pairs: list[tuple[tuple[str, ...], str]] = []
+            prev_key: tuple[str, ...] | None = None
             for pair in value:
                 if (
                     not isinstance(pair, Sequence)
@@ -268,7 +275,17 @@ def _rule_from_canonical(payload: object, rule_type: type, *, where: str) -> Any
                         f"{where}.reference_mapping entries must be [key_array, value_str]"
                     )
                 key_seq = _require_str_list(pair[0], where=f"{where}.reference_mapping.key")
-                parsed_pairs.append((tuple(key_seq), pair[1]))
+                if det_len > 0 and len(key_seq) != det_len:
+                    raise PremiseFormatError(
+                        f"{where}.reference_mapping key length {len(key_seq)} must match determinant length {det_len}"
+                    )
+                key_tuple = tuple(key_seq)
+                if prev_key is not None and prev_key >= key_tuple:
+                    raise PremiseFormatError(
+                        f"{where}.reference_mapping keys must be in strictly ascending order without duplicates"
+                    )
+                prev_key = key_tuple
+                parsed_pairs.append((key_tuple, pair[1]))
             kwargs[field.name] = tuple(parsed_pairs)
         elif isinstance(value, list):
             kwargs[field.name] = tuple(value)

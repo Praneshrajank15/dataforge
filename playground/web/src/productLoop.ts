@@ -1,4 +1,5 @@
-import type { AnalyzeResponse, RepairFailure, VerifiedFix } from "./types";
+import type { AnalyzeResponse, CandidateRepair, RepairFailure, VerifiedFix } from "./types";
+import { humanizeReviewReason } from "./observatory";
 
 export const SAFETY_REVERT_EXPLANATION = [
   "Hosted analysis is dry-run only and never mutates uploaded CSV files.",
@@ -43,6 +44,23 @@ export type PrimaryRepairMoment =
       verifierVerdict: string;
       sourceSha256: string;
       failure: RepairFailure;
+    }
+  | {
+      kind: "held";
+      title: string;
+      note: string;
+      humanRow: number;
+      rawRow: number;
+      column: string;
+      oldValue: string;
+      newValue: string;
+      detectorId: string;
+      reviewReason: string;
+      confidence: number;
+      safetyVerdict: string;
+      verifierVerdict: string;
+      sourceSha256: string;
+      suggestion: CandidateRepair;
     }
   | {
       kind: "empty";
@@ -114,6 +132,30 @@ export function selectPrimaryRepairMoment(analysis: AnalyzeResponse): PrimaryRep
       verifierVerdict: analysis.verification.verifier_verdict,
       sourceSha256: analysis.source.sha256,
       failure,
+    };
+  }
+
+  const held = analysis.receipt.suggested_fixes?.[0];
+  if (held) {
+    const humanRow = toHumanRow(held.row);
+    return {
+      kind: "held",
+      title: "Held for review",
+      note: `Row ${humanRow} ${held.column}: ${formatCellValue(
+        held.old_value,
+      )} -> ${formatCellValue(held.new_value)} is held for human review.`,
+      humanRow,
+      rawRow: held.row,
+      column: held.column,
+      oldValue: held.old_value,
+      newValue: held.new_value,
+      detectorId: held.detector_id,
+      reviewReason: humanizeReviewReason(held.review_reason),
+      confidence: held.confidence,
+      safetyVerdict: analysis.verification.safety_verdict,
+      verifierVerdict: analysis.verification.verifier_verdict,
+      sourceSha256: analysis.source.sha256,
+      suggestion: held,
     };
   }
 

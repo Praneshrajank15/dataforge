@@ -1279,3 +1279,38 @@ def test_analyze_and_verify_fixes_emit_normative_13_check_attestation(client: Te
     auth_check = next(c for c in v_att["checks"] if c["name"] == "authority_is_entailed")
     assert auth_check["ok"] is True
     assert "conferred by" in auth_check["detail"]
+
+
+@pytest.mark.integration
+def test_verify_fixes_accepts_key_addressed_where_selector(client: TestClient) -> None:
+    """POST /api/verify-fixes resolves key-addressed `where` fixes and rejects ambiguous or missing keys."""
+    csv_bytes = client.get("/api/samples/hospital_10rows").content
+    response = client.post(
+        "/api/verify-fixes",
+        files={"file": ("hospital_10rows.csv", io.BytesIO(csv_bytes), "text/csv")},
+        data={
+            "fixes": json.dumps(
+                [
+                    {
+                        "where": {"provider_number": "PRV005"},
+                        "column": "rating",
+                        "new_value": "4.5",
+                        "expected_old_value": "45.0",
+                    },
+                    {
+                        "where": {"provider_number": "PRV001"},
+                        "column": "rating",
+                        "new_value": "4.2",
+                    },
+                ]
+            ),
+            "declared_schema": "hospital_10rows",
+            "proposer": "key-agent",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["would_apply"]) == 1
+    assert (body["would_apply"][0]["row"], body["would_apply"][0]["column"]) == (5, "rating")
+    reasons = {held["review_reason"] for held in body["receipt"]["suggested_fixes"]}
+    assert "invalid_target" in reasons

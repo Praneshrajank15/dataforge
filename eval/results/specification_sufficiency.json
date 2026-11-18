@@ -1,7 +1,7 @@
 {
   "schema": "dataforge_specification_sufficiency_v1",
   "note": "Clean-room conformance measurement. The arms are the instrument; specs/SPEC_repair_attestation.md is the subject. Pre-registered in eval/preregistration/specification_sufficiency.md.",
-  "vectors_total": 36,
+  "vectors_total": 39,
   "arms": {
     "armA": {
       "arm": "armA",
@@ -1255,8 +1255,8 @@
     "armD": {
       "arm": "armD",
       "inputs": "specs/SPEC_repair_attestation.md + specs/repair_attestation.schema.json (with Check 13 & short-circuit rule)",
-      "vectors_total": 36,
-      "vectors_agreeing": 36,
+      "vectors_total": 39,
+      "vectors_agreeing": 39,
       "vectors_disagreeing": 0,
       "agreement_rate": 1.0,
       "baseline_vectors_total": 26,
@@ -1468,6 +1468,32 @@
         },
         {
           "vector": "reject-premise-with-an-unrecognised-key",
+          "expect_ok": false,
+          "expect_failures": [
+            "authority_is_entailed"
+          ],
+          "actual_ok": false,
+          "actual_failures": [
+            "authority_is_entailed"
+          ],
+          "verdict": "AGREE",
+          "detail": ""
+        },
+        {
+          "vector": "reject-premise-with-arity-mismatched-reference-mapping",
+          "expect_ok": false,
+          "expect_failures": [
+            "authority_is_entailed"
+          ],
+          "actual_ok": false,
+          "actual_failures": [
+            "authority_is_entailed"
+          ],
+          "verdict": "AGREE",
+          "detail": ""
+        },
+        {
+          "vector": "reject-premise-with-unsorted-reference-mapping",
           "expect_ok": false,
           "expect_failures": [
             "authority_is_entailed"
@@ -1707,6 +1733,15 @@
         },
         {
           "vector": "valid-external-on-covered-column",
+          "expect_ok": true,
+          "expect_failures": [],
+          "actual_ok": true,
+          "actual_failures": [],
+          "verdict": "AGREE",
+          "detail": ""
+        },
+        {
+          "vector": "valid-premise-with-reference-mapping",
           "expect_ok": true,
           "expect_failures": [],
           "actual_ok": true,

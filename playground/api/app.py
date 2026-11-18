@@ -738,10 +738,13 @@ class ExternalFixInput(BaseModel):
 
     Mirrors ``dataforge.ExternalFix``. ``expected_old_value`` is an optional
     compare-and-set precondition: when present, a proposal is rejected as stale
-    if the current cell differs (preventing a lost update).
+    if the current cell differs (preventing a lost update). Either ``row``
+    (0-based integer) or ``where`` (key-value selector dict) identifies the
+    target row.
     """
 
-    row: int = Field(ge=0)
+    row: int | None = Field(default=None, ge=0)
+    where: dict[str, str] | None = None
     column: str = Field(min_length=1)
     new_value: str
     expected_old_value: str | None = None
@@ -1730,23 +1733,38 @@ def _parse_external_fixes(raw: str | None) -> list[ExternalFix]:
                 message=f"Fix #{index} is not a JSON object.",
             )
         try:
-            fixes.append(
-                ExternalFix(
-                    row=int(spec["row"]),
-                    column=str(spec["column"]),
-                    new_value=str(spec["new_value"]),
-                    expected_old_value=(
-                        None
-                        if spec.get("expected_old_value") is None
-                        else str(spec["expected_old_value"])
-                    ),
-                )
-            )
+            has_row = "row" in spec and spec["row"] is not None
+            raw_where = spec.get("where")
+            has_where = raw_where is not None
+            if has_row == has_where:
+                raise ValueError("Specify exactly one of 'row' or 'where'.")
+            where_dict: dict[str, str] | None = None
+            if has_where:
+                if not isinstance(raw_where, dict) or not raw_where:
+                    raise ValueError("'where' must be a non-empty JSON object.")
+                where_dict = {str(k): str(v) for k, v in raw_where.items()}
+            fix_kwargs: dict[str, Any] = {
+                "column": str(spec["column"]),
+                "new_value": str(spec["new_value"]),
+                "expected_old_value": (
+                    None
+                    if spec.get("expected_old_value") is None
+                    else str(spec["expected_old_value"])
+                ),
+            }
+            if has_row:
+                fix_kwargs["row"] = int(spec["row"])
+            if where_dict is not None:
+                fix_kwargs["where"] = where_dict
+            fixes.append(ExternalFix(**fix_kwargs))
         except (KeyError, TypeError, ValueError) as exc:
             raise _upload_problem(
                 status_code=400,
                 error="invalid_fixes",
-                message=f"Fix #{index} must have integer row, string column, and a new_value.",
+                message=(
+                    f"Fix #{index} must have integer row or non-empty where object, "
+                    "string column, and a new_value."
+                ),
             ) from exc
     return fixes
 
@@ -2021,7 +2039,7 @@ def _analyze_upload(
         limitations=[
             "Hosted analysis is stateless and dry-run only.",
             "Inferred constraints are pending unless explicitly accepted for this run.",
-            "Current detectors cover type mismatches, decimal shifts, and functional dependencies.",
+            "Current detectors cover 11 deterministic and statistical families across schema, value, and relational constraints.",
         ],
         meta=ResponseMeta(api_version=app.version, contract_version=CONTRACT_VERSION),
     )

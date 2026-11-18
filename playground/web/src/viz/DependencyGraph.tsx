@@ -57,7 +57,7 @@ function buildGraph(candidates: ConstraintCandidate[] | undefined): Graph {
   );
 
   const edges: GraphEdge[] = fds.map((candidate) => ({
-    from: candidate.columns[0] ?? "",
+    from: candidate.columns.filter(Boolean).join(" + "),
     to: candidate.dependent as string,
     confidence: candidate.confidence,
     decision: candidate.decision,
@@ -212,6 +212,7 @@ export function DependencyGraph({ analysis }: { analysis: AnalyzeResponse | null
             <g className="dependency-graph__nodes">
               {graph.nodes.map((node) => (
                 <g key={node.column} transform={`translate(${node.x}, ${node.y})`}>
+                  <title>{node.column}</title>
                   <rect
                     width={NODE_WIDTH}
                     height={NODE_HEIGHT}

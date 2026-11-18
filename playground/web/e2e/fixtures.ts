@@ -104,8 +104,8 @@ export function analyzePayload(accepted = false) {
     // lockstep with `issues` above: the same cell, with the fields the grouping
     // destroys (confidence, actual, expected, reason).
     flagged_cells: {
-      // rating is column index 4 in the hospital sample header.
-      index: { column_indices: [4], rows: [5] },
+      // rating is column index 6 in the hospital sample header.
+      index: { column_indices: [6], rows: [5] },
       confidence_histogram: [
         {
           issue_type: "decimal_shift",

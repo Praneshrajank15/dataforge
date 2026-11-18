@@ -14,13 +14,11 @@ export type WorkState = "idle" | "loading" | "ready" | "error";
 export type SortKey = "severity" | "count" | "column";
 
 export const SAMPLE_OPTIONS = [
-  // The detail strings describe what the product actually DOES to each sample. The hospital
-  // entry read "Rating 45.0 -> 4.5" until 2026-08-22, describing a `decimal_shift` repair
-  // that is no longer auto-applied: its value is inferred from the shape of the column's own
-  // distribution, so it is held for review rather than written (see
-  // specs/SPEC_autoapply_decision.md). The measured floor fix on this sample is a
-  // `type_mismatch` that blanks an unparseable phone number.
-  { value: "hospital_10rows", label: "Hospital", detail: "Phone 'not available' -> blank" },
+  // The detail strings describe what the bundled sample demonstrates. `hospital_10rows`
+  // contains a `decimal_shift` anomaly on Row 6 (`rating: 45.0 -> 4.5`) that is held for
+  // review on schema-free runs (C1) and ships alongside `hospital_10rows.schema.yaml` for
+  // declared-schema guardrail verification (C4).
+  { value: "hospital_10rows", label: "Hospital", detail: "Rating 45.0 -> 4.5 (decimal shift)" },
   { value: "flights_10rows", label: "Flights", detail: "Aviation data" },
   { value: "beers_10rows", label: "Beers", detail: "Consumer data" },
 ];
@@ -121,6 +119,9 @@ export function failureKey(failure: RepairFailure): string {
 export function selectionFromReviewItem(item: ReviewItem): SelectedEvidence {
   if (item.kind === "constraint") {
     return { kind: "constraint", id: item.id };
+  }
+  if (item.kind === "held") {
+    return { kind: "held", id: item.id };
   }
   if (item.kind === "failure") {
     return { kind: "failure", id: item.id };

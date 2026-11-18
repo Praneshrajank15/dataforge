@@ -29,6 +29,24 @@ describe("dependency graph layout is deterministic (L4)", () => {
     expect(layerOf.get("c")).toBe(2);
   });
 
+  it("preserves composite multi-column determinants without silent column truncation (L3)", () => {
+    const graph = buildGraph([
+      {
+        ...fd("city", "state"),
+        candidate_id: "cnd-city-zip-state",
+        columns: ["city", "zip"],
+        dependent: "state",
+      },
+      fd("state", "region"),
+    ]);
+    expect(graph.edges[0].from).toBe("city + zip");
+    expect(graph.edges[0].to).toBe("state");
+    const layerOf = new Map(graph.nodes.map((n) => [n.column, n.layer]));
+    expect(layerOf.get("city + zip")).toBe(0);
+    expect(layerOf.get("state")).toBe(1);
+    expect(layerOf.get("region")).toBe(2);
+  });
+
   it("produces identical output for identical input, regardless of input order", () => {
     const forward = buildGraph([fd("a", "b"), fd("b", "c"), fd("a", "c")]);
     const shuffled = buildGraph([fd("a", "c"), fd("b", "c"), fd("a", "b")]);

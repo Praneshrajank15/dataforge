@@ -10,6 +10,12 @@ import type { AnalyzeResponse } from "../types";
 import { motion } from "motion/react";
 
 export function ReceiptSummary({ analysis }: { analysis: AnalyzeResponse }) {
+  const authCols = analysis.receipt.authoritative_columns ?? [];
+  const gazetteerHash = analysis.receipt.gazetteer_sha256;
+  const outcome = analysis.receipt.machine_outcome;
+  const uncoveredCols = outcome?.uncovered_columns ?? [];
+  const weakCols = outcome?.weak_only_columns ?? [];
+
   return (
     <motion.section
       className="receipt-summary"
@@ -29,6 +35,42 @@ export function ReceiptSummary({ analysis }: { analysis: AnalyzeResponse }) {
         <Metric label="Reversible" value={analysis.receipt.reversible ? "yes" : "no"} />
       </div>
       <p>{analysis.receipt.reason}</p>
+      {authCols.length > 0 || gazetteerHash || uncoveredCols.length > 0 || weakCols.length > 0 ? (
+        <dl className="receipt-authority-meta" aria-label="Premise authority diagnostics">
+          {authCols.length > 0 ? (
+            <div>
+              <dt>Authoritative columns</dt>
+              <dd>
+                <code>{authCols.join(", ")}</code>
+              </dd>
+            </div>
+          ) : null}
+          {gazetteerHash ? (
+            <div>
+              <dt>Gazetteer SHA-256</dt>
+              <dd>
+                <code>{gazetteerHash.slice(0, 12)}</code>
+              </dd>
+            </div>
+          ) : null}
+          {uncoveredCols.length > 0 ? (
+            <div>
+              <dt>Uncovered columns</dt>
+              <dd>
+                <code>{uncoveredCols.join(", ")}</code>
+              </dd>
+            </div>
+          ) : null}
+          {weakCols.length > 0 ? (
+            <div>
+              <dt>Weak-only columns</dt>
+              <dd>
+                <code>{weakCols.join(", ")}</code>
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
     </motion.section>
   );
 }

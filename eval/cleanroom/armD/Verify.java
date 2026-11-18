@@ -1307,17 +1307,25 @@ public class Verify {
             }
         }
 
-        // 3. functional_dependencies: [{determinant: [column], dependent: column}]
+        // 3. functional_dependencies: [{determinant: [column], dependent: column, reference_mapping?: [[[string], string]]}]
         if (premise.containsKey("functional_dependencies")) {
             List<Map<String, Object>> rules = getNonEmptyRuleArray(premise.get("functional_dependencies"));
             if (rules == null) return null;
-            Set<String> allowed = new HashSet<>(Arrays.asList("determinant", "dependent"));
+            Set<String> allowed = new HashSet<>(Arrays.asList("determinant", "dependent", "reference_mapping"));
             for (Map<String, Object> r : rules) {
-                if (!r.keySet().equals(allowed)) return null;
-                if (!(r.get("dependent") instanceof String)) return null;
+                if (!r.containsKey("determinant") || !r.containsKey("dependent")) return null;
+                if (!allowed.containsAll(r.keySet())) return null;
+                if (!(r.get("dependent") instanceof String) || ((String) r.get("dependent")).isEmpty()) return null;
                 if (!isNonEmptyStringArray(r.get("determinant"))) return null;
+                List<String> det = (List<String>) r.get("determinant");
+                for (String d : det) {
+                    if (d.isEmpty()) return null;
+                }
+                if (r.containsKey("reference_mapping")) {
+                    if (!validateReferenceMapping(r.get("reference_mapping"), det.size())) return null;
+                }
                 entailed.add((String) r.get("dependent"));
-                entailed.addAll((List<String>) r.get("determinant"));
+                entailed.addAll(det);
             }
         }
 
@@ -1416,6 +1424,36 @@ public class Verify {
             }
         }
         return list;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean validateReferenceMapping(Object obj, int detArity) {
+        if (!(obj instanceof List<?>)) return false;
+        List<?> entries = (List<?>) obj;
+        if (entries.isEmpty()) return false; // §6.4.1: empty reference_mapping must be omitted
+        List<String> prevKey = null;
+        for (Object item : entries) {
+            if (!(item instanceof List<?>)) return false;
+            List<?> pair = (List<?>) item;
+            if (pair.size() != 2 || !(pair.get(1) instanceof String)) return false;
+            if (!isNonEmptyStringArray(pair.get(0))) return false;
+            List<String> keyTuple = (List<String>) pair.get(0);
+            if (keyTuple.size() != detArity) return false;
+            if (prevKey != null && compareStringLists(prevKey, keyTuple) >= 0) {
+                return false; // Keys must be strictly sorted and unique
+            }
+            prevKey = keyTuple;
+        }
+        return true;
+    }
+
+    private static int compareStringLists(List<String> left, List<String> right) {
+        int len = Math.min(left.size(), right.size());
+        for (int i = 0; i < len; i++) {
+            int cmp = left.get(i).compareTo(right.get(i));
+            if (cmp != 0) return cmp;
+        }
+        return Integer.compare(left.size(), right.size());
     }
 
     @SuppressWarnings("unchecked")

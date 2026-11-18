@@ -74,13 +74,22 @@ const PREMISE_SET_FIELDS = [
 
 /** The six premise fields holding an array of structured rules, and which keys each rule allows. */
 const PREMISE_RULE_FIELDS: Record<string, readonly string[]> = {
-  functional_dependencies: ["determinant", "dependent"],
+  functional_dependencies: ["determinant", "dependent", "reference_mapping"],
   accepted_values: ["column", "values"],
   regex_constraints: ["column", "pattern"],
   relationships: ["column", "reference", "reference_column"],
   domain_bounds: ["column", "min_value", "max_value", "inclusive_min", "inclusive_max"],
   aggregate_dependencies: ["source_column", "target_column", "aggregate", "group_by"],
 };
+
+function compareStringTuples(left: readonly string[], right: readonly string[]): number {
+  const len = Math.min(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    if (left[i] < right[i]) return -1;
+    if (left[i] > right[i]) return 1;
+  }
+  return left.length - right.length;
+}
 
 const PREMISE_FIELDS = new Set<string>([
   "columns",
@@ -158,8 +167,39 @@ function namedByConstraintKindFromPremise(premise: Record<string, unknown>): Map
       // dependency are named, because a value in either position is checked by it.
       if (field === "functional_dependencies") {
         const determinant = rule.determinant;
-        if (!Array.isArray(determinant) || determinant.length === 0) {
+        if (
+          !Array.isArray(determinant) ||
+          determinant.length === 0 ||
+          determinant.some((entry) => typeof entry !== "string" || entry.length === 0)
+        ) {
           throw `premise.${field} rule has an empty determinant`;
+        }
+        if (typeof rule.dependent !== "string" || rule.dependent.length === 0) {
+          throw `premise.${field} rule has an invalid dependent`;
+        }
+        if ("reference_mapping" in rule) {
+          const refMap = rule.reference_mapping;
+          if (!Array.isArray(refMap) || refMap.length === 0) {
+            throw `premise.${field} rule has an empty or non-array reference_mapping`;
+          }
+          let prevKey: string[] | null = null;
+          for (const pair of refMap) {
+            if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[1] !== "string") {
+              throw `premise.${field} reference_mapping entries must be [key_array, value_str]`;
+            }
+            const keyTuple = pair[0];
+            if (
+              !Array.isArray(keyTuple) ||
+              keyTuple.length !== determinant.length ||
+              keyTuple.some((part) => typeof part !== "string")
+            ) {
+              throw `premise.${field} reference_mapping key must match determinant arity`;
+            }
+            if (prevKey !== null && compareStringTuples(prevKey, keyTuple as string[]) >= 0) {
+              throw `premise.${field} reference_mapping keys must be strictly sorted and unique`;
+            }
+            prevKey = keyTuple as string[];
+          }
         }
         for (const entry of determinant) columns.push(String(entry));
         columns.push(String(rule.dependent));

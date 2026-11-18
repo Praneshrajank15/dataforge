@@ -17,6 +17,8 @@ export type SelectedEvidence =
   | { kind: "constraint"; id: string }
   | { kind: "issue"; id: string }
   | { kind: "repair"; id: string }
+  | { kind: "held"; id: string }
+  | { kind: "cluster"; id: string }
   | { kind: "proof"; id: string }
   | { kind: "receipt"; id: string }
   | { kind: "failure"; id: string };
@@ -39,7 +41,7 @@ export interface ProofNodeViewModel {
 
 export interface ReviewItem {
   id: string;
-  kind: "constraint" | "failure" | "abstention" | "limitation" | "handoff" | "clear";
+  kind: "constraint" | "held" | "failure" | "abstention" | "limitation" | "handoff" | "clear";
   title: string;
   detail: string;
   tone: InstrumentTone;
@@ -125,6 +127,7 @@ export function buildReviewQueue(
     .filter((candidate) => candidate.repair_supported)
     .map((candidate) => constraintToReviewItem(candidate, selected.has(candidate.candidate_id)));
 
+  const heldItems = (analysis.receipt.suggested_fixes ?? []).map(heldToReviewItem);
   const failures = analysis.verification.failures.map(failureToReviewItem);
   const abstentions = analysis.verification.abstentions.map((abstention, index): ReviewItem => ({
     id: `abstention-${index}`,
@@ -143,7 +146,7 @@ export function buildReviewQueue(
     meta: "bounded",
   }));
 
-  const queue = [...constraints, ...failures, ...abstentions, ...limitations];
+  const queue = [...constraints, ...heldItems, ...failures, ...abstentions, ...limitations];
   if (queue.length === 0) {
     queue.push({
       id: "clear",
@@ -257,6 +260,7 @@ function buildRunPosture(
   if (analysis) {
     const humanItems =
       analysis.risk_summary.pending_repair_supported_constraints +
+      (analysis.receipt.suggested_fixes?.length ?? 0) +
       analysis.verification.failures.length +
       analysis.verification.abstentions.length;
     return {
@@ -316,6 +320,21 @@ function failureToReviewItem(failure: RepairFailure): ReviewItem {
     detail: failure.reason,
     tone: "danger",
     meta: `row ${failure.row}, ${failure.column}`,
+  };
+}
+
+export function heldItemKey(item: CandidateRepair): string {
+  return `${item.row}:${item.column}:${item.new_value}:${item.review_reason ?? "held"}`;
+}
+
+function heldToReviewItem(item: CandidateRepair): ReviewItem {
+  return {
+    id: heldItemKey(item),
+    kind: "held",
+    title: `Held ${formatLabel(item.detector_id)} proposal`,
+    detail: `${item.old_value || "(empty)"} -> ${item.new_value || "(empty)"}: ${humanizeReviewReason(item.review_reason)}`,
+    tone: "review",
+    meta: `row ${item.row}, ${item.column}`,
   };
 }
 

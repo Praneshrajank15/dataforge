@@ -53,7 +53,12 @@ export function ProductShell({
           ))}
         </nav>
       </aside>
-      <div className="product-main">{children}</div>
+      <div className="product-main">
+        <div className="visually-hidden" role="status" aria-live="polite">
+          {route.title} page
+        </div>
+        {children}
+      </div>
     </div>
   );
 }

@@ -44,6 +44,30 @@ export function ClaimDetail({ analysis, selection, onClear }: Props) {
 
   const violations = useMemo(() => (set ? claimSetViolations(set) : []), [set]);
 
+  const handleClear = useCallback(() => {
+    const targetColumn = selection?.column;
+    onClear();
+    if (targetColumn && typeof document !== "undefined") {
+      const buttons = document.querySelectorAll<HTMLButtonElement>("button[data-claim-inspect]");
+      for (const btn of buttons) {
+        if (btn.getAttribute("data-claim-inspect") === targetColumn) {
+          btn.focus();
+          break;
+        }
+      }
+    }
+  }, [onClear, selection?.column]);
+
+  const onSectionKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        handleClear();
+      }
+    },
+    [handleClear],
+  );
+
   // Roving tabindex: one tab stop for the whole list, arrows to move within it.
   // With up to 200 claims, native per-button tab stops would make the page
   // untraversable by keyboard.
@@ -83,7 +107,11 @@ export function ClaimDetail({ analysis, selection, onClear }: Props) {
       : "Claims in this selection";
 
   return (
-    <section className="loop-panel claim-detail" aria-label="Individual claims">
+    <section
+      className="loop-panel claim-detail"
+      aria-label="Individual claims"
+      onKeyDown={onSectionKeyDown}
+    >
       <header className="claim-detail__head">
         <div>
           <h3>{heading}</h3>
@@ -92,7 +120,7 @@ export function ClaimDetail({ analysis, selection, onClear }: Props) {
             cell alone.
           </p>
         </div>
-        <button type="button" className="evidence-surface__jump" onClick={onClear}>
+        <button type="button" className="evidence-surface__jump" onClick={handleClear}>
           Clear selection
         </button>
       </header>

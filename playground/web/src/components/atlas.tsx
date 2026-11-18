@@ -225,6 +225,10 @@ export function ConstraintReviewControls({
   return (
     <div className="constraint-controls">
       <strong>Accepted constraints</strong>
+      <p className="constraint-controls__note">
+        Accepting a mined constraint enables detection and candidate generation on rerun; write
+        authority to auto-apply requires a declared schema (<code>--schema</code>).
+      </p>
       {supported.map((candidate) => {
         const checked = selected.has(candidate.candidate_id);
         return (

@@ -27,7 +27,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 WEB = PROJECT_ROOT / "playground" / "web"
 VECTORS = PROJECT_ROOT / "tests" / "fixtures" / "attestation" / "vectors.json"
 
-MINIMUM_VECTORS = 36
+MINIMUM_VECTORS = 39
 
 
 def _run(command: list[str], cwd: Path) -> tuple[int, str]:

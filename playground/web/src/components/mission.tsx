@@ -301,13 +301,15 @@ export function ProductLoopRail({
       detail:
         primaryMoment?.kind === "verified"
           ? `${primaryMoment.oldValue} -> ${primaryMoment.newValue}`
-          : primaryMoment?.kind === "abstention"
-            ? "Abstained safely"
-            : "Review verified fixes",
+          : primaryMoment?.kind === "held"
+            ? `${primaryMoment.oldValue} -> ${primaryMoment.newValue} (held)`
+            : primaryMoment?.kind === "abstention"
+              ? "Abstained safely"
+              : "Review verified fixes",
       state:
         primaryMoment?.kind === "verified"
           ? "complete"
-          : primaryMoment?.kind === "abstention"
+          : primaryMoment?.kind === "held" || primaryMoment?.kind === "abstention"
             ? "review"
             : "pending",
     },
@@ -518,6 +520,24 @@ export function VerifiedRepairReview({
             </div>
           </dl>
           <p>{primaryMoment.verifierReason}</p>
+        </>
+      ) : primaryMoment?.kind === "held" ? (
+        <>
+          <div className="primary-repair-note primary-repair-note--review" role="note">
+            <strong>{primaryMoment.note}</strong>
+            <span>{primaryMoment.detectorId} - confidence {formatPercent(primaryMoment.confidence)}</span>
+          </div>
+          <div className="diff-grid primary-diff" aria-label="Held repair before and proposed">
+            <div className="diff-cell diff-cell--old">
+              <span>Current</span>
+              <code>{primaryMoment.oldValue || "(blank)"}</code>
+            </div>
+            <div className="diff-cell diff-cell--new">
+              <span>Proposed (held)</span>
+              <code>{primaryMoment.newValue || "(blank)"}</code>
+            </div>
+          </div>
+          <p>{primaryMoment.reviewReason}</p>
         </>
       ) : primaryMoment?.kind === "abstention" ? (
         <>

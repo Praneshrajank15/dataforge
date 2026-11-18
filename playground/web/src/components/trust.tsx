@@ -2,7 +2,7 @@
 import { verifyStatement } from "../attestation/verify";
 import { EvidenceNote, VerificationStrengthBadge } from "../components/primitives";
 import { motionSprings, panelVariants } from "../motion";
-import { PROOF_ATTRIBUTION_ASYMMETRY, formatLabel, humanizeReviewReason, parseUnsatCore, shortHash, strengthOf } from "../observatory";
+import { PROOF_ATTRIBUTION_ASYMMETRY, formatLabel, heldItemKey, humanizeReviewReason, parseUnsatCore, shortHash, strengthOf } from "../observatory";
 import type { SelectedEvidence, TrustVerdict } from "../observatory";
 import type { AttestationVerificationView, CandidateRepair, CausalCluster, Certificate, RepairFailure } from "../types";
 import { failureKey } from "../ui/helpers";
@@ -255,7 +255,13 @@ export function AttestationPanel({
   );
 }
 
-export function TriageClusterList({ clusters }: { clusters: CausalCluster[] }) {
+export function TriageClusterList({
+  clusters,
+  onSelect,
+}: {
+  clusters: CausalCluster[];
+  onSelect?: (selection: SelectedEvidence) => void;
+}) {
   const multiRow = clusters.filter((cluster) => cluster.member_count > 1);
   if (multiRow.length === 0) {
     return null;
@@ -276,10 +282,23 @@ export function TriageClusterList({ clusters }: { clusters: CausalCluster[] }) {
       {multiRow.map((cluster) => (
         <article className="held-row" key={cluster.cluster_id}>
           <div className="held-row__head">
-            <strong>
-              <code>{cluster.column}</code> · {cluster.member_count} rows (
-              {cluster.member_rows.map((r) => `#${r}`).join(", ")})
-            </strong>
+            {onSelect ? (
+              <button
+                type="button"
+                className="cell-button"
+                onClick={() => onSelect({ kind: "cluster", id: cluster.cluster_id })}
+              >
+                <strong>
+                  <code>{cluster.column}</code> · {cluster.member_count} rows (
+                  {cluster.member_rows.map((r) => `#${r}`).join(", ")})
+                </strong>
+              </button>
+            ) : (
+              <strong>
+                <code>{cluster.column}</code> · {cluster.member_count} rows (
+                {cluster.member_rows.map((r) => `#${r}`).join(", ")})
+              </strong>
+            )}
             <span className="quiet-chip">{cluster.detector_id}</span>
           </div>
           <span className="held-row__change">
@@ -293,7 +312,13 @@ export function TriageClusterList({ clusters }: { clusters: CausalCluster[] }) {
   );
 }
 
-export function HeldForReviewList({ items }: { items: CandidateRepair[] }) {
+export function HeldForReviewList({
+  items,
+  onSelect,
+}: {
+  items: CandidateRepair[];
+  onSelect?: (selection: SelectedEvidence) => void;
+}) {
   if (items.length === 0) {
     return null;
   }
@@ -310,23 +335,35 @@ export function HeldForReviewList({ items }: { items: CandidateRepair[] }) {
         These were not written. Refusing to guess when a value cannot be proven from the data is a
         first-class, honest outcome — not a failure.
       </p>
-      {items.map((item) => (
-        <article
-          className="held-row"
-          key={`${item.row}:${item.column}:${item.new_value}:${item.review_reason ?? "held"}`}
-        >
-          <div className="held-row__head">
-            <strong>
-              Row {item.row}, <code>{item.column}</code>
-            </strong>
-            <VerificationStrengthBadge strength={strengthOf(item)} />
-          </div>
-          <span className="held-row__change">
-            {item.old_value || "(empty)"} → {item.new_value || "(empty)"}
-          </span>
-          <p>{humanizeReviewReason(item.review_reason)}</p>
-        </article>
-      ))}
+      {items.map((item) => {
+        const key = heldItemKey(item);
+        return (
+          <article className="held-row" key={key}>
+            <div className="held-row__head">
+              {onSelect ? (
+                <button
+                  type="button"
+                  className="cell-button"
+                  onClick={() => onSelect({ kind: "held", id: key })}
+                >
+                  <strong>
+                    Row {item.row}, <code>{item.column}</code>
+                  </strong>
+                </button>
+              ) : (
+                <strong>
+                  Row {item.row}, <code>{item.column}</code>
+                </strong>
+              )}
+              <VerificationStrengthBadge strength={strengthOf(item)} />
+            </div>
+            <span className="held-row__change">
+              {item.old_value || "(empty)"} → {item.new_value || "(empty)"}
+            </span>
+            <p>{humanizeReviewReason(item.review_reason)}</p>
+          </article>
+        );
+      })}
     </section>
   );
 }
