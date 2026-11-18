@@ -21,9 +21,15 @@ _MIN_VALUES = 12
 _MAD_THRESHOLD = 3.5
 
 
+_FLOAT_START_CHARS = frozenset("0123456789+-.iInN")
+
+
 def _parse_float(value: str) -> float | None:
+    cleaned = value.replace(",", "").strip()
+    if not cleaned or cleaned[0] not in _FLOAT_START_CHARS:
+        return None
     try:
-        return float(value.replace(",", "").strip())
+        return float(cleaned)
     except (TypeError, ValueError):
         return None
 
@@ -52,16 +58,28 @@ class OutlierDetector:
 
     def _check_column(self, df: TableLike, col_name: str) -> list[Issue]:
         """Flag MAD-outlier values in one numeric column."""
+        raw_values = column_values(df, col_name)
+        max_non_numeric = int(len(raw_values) * 0.1) + 2
         parsed: list[tuple[int, float]] = []
+        parse_cache: dict[str, float | None] = {}
         total = 0
-        for row_idx, raw in enumerate(column_values(df, col_name)):
-            text = str(raw).strip()
+        non_numeric = 0
+        for row_idx, raw in enumerate(raw_values):
+            text = raw.strip() if isinstance(raw, str) else str(raw).strip()
             if not text:
                 continue
             total += 1
-            value = _parse_float(text)
+            if text in parse_cache:
+                value = parse_cache[text]
+            else:
+                value = _parse_float(text)
+                parse_cache[text] = value
             if value is not None:
                 parsed.append((row_idx, value))
+            else:
+                non_numeric += 1
+                if non_numeric > max_non_numeric:
+                    return []
 
         # Require a predominantly numeric column with enough values.
         if len(parsed) < _MIN_VALUES or len(parsed) < 0.9 * total:

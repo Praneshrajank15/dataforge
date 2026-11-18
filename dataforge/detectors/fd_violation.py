@@ -13,7 +13,7 @@ The detector is **pure**: no LLM calls, no I/O, no side effects.
 from __future__ import annotations
 
 from dataforge.detectors.base import Issue, Schema, Severity
-from dataforge.table import TableLike, cell_value, column_names, row_count
+from dataforge.table import TableLike, column_names, column_values, row_count
 
 
 class FDViolationDetector:
@@ -97,23 +97,52 @@ class FDViolationDetector:
             if col not in available_columns:
                 return []
 
+        total_rows = row_count(df)
+        if total_rows == 0:
+            return []
+
+        det_cols = [
+            [v if isinstance(v, str) else str(v) for v in column_values(df, col)]
+            for col in determinant_columns
+        ]
+        dep_col = [v if isinstance(v, str) else str(v) for v in column_values(df, dependent)]
+
         groups: dict[tuple[str, ...], list[int]] = {}
-        for row in range(row_count(df)):
-            group_key = tuple(cell_value(df, row, column) for column in determinant_columns)
-            if any(value == "" for value in group_key):
-                continue
-            groups.setdefault(group_key, []).append(row)
+        if len(det_cols) == 1:
+            col0 = det_cols[0]
+            for row, val0 in enumerate(col0):
+                if val0 == "":
+                    continue
+                key = (val0,)
+                bucket = groups.get(key)
+                if bucket is None:
+                    groups[key] = [row]
+                else:
+                    bucket.append(row)
+        else:
+            for row, group_key in enumerate(zip(*det_cols, strict=True)):
+                if "" in group_key:
+                    continue
+                bucket = groups.get(group_key)
+                if bucket is None:
+                    groups[group_key] = [row]
+                else:
+                    bucket.append(row)
 
         if not groups:
             return []
 
         issues: list[Issue] = []
         for group_key, row_indices in groups.items():
+            if len(row_indices) == 1 and not reference_mapping:
+                continue
             unique_deps: list[str] = []
+            seen_deps: set[str] = set()
             for row in row_indices:
-                value = cell_value(df, row, dependent)
-                if value == "" or value in unique_deps:
+                value = dep_col[row]
+                if value == "" or value in seen_deps:
                     continue
+                seen_deps.add(value)
                 unique_deps.append(value)
             if len(unique_deps) <= 1:
                 if reference_mapping and len(unique_deps) == 1:
@@ -122,7 +151,7 @@ class FDViolationDetector:
                     if expected_ref is not None and unique_deps[0] != expected_ref:
                         det_desc = self._format_determinant(determinant, group_key)
                         for idx in row_indices:
-                            actual_val = cell_value(df, idx, dependent)
+                            actual_val = dep_col[idx]
                             if actual_val == "" or actual_val == expected_ref:
                                 continue
                             issues.append(
@@ -147,7 +176,7 @@ class FDViolationDetector:
             unique_str = ", ".join(repr(str(v)) for v in unique_deps)
 
             for idx in row_indices:
-                actual_val = cell_value(df, idx, dependent)
+                actual_val = dep_col[idx]
                 reason = (
                     f"Functional dependency {determinant} -> {dependent} "
                     f"violated: {det_desc} maps to multiple values: "

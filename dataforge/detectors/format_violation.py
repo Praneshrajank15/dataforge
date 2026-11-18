@@ -29,6 +29,11 @@ _DOMINANCE_THRESHOLD = 0.85
 # Skip columns with too many distinct shapes (free text / high-cardinality).
 _MAX_DISTINCT_SHAPES = 8
 
+_ASCII_SHAPE_TABLE = str.maketrans(
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "9" * 10 + "A" * 52,
+)
+
 
 def value_shape(value: str) -> str:
     """Return the length-aware structural skeleton of a value.
@@ -44,6 +49,8 @@ def value_shape(value: str) -> str:
         "2134"       -> "9999"
         "john@x.com" -> "AAAA@A.AAA"
     """
+    if value.isascii():
+        return value.translate(_ASCII_SHAPE_TABLE)
     return "".join("9" if ch.isdigit() else "A" if ch.isalpha() else ch for ch in value)
 
 
@@ -78,24 +85,33 @@ class FormatViolationDetector:
 
     def _check_column(self, df: TableLike, col_name: str) -> list[Issue]:
         """Flag minority-shape values in one column, with precision guards."""
-        entries: list[tuple[int, str, str]] = []
-        for row_idx, raw in enumerate(column_values(df, col_name)):
-            if raw is None:
-                continue
-            value = str(raw).strip()
-            if not value:
-                continue
-            entries.append((row_idx, value, value_shape(value)))
-
-        if len(entries) < _MIN_VALUES:
+        col_vals = column_values(df, col_name)
+        if len(col_vals) < _MIN_VALUES:
             return []
 
-        shape_counts = Counter(shape for _, _, shape in entries)
-        if len(shape_counts) > _MAX_DISTINCT_SHAPES:
-            return []  # free text / high-cardinality column
+        raw_counts = Counter(col_vals)
+        shape_counts: Counter[str] = Counter()
+        shape_by_value: dict[str, str] = {}
+        total = 0
+        for raw, cnt in raw_counts.items():
+            if raw is None:
+                continue
+            value = raw.strip() if isinstance(raw, str) else str(raw).strip()
+            if not value:
+                continue
+            total += cnt
+            shape = shape_by_value.get(value)
+            if shape is None:
+                shape = value_shape(value)
+                shape_by_value[value] = shape
+            shape_counts[shape] += cnt
+            if len(shape_counts) > _MAX_DISTINCT_SHAPES:
+                return []  # free text / high-cardinality column
+
+        if total < _MIN_VALUES or len(shape_counts) <= 1:
+            return []
 
         dominant_shape, dominant_count = shape_counts.most_common(1)[0]
-        total = len(entries)
         dominance = dominant_count / total
         if dominance < _DOMINANCE_THRESHOLD:
             return []
@@ -103,9 +119,16 @@ class FormatViolationDetector:
             return []  # dominant shape is prose; do not flag
 
         confidence = round(min(0.95, 0.5 + dominance / 2.0), 2)
+        minority_values = {
+            val: shp for val, shp in shape_by_value.items() if shp != dominant_shape
+        }
         issues: list[Issue] = []
-        for row_idx, value, shape in entries:
-            if shape == dominant_shape:
+        for row_idx, raw in enumerate(col_vals):
+            if raw is None:
+                continue
+            value = raw.strip() if isinstance(raw, str) else str(raw).strip()
+            shape = minority_values.get(value)
+            if shape is None:
                 continue
             issues.append(
                 Issue(

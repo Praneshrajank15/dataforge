@@ -109,6 +109,9 @@ def _log_iqr(values: list[float]) -> float:
     return max(_MIN_LOG_IQR, q3 - q1)
 
 
+_FLOAT_START_CHARS = frozenset("0123456789+-.iInN")
+
+
 def _try_float(value: object) -> float | None:
     """Attempt to parse a value as float, returning None on failure.
 
@@ -118,12 +121,19 @@ def _try_float(value: object) -> float | None:
     Returns:
         The float value or None if parsing fails.
     """
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        fval = float(value)
+        return None if math.isnan(fval) else fval
+    s = value.strip() if isinstance(value, str) else str(value).strip()
+    if not s or s[0] not in _FLOAT_START_CHARS:
         return None
     try:
-        return float(str(value))
+        fval = float(s)
     except (ValueError, TypeError):
         return None
+    return None if math.isnan(fval) else fval
 
 
 class DecimalShiftDetector:
@@ -175,12 +185,21 @@ class DecimalShiftDetector:
         Returns:
             Issues found in this column.
         """
-        # Parse all values to float, keeping track of original indices.
+        raw_values = column_values(df, col_name)
+        if len(raw_values) < _MIN_COLUMN_SIZE:
+            return []
+
+        # Parse all values to float, keeping track of original indices and caching distinct strings.
         parsed: list[tuple[int, float, str]] = []
-        for row_idx, val in enumerate(column_values(df, col_name)):
-            fval = _try_float(val)
+        parse_cache: dict[object, float | None] = {}
+        for row_idx, val in enumerate(raw_values):
+            if val in parse_cache:
+                fval = parse_cache[val]
+            else:
+                fval = _try_float(val)
+                parse_cache[val] = fval
             if fval is not None:
-                parsed.append((row_idx, fval, str(val)))
+                parsed.append((row_idx, fval, val if isinstance(val, str) else str(val)))
 
         if len(parsed) < _MIN_COLUMN_SIZE:
             return []

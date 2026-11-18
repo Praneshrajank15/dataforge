@@ -10,6 +10,7 @@ The detector is **pure**: no LLM calls, no I/O, no side effects.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from dataforge.detectors.base import Issue, Schema, Severity
 from dataforge.table import TableLike, column_names, column_values
@@ -95,52 +96,66 @@ class TypeMismatchDetector:
         Returns:
             Issues found in this column.
         """
-        # Collect (index, value, type) for non-null entries.
-        classified: list[tuple[int, str, str]] = []
-        for row_idx, val in enumerate(column_values(df, col_name)):
-            if val is None:
-                continue
-            str_val = str(val).strip()
-            if not str_val:
-                continue
-            classified.append((row_idx, str_val, _classify_value(str_val)))
-
-        if len(classified) < 2:
+        col_vals = column_values(df, col_name)
+        if len(col_vals) < 2:
             return []
 
-        # Count type frequencies.
-        type_counts: dict[str, int] = {}
-        for _, _, vtype in classified:
-            type_counts[vtype] = type_counts.get(vtype, 0) + 1
+        raw_counts = Counter(col_vals)
+        value_counts: Counter[str] = Counter()
+        total = 0
+        for val, cnt in raw_counts.items():
+            if val is None:
+                continue
+            str_val = val.strip() if isinstance(val, str) else str(val).strip()
+            if not str_val:
+                continue
+            value_counts[str_val] += cnt
+            total += cnt
 
-        total = len(classified)
+        if total < 2:
+            return []
+
+        # Classify each distinct value once and count type frequencies.
+        type_counts: dict[str, int] = {}
+        type_by_value: dict[str, str] = {}
+        for str_val, cnt in value_counts.items():
+            vtype = _classify_value(str_val)
+            type_by_value[str_val] = vtype
+            type_counts[vtype] = type_counts.get(vtype, 0) + cnt
+
         dominant_type = max(type_counts, key=lambda t: type_counts[t])
         dominant_count = type_counts[dominant_type]
+        if dominant_count == total:
+            return []
         dominance_ratio = dominant_count / total
 
         if dominance_ratio < _DOMINANCE_THRESHOLD:
             return []
 
-        # Flag minority-type values.
+        minority_count = total - dominant_count
+        scarcity_boost = max(0.0, 0.10 * (1.0 - minority_count / total))
+        confidence = round(min(0.95, dominance_ratio + scarcity_boost), 2)
+        minority_types = {
+            val: vtype for val, vtype in type_by_value.items() if vtype != dominant_type
+        }
+
+        # Flag minority-type values in row order.
         issues: list[Issue] = []
-        for row_idx, str_val, vtype in classified:
-            if vtype == dominant_type:
+        for row_idx, val in enumerate(col_vals):
+            if val is None:
                 continue
-
-            # Scale confidence: dominance of 0.65 -> 0.70, 0.75 -> 0.85, 1.0 -> 0.95.
-            # A single minority value in a strongly typed column is a strong signal.
-            minority_count = total - dominant_count
-            scarcity_boost = max(0.0, 0.10 * (1.0 - minority_count / total))
-            confidence = min(0.95, dominance_ratio + scarcity_boost)
+            str_val = val.strip() if isinstance(val, str) else str(val).strip()
+            vtype = minority_types.get(str_val)
+            if vtype is None:
+                continue
             reason = self._build_reason(str_val, vtype, dominant_type, col_name)
-
             issues.append(
                 Issue(
                     row=row_idx,
                     column=col_name,
                     issue_type="type_mismatch",
                     severity=Severity.REVIEW,
-                    confidence=round(confidence, 2),
+                    confidence=confidence,
                     actual=str_val,
                     reason=reason,
                 )

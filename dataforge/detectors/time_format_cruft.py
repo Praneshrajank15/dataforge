@@ -61,13 +61,23 @@ class TimeFormatCruftDetector:
 
     def detect(self, df: TableLike, schema: Schema | None = None) -> list[Issue]:
         """Detect time-with-cruft format issues across all columns."""
+        del schema
         issues: list[Issue] = []
         for col_name in column_names(df):
             name = str(col_name)
-            for row_index, value in enumerate(column_values(df, name)):
-                clean_time = _embedded_time_with_cruft(str(value))
+            cache: dict[str, str | None] = {}
+            for row_index, raw in enumerate(column_values(df, name)):
+                val_str = raw if isinstance(raw, str) else str(raw)
+                if ":" not in val_str:
+                    continue
+                if val_str in cache:
+                    clean_time = cache[val_str]
+                else:
+                    clean_time = _embedded_time_with_cruft(val_str)
+                    cache[val_str] = clean_time
                 if clean_time is None:
                     continue
+                stripped = val_str.strip()
                 issues.append(
                     Issue(
                         row=row_index,
@@ -76,9 +86,9 @@ class TimeFormatCruftDetector:
                         severity=Severity.REVIEW,
                         confidence=0.8,
                         expected=clean_time,
-                        actual=str(value).strip(),
+                        actual=stripped,
                         reason=(
-                            f"Value {str(value).strip()!r} in column '{name}' wraps a valid "
+                            f"Value {stripped!r} in column '{name}' wraps a valid "
                             f"time '{clean_time}' in extra date/timezone text."
                         ),
                     )

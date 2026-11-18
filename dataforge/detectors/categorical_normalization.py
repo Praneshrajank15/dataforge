@@ -57,29 +57,38 @@ class CategoricalNormalizationDetector:
 
     def _check_column(self, df: TableLike, col_name: str) -> list[Issue]:
         """Flag minority variants within near-duplicate clusters of one column."""
-        entries = [
-            (i, str(v).strip()) for i, v in enumerate(column_values(df, col_name)) if str(v).strip()
-        ]
-        if len(entries) < _MIN_VALUES:
+        col_vals = column_values(df, col_name)
+        if len(col_vals) < _MIN_VALUES:
             return []
 
-        keys = {value: normalization_key(value) for _, value in entries}
-        distinct_keys = {k for k in keys.values() if k}
-        if not distinct_keys or len(distinct_keys) / len(entries) > _MAX_DISTINCT_RATIO:
-            return []  # unique-ID-like or free-text column
+        raw_counts = Counter(col_vals)
+        value_counts: Counter[str] = Counter()
+        total_entries = 0
+        for raw, cnt in raw_counts.items():
+            value = raw.strip() if isinstance(raw, str) else str(raw).strip()
+            if not value:
+                continue
+            value_counts[value] += cnt
+            total_entries += cnt
 
-        # Group exact forms and row indices per normalization key.
+        if total_entries < _MIN_VALUES or len(value_counts) < 2:
+            return []
+
+        max_distinct_keys = int(total_entries * _MAX_DISTINCT_RATIO + 1e-9)
         forms_by_key: dict[str, Counter[str]] = defaultdict(Counter)
-        rows_by_key_form: dict[tuple[str, str], list[int]] = defaultdict(list)
-        for row_idx, value in entries:
-            key = keys[value]
+        for value, cnt in value_counts.items():
+            key = normalization_key(value)
             if not key:
                 continue
-            forms_by_key[key][value] += 1
-            rows_by_key_form[(key, value)].append(row_idx)
+            forms_by_key[key][value] = cnt
+            if len(forms_by_key) > max_distinct_keys:
+                return []  # unique-ID-like or free-text column
 
-        issues: list[Issue] = []
-        for key, form_counts in forms_by_key.items():
+        if not forms_by_key or len(forms_by_key) / total_entries > _MAX_DISTINCT_RATIO:
+            return []  # unique-ID-like or free-text column
+
+        minority_meta: dict[str, tuple[str, float]] = {}
+        for _key, form_counts in forms_by_key.items():
             if len(form_counts) < 2:
                 continue  # no variants in this cluster
             ranked = form_counts.most_common()
@@ -90,20 +99,34 @@ class CategoricalNormalizationDetector:
             cluster_total = sum(form_counts.values())
             confidence = round(min(0.95, 0.5 + top / cluster_total / 2), 2)
             for form, _count in ranked[1:]:
-                for row_idx in rows_by_key_form[(key, form)]:
-                    issues.append(
-                        Issue(
-                            row=row_idx,
-                            column=col_name,
-                            issue_type="categorical_normalization",
-                            severity=Severity.REVIEW,
-                            confidence=confidence,
-                            expected=canonical,
-                            actual=form,
-                            reason=(
-                                f"Value '{form}' is a normalization variant of the dominant "
-                                f"form '{canonical}' in column '{col_name}'."
-                            ),
-                        )
+                minority_meta[form] = (canonical, confidence)
+
+        if not minority_meta:
+            return []
+
+        # Collect row indices only for the minority forms that will actually be flagged.
+        rows_by_minority: dict[str, list[int]] = defaultdict(list)
+        for row_idx, raw in enumerate(col_vals):
+            value = raw.strip() if isinstance(raw, str) else str(raw).strip()
+            if value in minority_meta:
+                rows_by_minority[value].append(row_idx)
+
+        issues: list[Issue] = []
+        for form, (canonical, confidence) in minority_meta.items():
+            for row_idx in rows_by_minority[form]:
+                issues.append(
+                    Issue(
+                        row=row_idx,
+                        column=col_name,
+                        issue_type="categorical_normalization",
+                        severity=Severity.REVIEW,
+                        confidence=confidence,
+                        expected=canonical,
+                        actual=form,
+                        reason=(
+                            f"Value '{form}' is a normalization variant of the dominant "
+                            f"form '{canonical}' in column '{col_name}'."
+                        ),
                     )
+                )
         return issues

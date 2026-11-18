@@ -38,6 +38,7 @@ property a reader needs. Corrected 2026-09-01; the docstring had outlived the co
 
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
 
 from dataforge.detectors.base import Issue, Schema, Severity
@@ -111,13 +112,29 @@ class EntityConsensusDetector:
         if n_rows < _MIN_ROWS:
             return []
         columns = column_names(df)
-        col_values = {col: [str(v) for v in column_values(df, col)] for col in columns}
+        col_values: dict[str, list[str]] = {}
+        col_non_blank: dict[str, list[bool]] = {}
+        col_has_blanks: dict[str, bool] = {}
+        col_distinct_non_blank: dict[str, int] = {}
+        for col in columns:
+            vals = [v if isinstance(v, str) else str(v) for v in column_values(df, col)]
+            col_values[col] = vals
+            non_blank_flags = [bool(v and v.strip()) for v in vals]
+            col_non_blank[col] = non_blank_flags
+            has_blanks = not all(non_blank_flags)
+            col_has_blanks[col] = has_blanks
+            if has_blanks:
+                col_distinct_non_blank[col] = len(
+                    {v for v, nb in zip(vals, non_blank_flags, strict=True) if nb}
+                )
+            else:
+                col_distinct_non_blank[col] = len(set(vals))
 
         # Best issue per (row, column): a cell may be governed by more than one key;
         # keep the highest-support finding so the suggestion is the strongest one.
         best: dict[tuple[int, str], Issue] = {}
         for key_col in columns:
-            groups = self._discover_groups(col_values[key_col], n_rows)
+            groups = self._discover_groups(col_values[key_col], col_non_blank[key_col], n_rows)
             if groups is None:
                 continue
             for target_col in columns:
@@ -127,31 +144,45 @@ class EntityConsensusDetector:
                     key_col=key_col,
                     target_col=target_col,
                     target_values=col_values[target_col],
+                    target_non_blank=col_non_blank[target_col],
+                    target_has_blanks=col_has_blanks[target_col],
+                    target_distinct_count=col_distinct_non_blank[target_col],
                     groups=groups,
                     best=best,
                 )
         return list(best.values())
 
     @staticmethod
-    def _discover_groups(key_values: list[str], n_rows: int) -> dict[str, list[int]] | None:
+    def _discover_groups(
+        key_values: list[str],
+        key_non_blank: list[bool],
+        n_rows: int,
+    ) -> dict[str, list[int]] | None:
         """Return multi-row groups for a precision-qualified entity key, else None."""
+        max_distinct = int(n_rows * _MAX_KEY_UNIQUENESS) + 1
         groups: dict[str, list[int]] = defaultdict(list)
         for row_index, key in enumerate(key_values):
-            if key.strip() == "":
+            if not key_non_blank[row_index]:
                 continue  # blank keys do not identify an entity
             groups[key].append(row_index)
+            if len(groups) > max_distinct:
+                return None
         if not groups:
             return None
         # Not near-unique: an id column with a distinct value per row is not a key.
         if len(groups) / n_rows > _MAX_KEY_UNIQUENESS:
             return None
-        multi = {key: rows for key, rows in groups.items() if len(rows) >= _MIN_GROUP_SIZE}
-        if not multi:
+        multi_items = [
+            (key, rows) for key, rows in groups.items() if len(rows) >= _MIN_GROUP_SIZE
+        ]
+        if len(multi_items) < _MIN_GOVERNED_GROUPS:
             return None
-        avg_group = sum(len(rows) for rows in multi.values()) / len(multi)
+        avg_group = sum(len(rows) for _, rows in multi_items) / len(multi_items)
         if avg_group < _MIN_AVG_GROUP_SIZE:
             return None
-        return multi
+        # Check largest groups first so ungoverned targets fail max_ungoverned quickly.
+        multi_items.sort(key=lambda item: len(item[1]), reverse=True)
+        return dict(multi_items)
 
     def _flag_governed_target(
         self,
@@ -159,21 +190,54 @@ class EntityConsensusDetector:
         key_col: str,
         target_col: str,
         target_values: list[str],
+        target_non_blank: list[bool],
+        target_has_blanks: bool,
+        target_distinct_count: int,
         groups: dict[str, list[int]],
         best: dict[tuple[int, str], Issue],
     ) -> None:
         """Flag cells for one (key, target) pair, if the key governs the target."""
+        total_groups = len(groups)
+        if total_groups < _MIN_GOVERNED_GROUPS:
+            return
+        # At least _MIN_GOVERNED_GROUPS must be governed, and at least
+        # _MIN_CONSENSUS_DIVERSITY of governed groups must have distinct values.
+        if target_distinct_count < _MIN_GOVERNED_GROUPS * _MIN_CONSENSUS_DIVERSITY - 1e-9:
+            return
+        if not target_has_blanks:
+            min_required_governed = math.ceil(total_groups * _GOVERNED_FRACTION - 1e-9)
+            if target_distinct_count / max(1, min_required_governed) < _MIN_CONSENSUS_DIVERSITY:
+                return
+        # Since len(consensus) <= total_groups, the number of ungoverned groups in
+        # consensus can never exceed total_groups * (1 - _GOVERNED_FRACTION) if
+        # governed / len(consensus) >= _GOVERNED_FRACTION is to hold at the end.
+        max_ungoverned = int(total_groups * (1.0 - _GOVERNED_FRACTION) + 1e-9)
         consensus: dict[str, tuple[str, float]] = {}
         governed = 0
+        ungoverned = 0
         for key, rows in groups.items():
-            non_blank = [target_values[i] for i in rows if target_values[i].strip() != ""]
-            if len(non_blank) < _MIN_GROUP_SIZE:
-                continue
-            top, count = Counter(non_blank).most_common(1)[0]
-            support = count / len(non_blank)
+            if target_has_blanks:
+                non_blank = [target_values[i] for i in rows if target_non_blank[i]]
+                nb_len = len(non_blank)
+                if nb_len < _MIN_GROUP_SIZE:
+                    continue
+            else:
+                non_blank = [target_values[i] for i in rows]
+                nb_len = len(non_blank)
+            first_val = non_blank[0]
+            if first_val == non_blank[-1] and non_blank.count(first_val) == nb_len:
+                top = first_val
+                support = 1.0
+            else:
+                top, count = Counter(non_blank).most_common(1)[0]
+                support = count / nb_len
             consensus[key] = (top, support)
             if support >= _SUPPORT_THRESHOLD:
                 governed += 1
+            else:
+                ungoverned += 1
+                if ungoverned > max_ungoverned:
+                    return
         if not consensus:
             return
         # Spurious-key guard: the key must determine the target in most groups,

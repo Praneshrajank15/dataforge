@@ -158,8 +158,18 @@ class DateTranspositionDetector:
     @staticmethod
     def _is_date_column(values: list[str]) -> bool:
         """True when most non-empty cells look like 3-part numeric slash-dates."""
-        non_empty = [v for v in values if v.strip()]
-        if not non_empty:
+        non_empty = [v.strip() for v in values if v and v.strip()]
+        total = len(non_empty)
+        if not total:
             return False
-        date_like = sum(1 for v in non_empty if _THREE_PART_DATE.match(v.strip()))
-        return date_like / len(non_empty) >= _DATE_COLUMN_FRACTION
+        max_non_date = int(total * (1.0 - _DATE_COLUMN_FRACTION)) + 1
+        date_like = 0
+        non_date = 0
+        for v in non_empty:
+            if "/" in v and _THREE_PART_DATE.match(v):
+                date_like += 1
+            else:
+                non_date += 1
+                if non_date > max_non_date:
+                    return False
+        return date_like / total >= _DATE_COLUMN_FRACTION
