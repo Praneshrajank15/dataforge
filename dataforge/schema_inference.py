@@ -15,7 +15,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataforge.premise_quality import g3_prime, mu_plus
 from dataforge.table import TableLike, column_names, column_values, row_count
 from dataforge.transactions.log import sha256_bytes
 from dataforge.verifier.schema import (
@@ -511,7 +510,12 @@ def merge_schema_with_reviewed_constraints(
 
 def _non_empty(values: list[object]) -> list[str]:
     """Return non-empty string values."""
-    return [str(value).strip() for value in values if str(value).strip()]
+    result: list[str] = []
+    for value in values:
+        s = value.strip() if isinstance(value, str) else str(value).strip()
+        if s:
+            result.append(s)
+    return result
 
 
 def _try_float(value: str) -> float | None:
@@ -523,14 +527,18 @@ def _try_float(value: str) -> float | None:
     return parsed if math.isfinite(parsed) else None
 
 
-def _infer_column_type(values: list[str]) -> tuple[str, float, str]:
+def _infer_column_type(
+    values: list[str],
+    value_counts: Counter[str] | None = None,
+) -> tuple[str, float, str]:
     """Infer a conservative verifier-compatible column type."""
     if not values:
         return "str", 0.0, "No non-empty values were available."
 
-    int_count = sum(1 for value in values if _INT_RE.fullmatch(value))
-    float_count = sum(1 for value in values if _FLOAT_RE.fullmatch(value))
-    date_count = sum(1 for value in values if _ISO_DATE_RE.fullmatch(value))
+    counts = value_counts if value_counts is not None else Counter(values)
+    int_count = sum(cnt for value, cnt in counts.items() if _INT_RE.fullmatch(value))
+    float_count = sum(cnt for value, cnt in counts.items() if _FLOAT_RE.fullmatch(value))
+    date_count = sum(cnt for value, cnt in counts.items() if _ISO_DATE_RE.fullmatch(value))
     total = len(values)
 
     if int_count / total >= 0.95:
@@ -550,14 +558,19 @@ def _infer_column_type(values: list[str]) -> tuple[str, float, str]:
     return "str", 1.0, "Column is treated as string unless reviewed otherwise."
 
 
-def _regex_candidate(column: str, values: list[str]) -> ConstraintCandidate | None:
+def _regex_candidate(
+    column: str,
+    values: list[str],
+    value_counts: Counter[str] | None = None,
+) -> ConstraintCandidate | None:
     """Infer a simple regex candidate for consistent identifier-like columns."""
     if not values:
         return None
-    if all(_DIGITS_RE.fullmatch(value) for value in values):
-        lengths = sorted({len(value) for value in values})
+    distinct = value_counts.keys() if value_counts is not None else set(values)
+    if all(_DIGITS_RE.fullmatch(value) for value in distinct):
+        lengths = sorted({len(value) for value in distinct})
         pattern = rf"^\d{{{lengths[0]}}}$" if len(lengths) == 1 else r"^\d+$"
-    elif all(_UPPER_CODE_RE.fullmatch(value) for value in values):
+    elif all(_UPPER_CODE_RE.fullmatch(value) for value in distinct):
         pattern = r"^[A-Z0-9_-]+$"
     else:
         return None
@@ -570,25 +583,39 @@ def _regex_candidate(column: str, values: list[str]) -> ConstraintCandidate | No
     )
 
 
-def _domain_candidate(column: str, values: list[str]) -> ConstraintCandidate | None:
+def _domain_candidate(
+    column: str,
+    values: list[str],
+    value_counts: Counter[str] | None = None,
+) -> ConstraintCandidate | None:
     """Infer a numeric min/max domain candidate."""
-    numeric = [_try_float(value) for value in values]
-    parsed = [value for value in numeric if value is not None]
-    if len(parsed) < 3 or len(parsed) != len(values):
+    if len(values) < 3:
         return None
+    distinct = value_counts.keys() if value_counts is not None else set(values)
+    parsed_distinct: list[float] = []
+    for value in distinct:
+        parsed = _try_float(value)
+        if parsed is None:
+            return None
+        parsed_distinct.append(parsed)
     return ConstraintCandidate(
         kind="domain_bound",
         columns=(column,),
-        min_value=min(parsed),
-        max_value=max(parsed),
+        min_value=min(parsed_distinct),
+        max_value=max(parsed_distinct),
         confidence=1.0,
-        evidence=f"{len(parsed)} values define the observed numeric range.",
+        evidence=f"{len(values)} values define the observed numeric range.",
     )
 
 
-def _unique_candidate(column: str, values: list[str]) -> ConstraintCandidate | None:
+def _unique_candidate(
+    column: str,
+    values: list[str],
+    value_counts: Counter[str] | None = None,
+) -> ConstraintCandidate | None:
     """Infer a uniqueness candidate when every non-empty value is distinct."""
-    if len(values) < 3 or len(set(values)) != len(values):
+    distinct_count = len(value_counts) if value_counts is not None else len(set(values))
+    if len(values) < 3 or distinct_count != len(values):
         return None
     return ConstraintCandidate(
         kind="unique",
@@ -607,7 +634,13 @@ _MAX_DETERMINANT_UNIQUE_FRACTION = 0.9
 _MIN_FD_SUPPORT_GROUPS = 2
 
 
-def _fd_candidates(table: TableLike, columns: list[str]) -> list[ConstraintCandidate]:
+def _fd_candidates(
+    table: TableLike,
+    columns: list[str],
+    *,
+    values_by_column: dict[str, list[str]] | None = None,
+    counts_by_column: dict[str, Counter[str]] | None = None,
+) -> list[ConstraintCandidate]:
     """Infer single-column functional dependencies with violation tolerance.
 
     Guards against spurious FDs (constraint circularity): a near-(super)key
@@ -623,13 +656,41 @@ def _fd_candidates(table: TableLike, columns: list[str]) -> list[ConstraintCandi
     if total_rows < 5:
         return []
 
-    values_by_column = {column: _non_empty(column_values(table, column)) for column in columns}
+    if values_by_column is None:
+        values_by_column = {column: _non_empty(column_values(table, column)) for column in columns}
+    if counts_by_column is None:
+        counts_by_column = {
+            column: Counter(values_by_column[column])
+            for column in columns
+            if len(values_by_column[column]) == total_rows
+        }
+
+    full_columns = [col for col in columns if len(values_by_column[col]) == total_rows]
+    if len(full_columns) < 2:
+        return []
+
+    # Pre-encode full columns to compact integer IDs and precompute marginal statistics
+    # once per column rather than rebuilding them on every (determinant, dependent) pair.
+    encoded_by_col: dict[str, list[int]] = {}
+    majority_share_by_col: dict[str, float] = {}
+    marginal_by_col: dict[str, float] = {}
+    total_rows_sq = float(total_rows * total_rows)
+    for col in full_columns:
+        col_counts = counts_by_column[col]
+        if len(col_counts) >= 2:
+            majority_share_by_col[col] = round(col_counts.most_common(1)[0][1] / total_rows, 4)
+            marginal_by_col[col] = (
+                sum(count * count for count in col_counts.values()) / total_rows_sq
+            )
+            vocab: dict[str, int] = {}
+            encoded_by_col[col] = [
+                vocab.setdefault(val, len(vocab)) for val in values_by_column[col]
+            ]
+
+    max_violations = int(total_rows * 0.10005) + 1
     candidates: list[ConstraintCandidate] = []
-    for determinant in columns:
-        determinant_values = values_by_column[determinant]
-        if len(determinant_values) != total_rows:
-            continue
-        determinant_unique = len(set(determinant_values))
+    for determinant in full_columns:
+        determinant_unique = len(counts_by_column[determinant])
         # Reject constant determinants and near-(super)keys: a determinant that is
         # (almost) unique per row vacuously determines everything.
         if (
@@ -638,11 +699,26 @@ def _fd_candidates(table: TableLike, columns: list[str]) -> list[ConstraintCandi
         ):
             continue
 
-        for dependent in columns:
+        det_values = values_by_column[determinant]
+        det_index_groups: dict[str, list[int]] = defaultdict(list)
+        for row_idx, det_val in enumerate(det_values):
+            det_index_groups[det_val].append(row_idx)
+
+        multi_groups = [idxs for idxs in det_index_groups.values() if len(idxs) >= 2]
+        # Minimum support: an FD needs repeated determinant values to be
+        # evidence. Without enough multi-row groups it is a singleton
+        # coincidence (the near-key spurious-FD case), so do not emit it.
+        multi_row_groups = len(multi_groups)
+        if multi_row_groups < _MIN_FD_SUPPORT_GROUPS:
+            continue
+
+        # Check largest groups first so non-FD pairs exceed max_violations immediately.
+        multi_groups.sort(key=len, reverse=True)
+        rows_in_multi_row_groups = sum(len(idxs) for idxs in multi_groups)
+        singleton_groups_count = float(determinant_unique - multi_row_groups)
+
+        for dependent in full_columns:
             if dependent == determinant:
-                continue
-            dependent_values = values_by_column[dependent]
-            if len(dependent_values) != total_rows:
                 continue
             # Reject constant dependents. A single-valued column is determined by
             # everything, so the dependency is vacuous: it can never derive a repair, and
@@ -654,52 +730,65 @@ def _fd_candidates(table: TableLike, columns: list[str]) -> list[ConstraintCandi
             # It does NOT improve measured FD-set precision -- it lowers it from 0.8655 to
             # 0.8118 by removing candidates that are true-but-vacuous -- and it is not
             # claimed to. See docs/trust/premise-quality-result.md.
-            dependent_unique = len(set(dependent_values))
+            dependent_unique = len(counts_by_column[dependent])
             if dependent_unique < 2:
                 continue
-            groups: dict[str, list[str]] = defaultdict(list)
-            for det_value, dep_value in zip(determinant_values, dependent_values, strict=True):
-                groups[det_value].append(dep_value)
 
-            # Minimum support: an FD needs repeated determinant values to be
-            # evidence. Without enough multi-row groups it is a singleton
-            # coincidence (the near-key spurious-FD case), so do not emit it.
-            multi_row_groups = sum(1 for group_values in groups.values() if len(group_values) >= 2)
-            if multi_row_groups < _MIN_FD_SUPPORT_GROUPS:
-                continue
-
+            dep_codes = encoded_by_col[dependent]
+            # Singleton determinant groups always have 0 violations (1 - 1 == 0), so
+            # counting violations only over multi-row groups is exact and avoids
+            # allocating Counter objects for thousands of singleton groups.
             violations = 0
-            for group_values in groups.values():
-                most_common = Counter(group_values).most_common(1)[0][1]
-                violations += len(group_values) - most_common
+            within_multi = 0.0
+            for idxs in multi_groups:
+                group_len = len(idxs)
+                if group_len == 2:
+                    if dep_codes[idxs[0]] != dep_codes[idxs[1]]:
+                        violations += 1
+                        within_multi += 1.0
+                    else:
+                        within_multi += 2.0
+                else:
+                    group_codes = [dep_codes[i] for i in idxs]
+                    first_code = group_codes[0]
+                    if group_codes.count(first_code) == group_len:
+                        within_multi += float(group_len)
+                        continue
+                    group_counts = Counter(group_codes)
+                    most_common = max(group_counts.values())
+                    violations += group_len - most_common
+                    within_multi += (
+                        sum(c * c for c in group_counts.values()) / group_len
+                    )
+                if violations > max_violations:
+                    break
+
             confidence = round(1.0 - (violations / total_rows), 4)
             if confidence < 0.9:
                 continue
 
-            # Rows that can actually falsify the dependency. A singleton determinant group
-            # is consistent with any dependent value, so it supplies no evidence; dividing
-            # violations by all rows therefore inflates `confidence`. This is reported, not
-            # gated: on hospital it separates true from false dependencies perfectly where
-            # `confidence` does not, but the separating threshold is fitted to a single
-            # corpus and no second corpus with false dependencies exists to validate it.
-            # Shipping a constant chosen that way is the overfitting
-            # docs/trust/constraint-circularity.md forbids, so the number goes to the human
-            # who accepts the constraint instead of to a gate.
-            rows_in_multi_row_groups = sum(
-                len(group_values) for group_values in groups.values() if len(group_values) >= 2
-            )
             tested_confidence = (
                 round(1.0 - (violations / rows_in_multi_row_groups), 4)
                 if rows_in_multi_row_groups
                 else 0.0
             )
-            majority_share = round(Counter(dependent_values).most_common(1)[0][1] / total_rows, 4)
-            # Computed from `groups`, which is already built above, so this costs no extra
-            # pass. Both are REPORTED here and gated nowhere; see
-            # eval/preregistration/premise_quality_measure.md for the gate that depends on
-            # the measurement, and its AMENDMENT 1 for what mu+ cannot do.
-            candidate_mu_plus = round(mu_plus(groups, dependent_values), 4)
-            candidate_g3_prime = round(g3_prime(groups), 4)
+            majority_share = majority_share_by_col[dependent]
+            marginal = marginal_by_col[dependent]
+            if determinant_unique >= total_rows or marginal >= 1.0:
+                raw_mu_plus = 0.0
+            else:
+                within = (singleton_groups_count + within_multi) / total_rows
+                proportional_error = (1.0 - within) / (1.0 - marginal)
+                singleton_correction = (total_rows - 1) / (total_rows - determinant_unique)
+                raw_mu_plus = max(1.0 - proportional_error * singleton_correction, 0.0)
+            candidate_mu_plus = round(raw_mu_plus, 4)
+            raw_g3_prime = (
+                (total_rows - violations - determinant_unique)
+                / (total_rows - determinant_unique)
+                if determinant_unique < total_rows
+                else 0.0
+            )
+            candidate_g3_prime = round(raw_g3_prime, 4)
             candidates.append(
                 ConstraintCandidate(
                     kind="functional_dependency",
@@ -739,10 +828,15 @@ def infer_schema(table: TableLike) -> SchemaInferenceResult:
     columns = column_names(table)
     inferred_columns: dict[str, str] = {}
     candidates: list[ConstraintCandidate] = []
+    values_by_column: dict[str, list[str]] = {}
+    counts_by_column: dict[str, Counter[str]] = {}
 
     for column in columns:
         values = _non_empty(column_values(table, column))
-        inferred_type, confidence, evidence = _infer_column_type(values)
+        value_counts = Counter(values)
+        values_by_column[column] = values
+        counts_by_column[column] = value_counts
+        inferred_type, confidence, evidence = _infer_column_type(values, value_counts)
         inferred_columns[column] = inferred_type
         candidates.append(
             ConstraintCandidate(
@@ -753,17 +847,24 @@ def infer_schema(table: TableLike) -> SchemaInferenceResult:
                 evidence=evidence,
             )
         )
-        regex_candidate = _regex_candidate(column, values)
+        regex_candidate = _regex_candidate(column, values, value_counts)
         if regex_candidate is not None:
             candidates.append(regex_candidate)
-        domain_candidate = _domain_candidate(column, values)
+        domain_candidate = _domain_candidate(column, values, value_counts)
         if domain_candidate is not None:
             candidates.append(domain_candidate)
-        unique_candidate = _unique_candidate(column, values)
+        unique_candidate = _unique_candidate(column, values, value_counts)
         if unique_candidate is not None:
             candidates.append(unique_candidate)
 
-    candidates.extend(_fd_candidates(table, columns))
+    candidates.extend(
+        _fd_candidates(
+            table,
+            columns,
+            values_by_column=values_by_column,
+            counts_by_column=counts_by_column,
+        )
+    )
     return SchemaInferenceResult(
         columns=inferred_columns,
         candidates=candidates,

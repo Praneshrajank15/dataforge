@@ -351,12 +351,12 @@ def read_table(path: Path) -> Table:
                 continue
             row_len = len(raw_row)
             if row_len == num_cols:
-                trusted_rows.append(dict(zip(columns, raw_row)))
+                trusted_rows.append(dict(zip(columns, raw_row, strict=True)))
             elif row_len > num_cols:
-                trusted_rows.append(dict(zip(columns, raw_row[:num_cols])))
+                trusted_rows.append(dict(zip(columns, raw_row[:num_cols], strict=True)))
             else:
                 padded = list(raw_row) + [""] * (num_cols - row_len)
-                trusted_rows.append(dict(zip(columns, padded)))
+                trusted_rows.append(dict(zip(columns, padded, strict=True)))
         return Table(columns, (), _trusted_rows=trusted_rows)
 
 
