@@ -110,6 +110,26 @@ class TestShapeEstimation:
         rows, _ = estimate_csv_shape(path)
         assert rows >= 2, "must not undercount a file containing quoted newlines"
 
+    def test_counts_parquet_rows_and_columns_from_footer_metadata(self, tmp_path: Path) -> None:
+        from dataforge.table import Table, table_to_parquet_bytes
+
+        table = Table(["c0", "c1", "c2"], [{"c0": "1", "c1": "2", "c2": "3"} for _ in range(15)])
+        path = tmp_path / "t.parquet"
+        path.write_bytes(table_to_parquet_bytes(table))
+        rows, columns = estimate_csv_shape(path)
+        assert rows == 15
+        assert columns == 3
+
+    def test_counts_jsonl_rows_and_columns(self, tmp_path: Path) -> None:
+        path = tmp_path / "t.jsonl"
+        path.write_text(
+            "\n".join(json.dumps({"a": i, "b": "x", "c": "y", "d": "z"}) for i in range(12)) + "\n",
+            encoding="utf-8",
+        )
+        rows, columns = estimate_csv_shape(path)
+        assert rows == 12
+        assert columns == 4
+
 
 class TestTheGuardPermitsOrdinaryInput:
     """A guard that refuses normal work is worse than no guard."""

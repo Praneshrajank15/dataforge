@@ -258,6 +258,10 @@ def verify_apply(
         resolved_path = Path(path) if is_warehouse else resolve_cli_path(Path(path))
         if not is_warehouse and not resolved_path.exists():
             raise typer.BadParameter(f"CSV file '{path}' does not exist.")
+        if not is_warehouse:
+            from dataforge.limits import enforce_read_within_limits
+
+            enforce_read_within_limits(resolved_path)
     except Exception as exc:
         _print_error(str(exc))
         raise typer.Exit(code=2) from exc

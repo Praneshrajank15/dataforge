@@ -592,6 +592,9 @@ def repair(
         resolved_path = resolve_cli_path(Path(path))
         if not resolved_path.exists():
             raise typer.BadParameter(f"CSV file '{path}' does not exist.")
+        from dataforge.limits import enforce_read_within_limits
+
+        enforce_read_within_limits(resolved_path)
     except TableStoreError as exc:
         _print_error(str(exc))
         raise typer.Exit(code=1 if apply else 2) from exc

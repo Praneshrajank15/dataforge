@@ -343,11 +343,14 @@ def _ensure_under_allowed_root(path: Path) -> Path:
 
 def _resolve_csv_path(path: str) -> Path:
     """Resolve and validate a CSV path supplied by an MCP client."""
+    from dataforge.limits import enforce_read_within_limits
+
     resolved = _ensure_under_allowed_root(Path(path))
     if not resolved.exists():
         raise ValueError(f"CSV file does not exist: {resolved}")
     if not resolved.is_file():
         raise ValueError(f"CSV path is not a file: {resolved}")
+    enforce_read_within_limits(resolved)
     return resolved
 
 

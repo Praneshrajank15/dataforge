@@ -146,12 +146,61 @@ def _memory_fraction(explicit: float | None) -> float:
 
 
 def estimate_csv_shape(path: Path) -> tuple[int, int]:
-    """Return ``(data_rows, columns)`` for a CSV without materialising it.
+    """Return ``(data_rows, columns)`` for a tabular file without materialising it.
 
-    Counts newlines in binary chunks and reads only the header for the column count. This is
-    an *estimate*: a quoted field containing newlines inflates the row count, which errs
-    toward refusing -- the safe direction for a guard.
+    Supports ``.parquet`` via footer metadata, ``.jsonl``/``.ndjson`` via first-record key
+    count and newline counting, and ``.csv`` via header comma count and binary chunk newline
+    counting. For text formats this is an *estimate*: a quoted field containing newlines
+    inflates the row count, which errs toward refusing -- the safe direction for a guard.
     """
+    suffix = path.suffix.lower()
+    if suffix == ".parquet":
+        if not path.exists() or path.stat().st_size == 0:
+            return 0, 0
+        try:
+            import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+            meta = pq.read_metadata(path)
+            return max(0, int(meta.num_rows)), max(0, int(meta.num_columns))
+        except Exception:  # noqa: BLE001 - fall back to byte scan on malformed parquet
+            pass
+
+    if suffix in {".jsonl", ".ndjson"}:
+        import json
+
+        with path.open("rb") as handle:
+            first_nonempty = b""
+            newlines = 0
+            while True:
+                line = handle.readline()
+                if not line:
+                    break
+                if line.endswith(b"\n"):
+                    newlines += 1
+                stripped = line.strip()
+                if stripped:
+                    first_nonempty = stripped
+                    break
+            if not first_nonempty:
+                return 0, 0
+            try:
+                parsed = json.loads(first_nonempty.decode("utf-8-sig", errors="replace"))
+                columns = len(parsed) if isinstance(parsed, dict) else 1
+            except Exception:  # noqa: BLE001
+                columns = max(1, first_nonempty.count(b":"))
+            last_byte = first_nonempty[-1:]
+            while True:
+                chunk = handle.read(1 << 20)
+                if not chunk:
+                    break
+                newlines += chunk.count(b"\n")
+                last_byte = chunk[-1:]
+            if not first_nonempty.endswith(b"\n") and newlines == 0:
+                rows = 1
+            else:
+                rows = newlines + (0 if last_byte == b"\n" else 1)
+            return max(0, rows), max(0, columns)
+
     with path.open("rb") as handle:
         first_line = handle.readline()
         columns = first_line.count(b",") + 1 if first_line else 0

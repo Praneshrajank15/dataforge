@@ -103,7 +103,13 @@ class _AtIndexer:
 class Table:
     """In-memory CSV table with string-preserving cells."""
 
-    def __init__(self, columns: Sequence[str], rows: Iterable[dict[str, object]]) -> None:
+    def __init__(
+        self,
+        columns: Sequence[str],
+        rows: Iterable[dict[str, object]],
+        *,
+        _trusted_rows: list[dict[str, str]] | None = None,
+    ) -> None:
         self._columns = [str(column) for column in columns]
         # Membership is checked on EVERY cell read and write. `column not in self._columns` is a
         # linear scan of a list, so at 100 columns it cost 100 string comparisons to fetch one
@@ -111,13 +117,16 @@ class Table:
         # verifiers. The set is derived from the same list in the same place, so the two cannot
         # disagree; `_columns` is kept because CSV column ORDER is part of the output contract.
         self._column_set = frozenset(self._columns)
-        self._rows: list[dict[str, str]] = [
-            {
-                column: "" if row.get(column) is None else str(row.get(column, ""))
-                for column in self._columns
-            }
-            for row in rows
-        ]
+        if _trusted_rows is not None:
+            self._rows = _trusted_rows
+        else:
+            self._rows = [
+                {
+                    column: "" if row.get(column) is None else str(row.get(column, ""))
+                    for column in self._columns
+                }
+                for row in rows
+            ]
         # Per-column write counter, so a cache over this table can prove it is not stale instead
         # of hoping. An index that groups rows by a set of columns is invalidated by a write to
         # one of THOSE columns and by nothing else -- notably, an FD repair writes the dependent
@@ -125,7 +134,22 @@ class Table:
         # only safe options are rebuilding per call (no reuse) or caching over a mutable table
         # (unsound), which is exactly why docs/trust/fd-repair-scalability.md declined the index.
         self._column_revision: dict[str, int] = dict.fromkeys(self._columns, 0)
+        self._column_cache: dict[str, list[str]] = {}
+        self._cached_row_count: int = len(self._rows)
         self.at = _AtIndexer(self)
+
+    def _get_column_list(self, column: str) -> list[str]:
+        """Return the cached column vector, rebuilding if missing or if row count changed."""
+        if column not in self._column_set:
+            raise KeyError(column)
+        if len(self._rows) != self._cached_row_count:
+            self._column_cache.clear()
+            self._cached_row_count = len(self._rows)
+        cached = self._column_cache.get(column)
+        if cached is None:
+            cached = [row.get(column, "") for row in self._rows]
+            self._column_cache[column] = cached
+        return cached
 
     @property
     def columns(self) -> list[str]:
@@ -153,15 +177,17 @@ class Table:
 
     def __getitem__(self, key: str | list[str] | tuple[str, ...]) -> ColumnView | Table:
         if isinstance(key, str):
-            if key not in self._column_set:
-                raise KeyError(key)
-            return ColumnView([row.get(key, "") for row in self._rows])
+            return ColumnView(self._get_column_list(key))
         columns = [str(column) for column in key]
         for column in columns:
             if column not in self._column_set:
                 raise KeyError(column)
         return Table(
-            columns, ({column: row.get(column, "") for column in columns} for row in self._rows)
+            columns,
+            (),
+            _trusted_rows=[
+                {column: row.get(column, "") for column in columns} for row in self._rows
+            ],
         )
 
     def __len__(self) -> int:
@@ -170,7 +196,11 @@ class Table:
     def copy(self, deep: bool = True) -> Table:
         """Return an independent table copy."""
         del deep
-        return Table(self._columns, (dict(row) for row in self._rows))
+        return Table(
+            self._columns,
+            (),
+            _trusted_rows=[row.copy() for row in self._rows],
+        )
 
     def cell(self, row: int, column: str) -> str:
         """Return a cell value."""
@@ -182,8 +212,16 @@ class Table:
         """Set a cell value after validating the column."""
         if column not in self._column_set:
             raise KeyError(column)
-        self._rows[row][column] = "" if value is None else str(value)
+        str_val = "" if value is None else str(value)
+        self._rows[row][column] = str_val
         self._column_revision[column] = self._column_revision.get(column, 0) + 1
+        if len(self._rows) != self._cached_row_count:
+            self._column_cache.clear()
+            self._cached_row_count = len(self._rows)
+        else:
+            cached_col = self._column_cache.get(column)
+            if cached_col is not None:
+                cached_col[row] = str_val
 
     def column_revision(self, column: str) -> int:
         """Return how many times this column has been written.
@@ -213,10 +251,11 @@ class Table:
         """Write the table as CSV to a text buffer."""
         if index:
             raise ValueError("Table.to_csv does not support index=True.")
-        writer = csv.DictWriter(buffer, fieldnames=self._columns, lineterminator=lineterminator)
-        writer.writeheader()
+        cols = self._columns
+        writer = csv.writer(buffer, lineterminator=lineterminator)
+        writer.writerow(cols)
         for row in self._rows:
-            writer.writerow({column: row.get(column, "") for column in self._columns})
+            writer.writerow([row.get(column, "") for column in cols])
 
 
 def read_parquet(path: Path) -> Table:
@@ -227,11 +266,11 @@ def read_parquet(path: Path) -> Table:
     columns = [str(name) for name in arrow_table.column_names]
     pydict = arrow_table.to_pydict()
     num_rows = arrow_table.num_rows
-    rows = (
+    trusted_rows = [
         {col: "" if pydict[col][row_idx] is None else str(pydict[col][row_idx]) for col in columns}
         for row_idx in range(num_rows)
-    )
-    return Table(columns, rows)
+    ]
+    return Table(columns, (), _trusted_rows=trusted_rows)
 
 
 def table_to_parquet_bytes(table: TableLike) -> bytes:
@@ -299,9 +338,26 @@ def read_table(path: Path) -> Table:
     if suffix in {".jsonl", ".ndjson"}:
         return read_jsonl(Path(path))
     with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        columns = list(reader.fieldnames or [])
-        return Table(columns, reader)
+        raw_reader = csv.reader(handle)
+        try:
+            raw_header = next(raw_reader)
+        except StopIteration:
+            return Table([], (), _trusted_rows=[])
+        columns = [str(col) for col in raw_header]
+        num_cols = len(columns)
+        trusted_rows: list[dict[str, str]] = []
+        for raw_row in raw_reader:
+            if not raw_row:
+                continue
+            row_len = len(raw_row)
+            if row_len == num_cols:
+                trusted_rows.append(dict(zip(columns, raw_row)))
+            elif row_len > num_cols:
+                trusted_rows.append(dict(zip(columns, raw_row[:num_cols])))
+            else:
+                padded = list(raw_row) + [""] * (num_cols - row_len)
+                trusted_rows.append(dict(zip(columns, padded)))
+        return Table(columns, (), _trusted_rows=trusted_rows)
 
 
 def read_csv(path: Path) -> Table:
@@ -343,6 +399,8 @@ def row_count(table: TableLike) -> int:
 
 def column_values(table: TableLike, column: str) -> list[Any]:
     """Return all values for one column."""
+    if isinstance(table, Table):
+        return list(table._get_column_list(column))
     values = table[column]
     if hasattr(values, "tolist"):
         return list(values.tolist())
