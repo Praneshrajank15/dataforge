@@ -69,6 +69,7 @@ from dataforge.schema_inference import (
     infer_schema,
     update_constraint_review_artifact,
 )
+from dataforge.table import Table
 
 
 class FallbackRateLimitExceededError(Exception):
@@ -175,6 +176,8 @@ MAX_UPLOAD_COLUMNS = _positive_int_env("DATAFORGE_PLAYGROUND_MAX_COLUMNS", 128)
 MAX_UPLOAD_CELLS = _positive_int_env("DATAFORGE_PLAYGROUND_MAX_CELLS", 200_000)
 REQUEST_TIMEOUT_SECONDS = _positive_int_env("DATAFORGE_PLAYGROUND_TIMEOUT_SECONDS", 20)
 AGENT_REQUEST_TIMEOUT_SECONDS = _positive_int_env("DATAFORGE_PLAYGROUND_AGENT_TIMEOUT_SECONDS", 120)
+MAX_CONCURRENT_JOBS = _positive_int_env("DATAFORGE_PLAYGROUND_MAX_CONCURRENT_JOBS", 4)
+QUEUE_WAIT_TIMEOUT_SECONDS = _positive_int_env("DATAFORGE_PLAYGROUND_QUEUE_TIMEOUT_SECONDS", 5)
 PLAYGROUND_AGENT_MAX_STEPS = _positive_int_env("DATAFORGE_PLAYGROUND_AGENT_MAX_STEPS", 8)
 FLAGGED_CELL_DETAIL_LIMIT = _positive_int_env("DATAFORGE_PLAYGROUND_FLAGGED_CELL_DETAIL_LIMIT", 500)
 ISSUE_ROW_DISPLAY_LIMIT = _positive_int_env("DATAFORGE_PLAYGROUND_ISSUE_ROW_DISPLAY_LIMIT", 50)
@@ -1275,6 +1278,13 @@ def _csv_to_df(data: bytes) -> pd.DataFrame:
     return df
 
 
+def _df_to_table(df: pd.DataFrame) -> Table:
+    """Convert a string-preserving DataFrame into a DataForge Table with zero extra validation."""
+    cols = [str(c) for c in df.columns]
+    records = df.to_dict(orient="records")
+    return Table(cols, (), _trusted_rows=[{str(k): str(v) for k, v in row.items()} for row in records])
+
+
 def _enforce_dataframe_limits(df: pd.DataFrame) -> None:
     """Apply hosted playground row, column, and cell limits after parsing."""
     row_total = len(df)
@@ -1947,33 +1957,46 @@ def _require_advanced_mode(advanced_requested: bool) -> None:
         raise HTTPException(status_code=400, detail={"error": "advanced_mode_unavailable"})
 
 
-def _analyze_upload(
+def _prepare_analysis_constraints(
     *,
     upload_name: str,
     source_bytes: bytes,
     accepted_constraint_ids: list[str],
+) -> tuple[pd.DataFrame, Table, str, Any, str]:
+    """Parse CSV and infer/update reviewable constraints once on a Table."""
+    df = _csv_to_df(source_bytes)
+    table = _df_to_table(df)
+    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    inference = infer_schema(table)
+    pending_artifact = build_constraint_review_artifact(
+        inference,
+        source_path=Path(upload_name),
+        source_sha256=source_sha256,
+    )
+    constraints_artifact = _artifact_with_accepted_ids(
+        pending_artifact, accepted_constraint_ids
+    )
+    constraints_payload = dump_constraint_review_artifact(constraints_artifact).encode("utf-8")
+    constraints_sha256 = hashlib.sha256(constraints_payload).hexdigest()
+    return df, table, source_sha256, constraints_artifact, constraints_sha256
+
+
+def _complete_analysis_from_constraints(
+    *,
+    upload_name: str,
+    source_bytes: bytes,
+    df: pd.DataFrame,
+    source_sha256: str,
+    constraints_artifact: Any,
+    constraints_sha256: str,
     allow_llm: bool,
     allow_entity_consensus: bool = False,
 ) -> AnalyzeResponse:
-    """Run the proof-loop analysis pipeline inside a temporary workspace."""
-    df = _csv_to_df(source_bytes)
-    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    """Execute the repair pipeline and assemble the AnalyzeResponse."""
     with tempfile.TemporaryDirectory() as tmpdir:
         temp_root = Path(tmpdir)
         upload_path = temp_root / upload_name
         upload_path.write_bytes(source_bytes)
-
-        inference = infer_schema(df)
-        pending_artifact = build_constraint_review_artifact(
-            inference,
-            source_path=upload_path,
-            source_sha256=source_sha256,
-        )
-        constraints_artifact = _artifact_with_accepted_ids(
-            pending_artifact, accepted_constraint_ids
-        )
-        constraints_payload = dump_constraint_review_artifact(constraints_artifact).encode("utf-8")
-        constraints_sha256 = hashlib.sha256(constraints_payload).hexdigest()
 
         result = run_repair_pipeline(
             RepairPipelineRequest(
@@ -2042,6 +2065,34 @@ def _analyze_upload(
             "Current detectors cover 11 deterministic and statistical families across schema, value, and relational constraints.",
         ],
         meta=ResponseMeta(api_version=app.version, contract_version=CONTRACT_VERSION),
+    )
+
+
+def _analyze_upload(
+    *,
+    upload_name: str,
+    source_bytes: bytes,
+    accepted_constraint_ids: list[str],
+    allow_llm: bool,
+    allow_entity_consensus: bool = False,
+) -> AnalyzeResponse:
+    """Run the proof-loop analysis pipeline inside a temporary workspace."""
+    df, _table, source_sha256, constraints_artifact, constraints_sha256 = (
+        _prepare_analysis_constraints(
+            upload_name=upload_name,
+            source_bytes=source_bytes,
+            accepted_constraint_ids=accepted_constraint_ids,
+        )
+    )
+    return _complete_analysis_from_constraints(
+        upload_name=upload_name,
+        source_bytes=source_bytes,
+        df=df,
+        source_sha256=source_sha256,
+        constraints_artifact=constraints_artifact,
+        constraints_sha256=constraints_sha256,
+        allow_llm=allow_llm,
+        allow_entity_consensus=allow_entity_consensus,
     )
 
 
@@ -2140,23 +2191,16 @@ def _verify_fixes_upload(
     schema-proven ones are reported as would-apply while the rest are held or
     rejected with honest reasons. Nothing is written; ``mode`` is always dry_run.
     """
-    df = _csv_to_df(source_bytes)
-    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    df, _table, source_sha256, constraints_artifact, constraints_sha256 = (
+        _prepare_analysis_constraints(
+            upload_name=upload_name,
+            source_bytes=source_bytes,
+            accepted_constraint_ids=accepted_constraint_ids,
+        )
+    )
     with tempfile.TemporaryDirectory() as tmpdir:
         upload_path = Path(tmpdir) / upload_name
         upload_path.write_bytes(source_bytes)
-
-        inference = infer_schema(df)
-        pending_artifact = build_constraint_review_artifact(
-            inference,
-            source_path=upload_path,
-            source_sha256=source_sha256,
-        )
-        constraints_artifact = _artifact_with_accepted_ids(
-            pending_artifact, accepted_constraint_ids
-        )
-        constraints_payload = dump_constraint_review_artifact(constraints_artifact).encode("utf-8")
-        constraints_sha256 = hashlib.sha256(constraints_payload).hexdigest()
 
         result = verify_and_apply(
             VerifyAndApplyRequest(
@@ -2385,6 +2429,18 @@ def _build_analysis(
 
 
 _ResultT = TypeVar("_ResultT")
+_LOOP_SEMAPHORES: dict[int, tuple[int, asyncio.Semaphore]] = {}
+
+
+def _job_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    lid = id(loop)
+    entry = _LOOP_SEMAPHORES.get(lid)
+    if entry is None or entry[0] != MAX_CONCURRENT_JOBS:
+        sem = asyncio.Semaphore(MAX_CONCURRENT_JOBS)
+        _LOOP_SEMAPHORES[lid] = (MAX_CONCURRENT_JOBS, sem)
+        return sem
+    return entry[1]
 
 
 async def _run_with_timeout(
@@ -2393,8 +2449,19 @@ async def _run_with_timeout(
     *,
     timeout_seconds: int | None = None,
 ) -> _ResultT:
-    """Run a blocking pipeline step with a public timeout failure mode."""
+    """Run a blocking pipeline step with bounded concurrency and a public timeout failure mode."""
     effective_timeout = REQUEST_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+    sem = _job_semaphore()
+    try:
+        await asyncio.wait_for(sem.acquire(), timeout=float(QUEUE_WAIT_TIMEOUT_SECONDS))
+    except TimeoutError as exc:
+        logger.warning("%s shed due to concurrency saturation", label)
+        raise _upload_problem(
+            status_code=503,
+            error="server_overloaded",
+            message="The playground backend is at capacity. Retry shortly.",
+            retry_after=2,
+        ) from exc
     try:
         return await asyncio.wait_for(
             asyncio.to_thread(func),
@@ -2408,6 +2475,8 @@ async def _run_with_timeout(
             message="The playground backend timed out before completing the request.",
             timeout_seconds=effective_timeout,
         ) from exc
+    finally:
+        sem.release()
 
 
 def _utc_now_text() -> str:
@@ -2639,7 +2708,8 @@ def _average_fix_confidence(fixes: list[VerifiedFixView]) -> float | None:
 def _profile_upload(source_bytes: bytes, *, advanced_requested: bool) -> ProfileResponse:
     """Parse and profile a CSV upload in a worker thread."""
     df = _csv_to_df(source_bytes)
-    issues = run_all_detectors(df, schema=None)
+    table = _df_to_table(df)
+    issues = run_all_detectors(table, schema=None)
     return _profile_response(issues, df, advanced_requested=advanced_requested)
 
 
@@ -2871,21 +2941,97 @@ async def analyze_stream(
                 )
             )
             await asyncio.sleep(0)
-            analysis = await _run_with_timeout(
-                "analyze_stream",
-                lambda: _build_analysis(
-                    upload_name=upload_name,
-                    source_bytes=source_bytes,
-                    accepted_constraint_ids=accepted_ids,
-                    advanced_requested=advanced_requested,
-                    repair_mode=mode,
-                    allow_entity_consensus=allow_entity_consensus,
-                ),
-                timeout_seconds=timeout_seconds,
-            )
-            for event in _completed_workflow_events(run_id, analysis):
-                yield _event_line(event)
+            if mode == "deterministic":
+                df, _table, source_sha256, constraints_artifact, constraints_sha256 = (
+                    await _run_with_timeout(
+                        "analyze_stream_inference",
+                        lambda: _prepare_analysis_constraints(
+                            upload_name=upload_name,
+                            source_bytes=source_bytes,
+                            accepted_constraint_ids=accepted_ids,
+                        ),
+                        timeout_seconds=timeout_seconds,
+                    )
+                )
+                cand_views = _candidate_views(constraints_artifact)
+                pending_sup = sum(
+                    1
+                    for c in cand_views
+                    if c.repair_supported and c.decision == "pending"
+                )
+                inf_done_at = _utc_now_text()
+                yield _event_line(
+                    _workflow_event(
+                        run_id=run_id,
+                        sequence=3,
+                        stage_id="schema_inference",
+                        status="completed",
+                        summary=(
+                            f"Inferred {len(cand_views)} reviewable "
+                            "constraint candidate(s)."
+                        ),
+                        completed_at=inf_done_at,
+                        counts={
+                            "candidates": len(cand_views),
+                            "repair_supported_pending": pending_sup,
+                        },
+                        confidence=_average_candidate_confidence(cand_views),
+                        uncertainty="Inference is advisory until accepted for the current run.",
+                        requires_human=pending_sup > 0,
+                    )
+                )
+                yield _event_line(
+                    _workflow_event(
+                        run_id=run_id,
+                        sequence=4,
+                        stage_id="constraint_review",
+                        status="completed",
+                        summary=(
+                            f"{len(accepted_ids)} accepted constraint(s) "
+                            "were used for repair semantics."
+                        ),
+                        completed_at=inf_done_at,
+                        counts={
+                            "accepted": len(accepted_ids),
+                            "pending_supported": pending_sup,
+                        },
+                        requires_human=pending_sup > 0,
+                    )
+                )
                 await asyncio.sleep(0)
+                analysis = await _run_with_timeout(
+                    "analyze_stream_repair",
+                    lambda: _complete_analysis_from_constraints(
+                        upload_name=upload_name,
+                        source_bytes=source_bytes,
+                        df=df,
+                        source_sha256=source_sha256,
+                        constraints_artifact=constraints_artifact,
+                        constraints_sha256=constraints_sha256,
+                        allow_llm=advanced_requested,
+                        allow_entity_consensus=allow_entity_consensus,
+                    ),
+                    timeout_seconds=timeout_seconds,
+                )
+                for event in _completed_workflow_events(run_id, analysis)[2:]:
+                    yield _event_line(event)
+                    await asyncio.sleep(0)
+            else:
+                analysis = await _run_with_timeout(
+                    "analyze_stream",
+                    lambda: _build_analysis(
+                        upload_name=upload_name,
+                        source_bytes=source_bytes,
+                        accepted_constraint_ids=accepted_ids,
+                        advanced_requested=advanced_requested,
+                        repair_mode=mode,
+                        allow_entity_consensus=allow_entity_consensus,
+                    ),
+                    timeout_seconds=timeout_seconds,
+                )
+                for event in _completed_workflow_events(run_id, analysis):
+                    yield _event_line(event)
+                    await asyncio.sleep(0)
         except HTTPException as exc:
             yield _event_line(
                 _workflow_event(

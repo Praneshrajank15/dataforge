@@ -618,14 +618,15 @@ def source_path_lock(
         raise TransactionApplyError(str(exc)) from exc
 
 
-def _write_snapshot_once(snapshot_path: Path, source_bytes: bytes) -> None:
+def _write_snapshot_once(snapshot_path: Path, source_bytes: bytes, *, fsync: bool = True) -> None:
     """Write an immutable snapshot and fail if the transaction id already exists."""
     snapshot_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with snapshot_path.open("xb") as handle:
             handle.write(source_bytes)
             handle.flush()
-            os.fsync(handle.fileno())
+            if fsync:
+                os.fsync(handle.fileno())
     except FileExistsError as exc:
         raise TransactionApplyError(
             f"Transaction snapshot already exists: {snapshot_path}"
@@ -638,12 +639,13 @@ def create_repair_transaction(
     source_bytes: bytes,
     *,
     txn_id: str | None = None,
+    fsync: bool = True,
 ) -> tuple[RepairTransaction, Path]:
     """Create an unapplied transaction journal and immutable source snapshot."""
     resolved_path = path.resolve()
     transaction_id = txn_id or generate_txn_id()
     snapshot_path = snapshot_path_for(resolved_path, transaction_id)
-    _write_snapshot_once(snapshot_path, source_bytes)
+    _write_snapshot_once(snapshot_path, source_bytes, fsync=fsync)
 
     transaction = RepairTransaction(
         txn_id=transaction_id,
@@ -2177,7 +2179,7 @@ def run_repair_pipeline(
         reason = f"Applied {len(accepted_fixes)} fix(es)."
     elif request.create_dry_run_transaction:
         transaction, _log_path = create_repair_transaction(
-            source_path, accepted_fixes, source_bytes
+            source_path, accepted_fixes, source_bytes, fsync=False
         )
         txn_id = transaction.txn_id
         reason = (
