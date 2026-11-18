@@ -54,4 +54,4 @@ def test_smt_verifier_p95_under_two_hundred_milliseconds(benchmark: object) -> N
 
     assert result.verdict == VerificationVerdict.ACCEPT
     stats = benchmark.stats.stats
-    assert _p95(list(stats.data)) < 0.2
+    assert _p95(list(stats.data)) < 0.05

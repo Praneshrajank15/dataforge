@@ -73,26 +73,26 @@ if str(PROJECT_ROOT / "scripts" / "bench") not in sys.path:
 #: enough to actually catch something -- a budget with 11x headroom, which is what these had before
 #: peer deduplication landed, defends nothing and is indistinguishable from having no gate.
 #:
-#: Provenance, all measured on hospital/oracle through Table on 2026-08-29:
+#: Provenance, all measured on hospital/oracle through Table:
 #:
 #:   =========================  ========  =======  ======  ======
 #:   stage                      z3 vals   ground   track   note
 #:   =========================  ========  =======  ======  ======
 #:   whole-table encoding         10,232      n/a     n/a   pre-locality
 #:   after locality scoping          734      232      12
-#:   after peer deduplication        176       73      12   current
-#:   ceiling below                    400      160      30   ~2.3x current
+#:   after peer deduplication        176       73      12   2026-08-29
+#:   after AST/cell memoization       23       73      12   current (0 index rescans)
+#:   ceiling below                    60       80      15   ratcheted budgets
 #:   =========================  ========  =======  ======  ======
 #:
-#: The ceilings sit at roughly 2.3x the measured figures. That tolerates ordinary churn while still
-#: failing loudly on the one regression that matters: an encoding that stops being local and goes
-#: back to touching every row, which lands two orders of magnitude above these lines. `tracked` is
-#: one assertion per relevant FD, so its ceiling has more slack -- the FD set is a property of the
-#: corpus, not of the encoding, and a legitimately richer premise would raise it.
+#: The ceilings sit at roughly 2.6x for Z3 value constructions and ~1.1-1.25x for ground/tracked
+#: assertions. That tolerates ordinary churn while failing loudly if AST memoization or local
+#: footprint scoping regresses. `tracked` is one assertion per relevant FD, so its ceiling has
+#: slack for richer premises.
 BUDGETS: Final[dict[str, int]] = {
-    "z3_value_constructions_per_fix": 400,
-    "ground_assertions_per_fix": 160,
-    "tracked_assertions_per_fix": 30,
+    "z3_value_constructions_per_fix": 60,
+    "ground_assertions_per_fix": 80,
+    "tracked_assertions_per_fix": 15,
 }
 
 FIXES_MEASURED: Final[int] = 15
@@ -232,6 +232,9 @@ def measure() -> dict[str, Any]:
             "RealVal": counts["RealVal"],
             "ground_assertions": counts["ground_assertions"],
             "tracked_assertions": counts["tracked_assertions"],
+            "index_builds": verifier._group_index.builds,
+            "index_hits": verifier._group_index.hits,
+            "index_scans": verifier._group_index.scans,
         },
         "per_fix": per_fix,
         "budgets": dict(BUDGETS),
@@ -250,6 +253,12 @@ def _check(payload: dict[str, Any]) -> list[str]:
                 "means the encoding got structurally bigger. If that is intended, raise the budget "
                 "in this file and say why in the commit message."
             )
+    totals = payload.get("totals")
+    if isinstance(totals, dict) and totals.get("index_scans", 0) > 0:
+        failures.append(
+            f"index_scans: {totals['index_scans']:,} exceeds the budget of 0 on Table. "
+            "SMTVerifier must reuse revision-stamped determinant groupings on Table."
+        )
     return failures
 
 
