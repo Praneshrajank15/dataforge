@@ -145,10 +145,10 @@ class TypeMismatchDetector:
             if val is None:
                 continue
             str_val = val.strip() if isinstance(val, str) else str(val).strip()
-            vtype = minority_types.get(str_val)
-            if vtype is None:
+            minority_vtype = minority_types.get(str_val)
+            if minority_vtype is None:
                 continue
-            reason = self._build_reason(str_val, vtype, dominant_type, col_name)
+            reason = self._build_reason(str_val, minority_vtype, dominant_type, col_name)
             issues.append(
                 Issue(
                     row=row_idx,

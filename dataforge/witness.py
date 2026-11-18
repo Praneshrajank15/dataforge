@@ -237,7 +237,7 @@ class _GroupIndex:
         if len(determinant) == 1:
             det0 = determinant[0]
             for row in range(rows):
-                key = (_cell(table, row, det0),)
+                key: tuple[str, ...] = (_cell(table, row, det0),)
                 self.keys.append(key)
                 bucket = self.counts.get(key)
                 if bucket is None:

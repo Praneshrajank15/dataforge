@@ -218,6 +218,7 @@ class TestReferenceGazetteer:
         )
         assert res.receipt.applied is True
         assert res.receipt.fixes_count == 2
-        assert all(c.row != 2 for c in res.candidates)
+        assert all(c.row != 2 for c in res.receipt.candidate_repairs)
+        assert all(f.row != 2 for f in res.fixes)
         repaired = pd.read_csv(dirty_csv, dtype=str)
         assert list(repaired["city"]) == ["BIRMINGHAM", "BIRMINGHAM", "BIRMINGHAM"]

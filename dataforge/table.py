@@ -275,8 +275,8 @@ def read_parquet(path: Path) -> Table:
 
 def table_to_parquet_bytes(table: TableLike) -> bytes:
     """Serialize a table-like object to deterministic Parquet bytes with string columns."""
-    import pyarrow as pa  # type: ignore[import-untyped]
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     cols = column_names(table)
     arrays = [

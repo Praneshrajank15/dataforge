@@ -136,7 +136,7 @@ class DirectVerifier:
                 if len(det_cols) == 1:
                     col0 = det_cols[0]
                     for r_idx, v0 in enumerate(col0):
-                        k = (v0 if isinstance(v0, str) else str(v0),)
+                        k: tuple[str, ...] = (v0 if isinstance(v0, str) else str(v0),)
                         b = buckets.get(k)
                         if b is None:
                             buckets[k] = [r_idx]

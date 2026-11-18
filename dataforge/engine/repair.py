@@ -645,7 +645,10 @@ def create_repair_transaction(
     resolved_path = path.resolve()
     transaction_id = txn_id or generate_txn_id()
     snapshot_path = snapshot_path_for(resolved_path, transaction_id)
-    _write_snapshot_once(snapshot_path, source_bytes, fsync=fsync)
+    if fsync:
+        _write_snapshot_once(snapshot_path, source_bytes)
+    else:
+        _write_snapshot_once(snapshot_path, source_bytes, fsync=False)
 
     transaction = RepairTransaction(
         txn_id=transaction_id,
@@ -1966,17 +1969,17 @@ def run_repair_pipeline(
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
     declared_repair_schema = request.repair_schema
-    if request.gazetteer is not None and callable(getattr(request.gazetteer, "to_schema", None)):
-        declared_repair_schema = request.gazetteer.to_schema(declared_repair_schema)
+    to_schema_fn = getattr(request.gazetteer, "to_schema", None)
+    if request.gazetteer is not None and callable(to_schema_fn):
+        declared_repair_schema = cast(Schema, to_schema_fn(declared_repair_schema))
     effective_schema, accepted_constraint_ids = merge_schema_with_reviewed_constraints(
         declared_repair_schema,
         request.constraints,
         source_sha256=source_sha256,
     )
-    if request.gazetteer is not None and callable(
-        getattr(request.gazetteer, "to_verification_schema", None)
-    ):
-        effective_schema = request.gazetteer.to_verification_schema(effective_schema)
+    to_ver_schema_fn = getattr(request.gazetteer, "to_verification_schema", None)
+    if request.gazetteer is not None and callable(to_ver_schema_fn):
+        effective_schema = cast(Schema, to_ver_schema_fn(effective_schema))
     df = read_csv(source_path)
     # Narrow which FDs may raise issues BEFORE detection. This is the only place the
     # queue-volume cost of an inferred FD can be controlled; the auto-apply guard below
@@ -2413,7 +2416,7 @@ def _resolve_external_fix_row(
             if len(col_lists) == 1:
                 col0 = col_lists[0]
                 for r_idx, v0 in enumerate(col0):
-                    k_tuple = (v0 if isinstance(v0, str) else str(v0),)
+                    k_tuple: tuple[str, ...] = (v0 if isinstance(v0, str) else str(v0),)
                     bucket = index_map.get(k_tuple)
                     if bucket is None:
                         index_map[k_tuple] = [r_idx]
@@ -2549,17 +2552,17 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
     declared_repair_schema = request.repair_schema
-    if request.gazetteer is not None and callable(getattr(request.gazetteer, "to_schema", None)):
-        declared_repair_schema = request.gazetteer.to_schema(declared_repair_schema)
+    to_schema_fn = getattr(request.gazetteer, "to_schema", None)
+    if request.gazetteer is not None and callable(to_schema_fn):
+        declared_repair_schema = cast(Schema, to_schema_fn(declared_repair_schema))
     effective_schema, accepted_constraint_ids = merge_schema_with_reviewed_constraints(
         declared_repair_schema,
         request.constraints,
         source_sha256=source_sha256,
     )
-    if request.gazetteer is not None and callable(
-        getattr(request.gazetteer, "to_verification_schema", None)
-    ):
-        effective_schema = request.gazetteer.to_verification_schema(effective_schema)
+    to_ver_schema_fn = getattr(request.gazetteer, "to_verification_schema", None)
+    if request.gazetteer is not None and callable(to_ver_schema_fn):
+        effective_schema = cast(Schema, to_ver_schema_fn(effective_schema))
     df = read_csv(source_path)
     working_df = copy_table(df)
     columns = set(column_names(df))
@@ -2579,7 +2582,7 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     mined_only_columns: frozenset[str] = frozenset()
     if not request.mined_constraints_grant_write_authority and effective_schema is not None:
         mined_only_columns = authoritative_columns(effective_schema) - covered_columns
-    verification_schema: Schema | None = None
+    verification_schema = infer_verification_schema(df) if effective_schema is None else None
 
     safety_filter = SafetyFilter()
     verifier = SMTVerifier()
