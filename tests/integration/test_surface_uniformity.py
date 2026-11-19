@@ -312,6 +312,12 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
         "scratch",
         "Copies a packaged fixture into a TemporaryDirectory; takes no user path.",
     ),
+    WritePrimitive(
+        "dataforge:stores/repair.py",
+        "write_bytes",
+        "scratch",
+        "Serializes the relation in a TemporaryDirectory for verify_and_apply in dry-run mode.",
+    ),
 )
 
 
