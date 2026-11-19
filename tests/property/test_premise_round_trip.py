@@ -70,10 +70,16 @@ def _schemas(draw: st.DrawFn) -> Schema:
         functional_dependencies=tuple(
             draw(
                 st.lists(
-                    st.builds(
-                        FunctionalDependency,
-                        determinant=st.lists(_COLUMNS, min_size=1, max_size=2).map(tuple),
-                        dependent=_COLUMNS,
+                    st.tuples(
+                        st.lists(_COLUMNS, min_size=1, max_size=2).map(tuple),
+                        _COLUMNS,
+                    )
+                    .filter(lambda pair: pair[1] not in pair[0])
+                    .map(
+                        lambda pair: FunctionalDependency(
+                            determinant=pair[0],
+                            dependent=pair[1],
+                        )
                     ),
                     max_size=2,
                 )

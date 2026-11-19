@@ -10,6 +10,14 @@ the date.
   (purpose, philosophy, first principles, honesty doctrine, vision, mission, and
   the safety invariant). Every session's work must uphold it; when in doubt about
   intent or a claim's wording, PRODUCT.md wins.
+- **CI EXECUTION BOUNDARY RULE (strict, permanent, mandatory every session):**
+  Never run heavy CI tasks locally. Forbidden locally: full test suites (`make test`,
+  `make test-serial`, `pytest tests/`), `make backend-gate`, `make mutation-gate` /
+  full mutation sweeps, `make coverage-gate`, full Playwright E2E/a11y/perf suites,
+  or multi-version matrices. Run ONLY fast, targeted checks locally (`make test-mapped FILE=<path>`,
+  specific test files/cases, targeted `ruff`/`mypy` on touched paths, or single targeted
+  mutants via `--only`). Offload all heavy CI to GitHub Actions (`.github/workflows/ci.yml`,
+  which also supports `workflow_dispatch` on any branch).
 - **DATASET SCOPE RULE (must follow every session):** The `beers` dataset is
   EXCLUDED from the project. Never add, benchmark, train on, calibrate against,
   set coverage floors for, or document `beers` in any forward-looking work.

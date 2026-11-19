@@ -1,3 +1,7 @@
+# Canonical execution home for all heavy CI in DataForge.
+# Permanent policy (see CLAUDE.md, .cursor/rules/dataforge.md, .agents/rules/ci-execution-boundary.md,
+# and CONTRIBUTING.md): do NOT run heavy CI locally (full pytest, coverage-gate, mutation-gate,
+# canonical-backend-gate, Playwright E2E/a11y/perf). Run heavy CI here via push/PR or workflow_dispatch.
 name: CI
 
 on:
@@ -5,6 +9,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
   # Weekly, to run the uncached type check below. Mypy's docs warn that incremental cache data can
   # drift over a long period; a scheduled full rebuild is the only thing that catches that.
   schedule:

@@ -49,6 +49,14 @@ kept because deleting them would silently drop a convention.
    that says why, not what.
 8. Commit subjects are a plain imperative sentence describing the change and its reason —
    see `git log`. Not Conventional Commits; this repository does not use them.
+9. **Never run heavy CI locally — take it to GitHub Actions (strict, permanent rule).**
+   Do not run full test suites (`make test`, `make test-serial`, `pytest tests/`),
+   `make backend-gate`, `make mutation-gate` or full mutation sweeps, `make coverage-gate`,
+   Playwright E2E/a11y/perf suites, or full-repo lint/type sweeps on the local workstation.
+   Run only fast, targeted verification on touched files locally (`make test-mapped FILE=<path>`,
+   specific test files/cases, targeted `ruff`/`mypy`, or targeted single mutants with `--only`).
+   Execute heavy CI exclusively via GitHub Actions (`.github/workflows/ci.yml`, including
+   `workflow_dispatch` on feature branches).
 
 ## When uncertain
 

@@ -28,13 +28,13 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 _CLAUDE = _REPO / "CLAUDE.md"
 
-#: Budget. CLAUDE.md sits at 116 lines / ~7.1 KB after the 2026-09-01 restoration; the peak
-#: during the inflation was 259 lines. 170 leaves roughly 45% headroom for genuine
-#: convention growth while refusing anything close to another 163-line dump. Raise it
-#: deliberately, in a commit that says what earned the space -- that review is the point of
-#: the number, so a bump with no rationale is the failure this guards against.
-_MAX_LINES = 170
-_MAX_BYTES = 12_000
+#: Budget. CLAUDE.md sat at 116 lines / ~7.1 KB after the 2026-09-01 restoration (peak
+#: during inflation was 259 lines). Bumped from 170 lines / 12,000 bytes to 185 lines /
+#: 13,500 bytes on 2026-11-19 solely to accommodate the owner-mandated permanent
+#: CI EXECUTION BOUNDARY RULE (never run heavy CI locally; offload to GitHub Actions).
+#: Raise further only deliberately, in a commit that says what earned the space.
+_MAX_LINES = 185
+_MAX_BYTES = 13_500
 
 #: Markers for content that is scoped to one environment, one session, or one deployment.
 #: Each maps to why it does not belong in an always-injected instruction file. These are the

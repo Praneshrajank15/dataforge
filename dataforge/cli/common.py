@@ -284,9 +284,15 @@ def load_schema(schema_path: Path) -> Schema:
         typer.BadParameter: If the schema file is malformed or unreadable.
     """
     try:
-        raw = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        raise typer.BadParameter(f"Could not load schema file '{schema_path}': {exc}") from exc
+        raw_text = schema_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise typer.BadParameter(f"Could not read schema file '{schema_path}': {exc}") from exc
+    try:
+        raw = yaml.safe_load(raw_text)
+    except yaml.YAMLError as exc:
+        raise typer.BadParameter(
+            f"Could not parse schema file '{schema_path}' as YAML: {exc}"
+        ) from exc
 
     if raw is not None and not isinstance(raw, dict):
         raise typer.BadParameter(f"Schema file '{schema_path}' must be a YAML mapping.")

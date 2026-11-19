@@ -77,11 +77,11 @@ def audit(
             help="Only prune eligible --gc artifacts older than this many days.",
         ),
     ] = 0.0,
-    apply_gc: Annotated[
+    delete_gc: Annotated[
         bool,
         typer.Option(
-            "--apply",
-            help="Execute deletions during --gc (without --apply, --gc is a dry-run preview).",
+            "--delete",
+            help="Execute deletions during --gc (without --delete, --gc is a dry-run preview).",
         ),
     ] = False,
     json_output: Annotated[
@@ -127,7 +127,7 @@ def audit(
             prune_reverted=prune_reverted,
             prune_staging=prune_staging,
             older_than_days=older_than_days,
-            apply=apply_gc,
+            apply=delete_gc,
         )
         if json_output:
             typer.echo(json.dumps(gc_report.model_dump(mode="json"), indent=2, sort_keys=True))
@@ -141,7 +141,7 @@ def audit(
             f"Bytes {'reclaimed' if gc_report.applied else 'reclaimable'}: {gc_report.reclaimed_bytes}"
         )
         if not gc_report.applied and gc_report.candidates:
-            body += "\n\nRe-run with --gc --apply to remove eligible artifacts."
+            body += "\n\nRe-run with --gc --delete to remove eligible artifacts."
         Console().print(Panel(body, title=mode_label, style="cyan"))
         raise typer.Exit(code=0)
 

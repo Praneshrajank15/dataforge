@@ -1195,9 +1195,9 @@ class TestStage4OpsLifecycleContractsAndPlayground:
         assert snapshot_path_for(csv2, rev_res.receipt.txn_id).is_file()
         assert staged.is_file()
 
-        # Apply GC removes reverted snapshot + staging file, while keeping active snapshot intact!
+        # Execute GC removes reverted snapshot + staging file, while keeping active snapshot intact!
         gc_apply = runner.invoke(
-            app, ["audit", "--gc", "--apply", "--search-root", str(tmp_path), "--json"]
+            app, ["audit", "--gc", "--delete", "--search-root", str(tmp_path), "--json"]
         )
         assert gc_apply.exit_code == 0, gc_apply.output
         apply_payload = json.loads(gc_apply.output)

@@ -16,18 +16,24 @@ the process and standards for the current alpha repository.
 2. Find or write the spec for your change in `specs/SPEC_<module>.md`.
 3. Write the failing test first for behavior changes.
 4. Implement the smallest change that satisfies the spec.
-5. Run the relevant gates:
+5. Run ONLY fast, targeted local checks on your touched files (see Local vs. GitHub Actions CI Policy below):
 
 ```bash
-make lint
-make type
+ruff check <touched_files>
+mypy --strict <touched_files>
 make test-mapped FILE=<your_source_file>
-python -m pytest tests/regression/ -x
 ```
 
 6. Update documentation if public behavior, commands, interfaces, or release
    evidence changed.
-7. Commit with a Conventional Commit message.
+7. Commit with a clear imperative subject describing the change and push to trigger full CI in GitHub Actions.
+
+## Local vs. GitHub Actions CI Policy (Strict, Permanent)
+
+Heavy CI tasks **must not** be run on local development machines — take them to **GitHub Actions** (`.github/workflows/ci.yml`, which also supports manual `workflow_dispatch` runs on any branch):
+
+- **Run locally (fast inner loop only):** `make test-mapped FILE=<path>`, single test files/cases, targeted `ruff`/`mypy` on modified paths, and single-mutant checks (`--only`).
+- **Run in GitHub Actions only (never locally):** full `make test` / `pytest tests/`, `make backend-gate`, `make mutation-gate` and full mutation sweeps, `make coverage-gate`, Playwright E2E/a11y/perf suites, and multi-version Python matrices.
 
 ## Code Standards
 

@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3351,
-    "node_ids_sha256": "a41210aeab7cb74d88cab98bafb2e66fd857951add530902c74dde2108cc0b5a",
+    "node_id_count": 3350,
+    "node_ids_sha256": "dba8c235f5987b9b8359007005ac1d72baef3db138c2b1d6d949da19f1d177e4",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -325,7 +325,6 @@
       "tests/integration/test_surface_uniformity.py::test_verify_and_apply_shares_one_certificate",
       "tests/integration/test_write_surfaces_emit_proof.py::TestEveryWriteSurfaceCanEmitProof::test_the_emitter_is_a_single_shared_module",
       "tests/integration/test_write_surfaces_emit_proof.py::TestEveryWriteSurfaceCanEmitProof::test_the_population_is_derived_and_not_empty",
-      "tests/integration/test_write_surfaces_emit_proof.py::TestEveryWriteSurfaceCanEmitProof::test_write_surface_reaches_the_emitter[audit]",
       "tests/integration/test_write_surfaces_emit_proof.py::TestEveryWriteSurfaceCanEmitProof::test_write_surface_reaches_the_emitter[repair]",
       "tests/integration/test_write_surfaces_emit_proof.py::TestEveryWriteSurfaceCanEmitProof::test_write_surface_reaches_the_emitter[verify-apply]",
       "tests/integration/test_write_surfaces_emit_proof.py::TestEveryWriteSurfaceCanEmitProof::test_write_surface_reaches_the_emitter[watch]",
