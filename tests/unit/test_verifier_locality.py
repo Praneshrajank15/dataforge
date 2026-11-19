@@ -30,6 +30,7 @@ from z3 import Solver as RealSolver  # type: ignore[import-untyped]
 
 import dataforge.verifier.smt as smt_module
 from dataforge.repairers.base import ProposedFix
+from dataforge.table import Table, set_cell_value
 from dataforge.transactions.txn import CellFix
 from dataforge.verifier.result import VerificationVerdict
 from dataforge.verifier.schema import FunctionalDependency, Schema
@@ -269,3 +270,97 @@ def test_uniqueness_still_rejects_a_real_collision(
         "computation is dropping rows it needs."
     )
     assert counting_solvers[0].tracked_assertions == 1
+
+
+def test_overlapping_fd_footprints_only_ground_cells_each_formula_uses(
+    counting_solvers: list[_CountingSolver],
+) -> None:
+    frame = pd.DataFrame(
+        {"code": ["A", "A", "B"], "region": ["W", "X", "W"], "name": ["X", "X", "Y"]}
+    )
+    schema = Schema(
+        columns={"code": "str", "region": "str", "name": "str"},
+        functional_dependencies=(
+            FunctionalDependency(determinant=("code",), dependent="name"),
+            FunctionalDependency(determinant=("region",), dependent="name"),
+        ),
+    )
+    fix = ProposedFix(
+        fix=CellFix(row=0, column="name", old_value="X", new_value="Y", detector_id="fd_violation"),
+        reason="candidate",
+        confidence=1.0,
+        provenance="deterministic",
+    )
+    result = smt_module.SchemaToSMT(schema, frame).verify_fix(fix)
+    assert result.verdict == VerificationVerdict.REJECT
+    assert result.unsat_core == ("fd::code::name::row::0",)
+    assert counting_solvers[0].tracked_assertions == 2
+    assert counting_solvers[0].ground_assertions == 7
+
+
+def test_reference_mapping_only_grounds_dependent_and_candidate_cells(
+    counting_solvers: list[_CountingSolver],
+) -> None:
+    frame = pd.DataFrame({"code": ["B"], "region": ["W"], "name": ["X"]})
+    schema = Schema(
+        columns={"code": "str", "region": "str", "name": "str"},
+        functional_dependencies=(
+            FunctionalDependency(
+                determinant=("code", "region"),
+                dependent="name",
+                reference_mapping=((("A", "W"), "X"),),
+            ),
+        ),
+    )
+    fix = ProposedFix(
+        fix=CellFix(row=0, column="code", old_value="B", new_value="A", detector_id="fd_violation"),
+        reason="candidate",
+        confidence=1.0,
+        provenance="deterministic",
+    )
+    assert (
+        smt_module.SchemaToSMT(schema, frame).verify_fix(fix).verdict == VerificationVerdict.ACCEPT
+    )
+    assert counting_solvers[0].tracked_assertions == 1
+    assert counting_solvers[0].ground_assertions == 2
+
+
+def test_aliased_column_functions_preserve_legacy_grounding(
+    counting_solvers: list[_CountingSolver],
+) -> None:
+    frame = pd.DataFrame({"A B": ["X", "Y"], "A_B": ["K", "K"], "name": ["Y", "X"]})
+    schema = Schema(
+        columns={"A B": "str", "A_B": "string", "name": "str"},
+        functional_dependencies=(
+            FunctionalDependency(determinant=("A B",), dependent="name"),
+            FunctionalDependency(determinant=("A_B",), dependent="name"),
+        ),
+    )
+    fix = ProposedFix(
+        fix=CellFix(row=0, column="name", old_value="Y", new_value="X", detector_id="fd_violation"),
+        reason="candidate",
+        confidence=1.0,
+        provenance="deterministic",
+    )
+    result = smt_module.SchemaToSMT(schema, frame).verify_fix(fix)
+    assert result.verdict == VerificationVerdict.REJECT
+    assert result.unsat_core == ()
+    assert counting_solvers[0].ground_assertions == 6
+
+
+def test_shared_symbolic_terms_follow_schema_types_and_live_values() -> None:
+    table = Table(["id"], [{"id": "1"}, {"id": "2"}])
+    string_schema = Schema(columns={"id": "str"}, unique_columns=frozenset({"id"}))
+    integer_schema = Schema(columns={"id": "int"}, unique_columns=frozenset({"id"}))
+    fix = ProposedFix(
+        fix=CellFix(row=1, column="id", old_value="2", new_value="01", detector_id="prop"),
+        reason="candidate",
+        confidence=1.0,
+        provenance="deterministic",
+    )
+    verifier = smt_module.SMTVerifier()
+
+    assert verifier.verify(table, [fix], string_schema).verdict == VerificationVerdict.ACCEPT
+    assert verifier.verify(table, [fix], integer_schema).verdict == VerificationVerdict.REJECT
+    set_cell_value(table, 0, "id", "3")
+    assert verifier.verify(table, [fix], integer_schema).verdict == VerificationVerdict.ACCEPT
