@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3342,
-    "node_ids_sha256": "5b0fb9f563a178dfeae488fcc8e17b55fe49cc2313eb50390ac5ad8409b7471f",
+    "node_id_count": 3346,
+    "node_ids_sha256": "4782e8e653872bc1e36826a51ac0f5cdc503387edc7441777d37da6e67a9809a",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2233,6 +2233,10 @@
       "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_redos_patterns_fail_closed_fast_in_both_verifiers",
       "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_trivial_self_fd_rejected_by_schema_and_premise",
       "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_z3_symbol_collision_and_duplicate_constraint_labels_fixed",
+      "tests/unit/test_mandate_hardening.py::TestStage3CDuckDBAndWhereHardening::test_duckdb_refuses_row_identity_mutation_and_forged_sql",
+      "tests/unit/test_mandate_hardening.py::TestStage3CDuckDBAndWhereHardening::test_duckdb_sql_null_repair_and_rollback_restores_sql_null",
+      "tests/unit/test_mandate_hardening.py::TestStage3CDuckDBAndWhereHardening::test_sql_literal_rejects_nul_byte",
+      "tests/unit/test_mandate_hardening.py::TestStage3CDuckDBAndWhereHardening::test_verify_and_apply_truthful_reject_verdict_and_where_diagnostics",
       "tests/unit/test_mcp_release_truth.py::test_mcp_readme_requires_inspector_smoke_before_agent_ready_claims",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_damage_figure_is_labelled_a_ceiling",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_no_premise_means_no_measurement_not_a_clean_bill",

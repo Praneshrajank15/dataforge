@@ -938,3 +938,137 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
         )
         assert gaz2.lookup(["None"]) is None
         assert gaz2.lookup(["10001"]) == {"city": "NYC"}
+
+
+class TestStage3CDuckDBAndWhereHardening:
+    """Stage 3C proofs: NUL literals, DuckDB SQL NULL, forged SQL, row-id mutation, where diagnostics."""
+
+    def test_sql_literal_rejects_nul_byte(self) -> None:
+        from dataforge.stores.sql import sql_literal
+
+        with pytest.raises(ValueError, match="NUL"):
+            sql_literal("abc\x00def")
+
+    def test_duckdb_sql_null_repair_and_rollback_restores_sql_null(self, tmp_path: Path) -> None:
+        duckdb = pytest.importorskip("duckdb")
+        from dataforge import DuckDBStore, revert_transaction
+        from dataforge.repairers.base import ProposedFix
+        from dataforge.transactions.txn import CellFix
+
+        db = tmp_path / "nulls.duckdb"
+        with duckdb.connect(str(db)) as conn:
+            conn.execute("CREATE TABLE items(id INTEGER, state VARCHAR, city VARCHAR)")
+            conn.execute("INSERT INTO items VALUES (1, 'MA', 'boston'), (2, 'MA', NULL)")
+
+        store = DuckDBStore(database_path=db, relation="items", row_identity_columns=("id",))
+        schema = Schema(
+            columns={"id": "int", "state": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("state",), dependent="city"),),
+        )
+        fix = ProposedFix(
+            fix=CellFix(row=1, column="city", old_value="", new_value="boston", detector_id="fd_violation"),
+            reason="repair NULL from FD",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        plan = store.build_patch_plan([fix], schema=schema, safety_verdict="allow")
+        assert any("IS NULL" in sql for sql in plan.preflight_probes)
+        assert any("SET \"city\" = NULL" in sql for sql in plan.rollback_sql)
+
+        receipt = store.apply_patch_plan(plan)
+        assert receipt.ok is True
+        with duckdb.connect(str(db), read_only=True) as conn:
+            assert conn.execute("SELECT city FROM items WHERE id = 2").fetchone() == ("boston",)
+
+        # Revert must restore actual SQL NULL (Python None), not empty string ''!
+        revert_transaction(receipt.txn_id, search_root=tmp_path)
+        with duckdb.connect(str(db), read_only=True) as conn:
+            assert conn.execute("SELECT city FROM items WHERE id = 2").fetchone() == (None,)
+
+    def test_duckdb_refuses_row_identity_mutation_and_forged_sql(self, tmp_path: Path) -> None:
+        duckdb = pytest.importorskip("duckdb")
+        from dataforge import DuckDBStore, TableStoreError
+        from dataforge.repairers.base import ProposedFix
+        from dataforge.transactions.txn import CellFix
+
+        db = tmp_path / "guarded.duckdb"
+        with duckdb.connect(str(db)) as conn:
+            conn.execute("CREATE TABLE items(id INTEGER, city VARCHAR)")
+            conn.execute("INSERT INTO items VALUES (1, 'boston'), (2, 'bostonn')")
+
+        store = DuckDBStore(database_path=db, relation="items", row_identity_columns=("id",))
+        schema = Schema(columns={"id": "int", "city": "str"})
+
+        # 1. Attempting to mutate row-identity column `id` produces non-applicable plan.
+        id_fix = ProposedFix(
+            fix=CellFix(row=0, column="id", old_value="1", new_value="99", detector_id="fd_violation"),
+            reason="bad",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        bad_id_plan = store.build_patch_plan([id_fix], schema=schema, safety_verdict="allow")
+        assert bad_id_plan.apply_supported is False
+        with pytest.raises(TableStoreError):
+            store.apply_patch_plan(bad_id_plan)
+
+        # 2. Tampering forward_sql on a valid PatchPlan to inject DROP TABLE is refused BEFORE execution!
+        good_fix = ProposedFix(
+            fix=CellFix(row=1, column="city", old_value="bostonn", new_value="boston", detector_id="fd_violation"),
+            reason="ok",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        valid_plan = store.build_patch_plan([good_fix], schema=schema, safety_verdict="allow")
+        forged_plan = valid_plan.model_copy(
+            update={"forward_sql": ("DROP TABLE items;",)}
+        )
+        with pytest.raises(TableStoreError, match="does not match synthesized SQL"):
+            store.apply_patch_plan(forged_plan)
+
+        # Table must still exist and be completely untouched!
+        with duckdb.connect(str(db), read_only=True) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM items").fetchone() == (2,)
+
+    def test_verify_and_apply_truthful_reject_verdict_and_where_diagnostics(
+        self, tmp_path: Path
+    ) -> None:
+        from dataforge import ExternalFix, VerifyAndApplyRequest, verify_and_apply
+        from dataforge.verifier.schema import AcceptedValues
+
+        csv_path = tmp_path / "diag.csv"
+        csv_path.write_text("id,grp,city\n1,A,BOS\n2,A,NYC\n", encoding="utf-8")
+        schema = Schema(
+            columns={"id": "int", "grp": "str", "city": "str"},
+            accepted_values=(AcceptedValues(column="city", values=("BOS", "NYC")),),
+        )
+
+        # 1. Verifier rejection reports verifier_verdict == "reject" (not "not_run").
+        rej = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=[ExternalFix(row=0, column="city", new_value="INVALID")],
+                mode="dry_run",
+                schema=schema,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert rej.receipt.verifier_verdict == "reject"
+
+        # 2. Distinct diagnostics for 0-match, multi-match, and explicit row mismatch.
+        sel = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=[
+                    ExternalFix(where={"id": "999"}, column="city", new_value="NYC"),
+                    ExternalFix(where={"grp": "A"}, column="city", new_value="NYC"),
+                    ExternalFix(row=1, where={"id": "1"}, column="city", new_value="NYC"),
+                ],
+                mode="dry_run",
+                schema=schema,
+                confirm_untrusted_write=True,
+            )
+        )
+        reasons = [s.verifier_reason for s in sel.receipt.suggested_fixes]
+        assert any("matched 0 rows" in r for r in reasons)
+        assert any("matched 2 rows" in r for r in reasons)
+        assert any("disagrees with 'where'" in r for r in reasons)

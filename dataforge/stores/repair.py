@@ -309,6 +309,13 @@ def run_table_store_verify_and_apply(
             allow_unproven_autoapply=allow_unproven_autoapply,
             batch_context=safety_context,
         )
+        machine_outcome = (
+            dict(dry_result.receipt.machine_outcome)
+            if isinstance(dry_result.receipt.machine_outcome, dict)
+            else None
+        )
+        if machine_outcome is not None:
+            machine_outcome["applied"] = True
         updated_receipt = dry_result.receipt.model_copy(
             update={
                 "mode": "apply",
@@ -319,6 +326,8 @@ def run_table_store_verify_and_apply(
                 "txn_id": apply_receipt.txn_id,
                 "patch_plan_sha256": apply_receipt.patch_plan_sha256,
                 "applied_fixes": dry_result.fixes,
+                "verifier_verdict": "accept",
+                "machine_outcome": machine_outcome,
                 "revert_command": f"dataforge revert {apply_receipt.txn_id}",
                 "reason": (
                     f"Applied {len(dry_result.fixes)} proven external fix(es) "

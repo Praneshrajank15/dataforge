@@ -2411,23 +2411,46 @@ def _resolve_external_fix_row(
     df: TableLike,
     columns: set[str],
     total_rows: int,
-) -> tuple[ExternalFix, bool]:
-    """Resolve an optional ``where`` key selector to an exact row index."""
+) -> tuple[ExternalFix, bool, str | None]:
+    """Resolve an optional ``where`` key selector to an exact row index with diagnostics."""
     if external.where is None:
-        return external, True
-    if not external.where or not set(external.where).issubset(columns):
-        return external, False
+        return external, True, None
+    if not external.where:
+        return external, False, "Rejected: 'where' selector cannot be empty."
+    unknown_cols = sorted(set(external.where) - columns)
+    if unknown_cols:
+        return (
+            external,
+            False,
+            f"Rejected: 'where' references unknown column(s) {unknown_cols}.",
+        )
     matches = [
         r
         for r in range(total_rows)
         if all(cell_value(df, r, k) == str(v) for k, v in external.where.items())
     ]
-    if len(matches) != 1:
-        return external, False
+    if len(matches) == 0:
+        return (
+            external,
+            False,
+            f"Rejected: 'where' selector {dict(external.where)} matched 0 rows.",
+        )
+    if len(matches) > 1:
+        return (
+            external,
+            False,
+            f"Rejected: 'where' selector {dict(external.where)} matched {len(matches)} rows "
+            f"(must uniquely identify exactly 1 row).",
+        )
     matched_row = matches[0]
     if "row" in external.model_fields_set and external.row != matched_row:
-        return external, False
-    return external.model_copy(update={"row": matched_row}), True
+        return (
+            external,
+            False,
+            f"Rejected: explicit row={external.row} disagrees with 'where' selector match "
+            f"(row={matched_row}).",
+        )
+    return external.model_copy(update={"row": matched_row}), True, None
 
 
 class VerifyAndApplyRequest(BaseModel):
@@ -2580,7 +2603,7 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     )
 
     verified: list[ProposedFix] = []
-    invalid_target: list[ProposedFix] = []
+    invalid_target: list[tuple[ProposedFix, str]] = []
     stale: list[ProposedFix] = []
     safety_denied: list[ProposedFix] = []
     safety_escalated: list[ProposedFix] = []
@@ -2590,13 +2613,19 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     noop_count = 0
 
     for raw_external in request.fixes:
-        external, selector_ok = _resolve_external_fix_row(raw_external, df, columns, total_rows)
+        external, selector_ok, selector_error = _resolve_external_fix_row(
+            raw_external, df, columns, total_rows
+        )
         if not selector_ok:
             invalid_target.append(
-                _external_proposed(
-                    external,
-                    old_value=external.expected_old_value or "",
-                    proposer=request.proposer,
+                (
+                    _external_proposed(
+                        external,
+                        old_value=external.expected_old_value or "",
+                        proposer=request.proposer,
+                    ),
+                    selector_error
+                    or "Rejected: unknown column, out-of-range row, or duplicate cell edit.",
                 )
             )
             continue
@@ -2605,8 +2634,13 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         # duplicate edit to a cell already targeted this batch.
         if external.column not in columns or external.row >= total_rows or cell in seen_cells:
             invalid_target.append(
-                _external_proposed(
-                    external, old_value=external.expected_old_value or "", proposer=request.proposer
+                (
+                    _external_proposed(
+                        external,
+                        old_value=external.expected_old_value or "",
+                        proposer=request.proposer,
+                    ),
+                    "Rejected: unknown column, out-of-range row, or duplicate cell edit.",
                 )
             )
             continue
@@ -2864,11 +2898,15 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
                 "avoided). Re-read the current value and resubmit."
             ),
         )
-        + _suggestion_candidates(
-            invalid_target,
-            review_reason="invalid_target",
-            verifier_reason="Rejected: unknown column, out-of-range row, or duplicate cell edit.",
-        )
+        + [
+            VerifiedFix(
+                **CandidateFix.from_proposed(item).model_dump(),
+                verifier_reason=detail,
+                verification_strength="plausibility_only",
+                review_reason="invalid_target",
+            )
+            for item, detail in invalid_target
+        ]
         + _suggestion_candidates(
             batch_held,
             review_reason=batch_held_reason,
@@ -2885,6 +2923,13 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     )
     gazetteer_sha256 = raw_gaz_sha if isinstance(raw_gaz_sha, str) else None
 
+    if auto or verified:
+        receipt_verifier_verdict = "accept"
+    elif verifier_rejected:
+        receipt_verifier_verdict = "reject"
+    else:
+        receipt_verifier_verdict = "not_run"
+
     receipt = RepairReceipt(
         mode=request.mode,
         applied=applied,
@@ -2897,7 +2942,7 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
         authoritative_columns=sorted(covered_columns),
         valid_rows=list(range(total_rows)),
         safety_verdict=batch_safety.verdict.value,
-        verifier_verdict="accept" if auto else "not_run",
+        verifier_verdict=receipt_verifier_verdict,
         independent_verification=(
             "agreed"
             if (authoritative_schema_present and request.require_independent_agreement and auto)

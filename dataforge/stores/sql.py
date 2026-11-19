@@ -24,4 +24,7 @@ def quote_identifier(identifier: str) -> str:
 
 def sql_literal(value: object) -> str:
     """Render a SQL string literal for generated patch statements."""
-    return "'" + str(value).replace("'", "''") + "'"
+    text = str(value)
+    if "\x00" in text:
+        raise ValueError("SQL literal must not contain NUL bytes.")
+    return "'" + text.replace("'", "''") + "'"
