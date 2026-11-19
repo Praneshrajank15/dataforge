@@ -46,8 +46,14 @@ def _load_public_key(path: Path) -> bytes:
     raw = path.read_bytes()
     if len(raw) == 32:  # noqa: PLR2004 - a raw Ed25519 public key is exactly 32 bytes
         return raw
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+    except ImportError as exc:
+        raise typer.BadParameter(
+            "Loading a PEM public key requires the 'cryptography' package "
+            "(install with `pip install cryptography`, or pass a 32-byte raw Ed25519 key)."
+        ) from exc
 
     key = load_pem_public_key(raw)
     if not isinstance(key, Ed25519PublicKey):
@@ -99,7 +105,10 @@ def verify(
     verifier, and it does not need DataForge's engine, a solver, or the original schema --
     the constraints travel inside the attestation.
     """
-    document: Any = json.loads(attestation.read_text(encoding="utf-8"))
+    try:
+        document: Any = json.loads(attestation.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"{attestation} is not valid JSON: {exc}") from exc
     data_bytes = data.read_bytes() if data is not None else None
     public_key_raw = _load_public_key(pubkey) if pubkey is not None else None
 
@@ -143,8 +152,14 @@ def verify(
 
 def _load_private_key(path: Path) -> object:
     """Read a raw or PEM Ed25519 private key."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    except ImportError as exc:
+        raise typer.BadParameter(
+            "Signing attestations requires the 'cryptography' package "
+            "(install with `pip install cryptography`)."
+        ) from exc
 
     raw = path.read_bytes()
     if len(raw) == 32:  # noqa: PLR2004 - a raw Ed25519 private key is exactly 32 bytes
@@ -249,7 +264,10 @@ def build(
     from dataforge.attestation import build_attestation, sign_attestation
     from dataforge.transactions.log import journal_head_sha256_for
 
-    document = json.loads(receipt_path.read_text(encoding="utf-8"))
+    try:
+        document = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"{receipt_path} is not valid JSON: {exc}") from exc
     if not isinstance(document, Mapping):
         raise typer.BadParameter(f"{receipt_path} does not contain a JSON object")
     receipt = _extract_receipt(document)
@@ -289,11 +307,18 @@ def build(
     )
 
     envelope: dict[str, Any] = statement
+    verify_pubkey_raw: bytes | None = None
     if sign_key is not None:
-        envelope = sign_attestation(statement, private_key=_load_private_key(sign_key))
+        loaded_priv: Any = _load_private_key(sign_key)
+        envelope = sign_attestation(statement, private_key=loaded_priv)
+        verify_pubkey_raw = loaded_priv.public_key().public_bytes_raw()
 
     data_bytes = data.read_bytes() if data is not None else None
-    verification = verify_attestation(envelope, data_bytes=data_bytes)
+    verification = verify_attestation(
+        envelope,
+        data_bytes=data_bytes,
+        public_key_raw=verify_pubkey_raw,
+    )
     if not verification.ok:
         failures = ", ".join(check.name for check in verification.failures)
         _console.print(
@@ -335,7 +360,10 @@ def inspect(
     Useful when triaging a rejection: it shows what the attestation claims, which is a
     different question from whether the claim holds.
     """
-    document = json.loads(attestation.read_text(encoding="utf-8"))
+    try:
+        document = json.loads(attestation.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"{attestation} is not valid JSON: {exc}") from exc
     if "payload" in document:
         document = json.loads(base64.b64decode(document["payload"]))
     typer.echo(json.dumps(document.get("predicate", {}), indent=2, sort_keys=True))

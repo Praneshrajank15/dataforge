@@ -746,16 +746,30 @@ export function verifyStatement(
       continue;
     }
     const counts = new Map<string, number>();
+    let entryProblem = false;
     for (const entry of entries) {
       if (
-        Array.isArray(entry) &&
-        entry.length === 2 &&
-        typeof entry[0] === "string" &&
-        Number.isInteger(entry[1])
+        !Array.isArray(entry) ||
+        entry.length !== 2 ||
+        typeof entry[0] !== "string" ||
+        typeof entry[1] !== "number" ||
+        !Number.isInteger(entry[1]) ||
+        entry[1] < 1
       ) {
-        counts.set(entry[0], entry[1] as number);
+        witnessProblems.push(
+          `${label}: value_digests entries must be [digest_str, positive_int] pairs`,
+        );
+        entryProblem = true;
+        break;
       }
+      if (counts.has(entry[0])) {
+        witnessProblems.push(`${label}: duplicate value_digests entry for ${entry[0]}`);
+        entryProblem = true;
+        break;
+      }
+      counts.set(entry[0], entry[1]);
     }
+    if (entryProblem) continue;
     let total = 0;
     for (const value of counts.values()) total += value;
     if (total > size) {
@@ -910,13 +924,21 @@ export async function verifyDsseSignature(
     return { check: check("signature", false, "envelope carries no signatures"), statement: null };
   }
 
-  const key = await crypto.subtle.importKey(
-    "raw",
-    publicKeyRaw as BufferSource,
-    { name: "Ed25519" },
-    false,
-    ["verify"],
-  );
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey(
+      "raw",
+      publicKeyRaw as BufferSource,
+      { name: "Ed25519" },
+      false,
+      ["verify"],
+    );
+  } catch {
+    return {
+      check: check("signature", false, "public key must be 32 raw Ed25519 bytes"),
+      statement: null,
+    };
+  }
   const preauth = pae(PAYLOAD_TYPE, body);
 
   for (const entry of signatures) {
@@ -1001,6 +1023,19 @@ export async function verifyAttestation(
       checks,
       failures,
       skipped: checks.filter((entry) => entry.skipped),
+    };
+  }
+  if (options.publicKeyRaw !== undefined && options.publicKeyRaw !== null) {
+    const sigFail = check(
+      "signature",
+      false,
+      "public key supplied, but document is an unsigned bare Statement (not a DSSE envelope)",
+    );
+    return {
+      ok: false,
+      checks: [sigFail],
+      failures: [sigFail],
+      skipped: [],
     };
   }
   return verifyStatement(document, identity);

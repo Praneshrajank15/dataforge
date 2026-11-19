@@ -2178,6 +2178,80 @@
       ],
       "expect_ok": false
     },
+    "reject-unsigned-statement-when-pubkey-supplied": {
+      "description": "reject unsigned statement when pubkey supplied",
+      "document": {
+        "_type": "https://in-toto.io/Statement/v1",
+        "predicate": {
+          "applied": true,
+          "attestation_version": "1",
+          "authority": {
+            "accepted_constraint_ids": [],
+            "authoritative_columns": [],
+            "constraints": null,
+            "constraints_digest": null,
+            "premise": null
+          },
+          "fixes": [
+            {
+              "column": "amount",
+              "detector_id": "decimal_shift",
+              "provenance": "deterministic",
+              "row": 7,
+              "verification_strength": "proven"
+            }
+          ],
+          "held": [],
+          "journal": {
+            "head_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "txn_id": "txn-2026-08-13-vector"
+          },
+          "limitations": [],
+          "mode": "apply",
+          "model": null,
+          "post": {
+            "digest": {
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          },
+          "produced_at": "2026-08-13T00:00:00Z",
+          "reversible": true,
+          "revert_command": "dataforge revert txn-2026-08-13-vector",
+          "source": {
+            "digest": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          "tool": {
+            "contract_version": "repair_contract_v2",
+            "name": "dataforge",
+            "version": "0.1.0"
+          },
+          "verdicts": {
+            "independent_verification": "not_run",
+            "safety": "allow",
+            "verifier": "accept"
+          },
+          "verification": {
+            "checks_available": []
+          }
+        },
+        "predicateType": "https://dataforge.dev/RepairAttestation/v1",
+        "subject": [
+          {
+            "digest": {
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "name": "data.csv"
+          }
+        ]
+      },
+      "expect_failures": [
+        "signature"
+      ],
+      "expect_ok": false,
+      "supply_pubkey": true
+    },
     "reject-verifier-rejected": {
       "description": "reject verifier rejected",
       "document": {

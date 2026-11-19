@@ -71,6 +71,7 @@ VECTORS_ADDED_AFTER_ARM_C: dict[str, str] = {
     "reject-premise-with-arity-mismatched-reference-mapping": "check 13: reference_mapping key arity mismatch",
     "reject-premise-with-unsorted-reference-mapping": "check 13: reference_mapping keys not strictly sorted",
     "reject-premise-without-a-recognised-format": "check 13: missing or unrecognised premise_format",
+    "reject-unsigned-statement-when-pubkey-supplied": "check 11: signature-stripping downgrade refusal",
     "valid-premise-with-reference-mapping": "check 13: canonical functional_dependencies.reference_mapping",
 }
 
@@ -320,7 +321,9 @@ def measure_arm(arm: str, classes_dir: Path, payload: dict[str, Any]) -> ArmResu
             document = case["document"]
             # Mirror tests/unit/test_attestation_vectors.py: the key is supplied only when the
             # document is a DSSE envelope, so a disagreement cannot be an artefact of the call.
-            signed = isinstance(document, dict) and "payload" in document
+            signed = (isinstance(document, dict) and "payload" in document) or bool(
+                case.get("supply_pubkey")
+            )
             document_path = scratch_dir / f"{name}.json"
             document_path.write_text(json.dumps(document), encoding="utf-8")
 

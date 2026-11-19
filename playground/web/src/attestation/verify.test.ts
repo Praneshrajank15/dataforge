@@ -28,6 +28,7 @@ interface VectorCase {
    * attestation to real data was the one check no vector could reach.
    */
   data_b64?: string;
+  supply_pubkey?: boolean;
 }
 
 interface VectorFile {
@@ -71,7 +72,7 @@ describe("attestation conformance (TypeScript)", () => {
     const testCase = file.vectors[name];
     it(`${name}`, async () => {
       const document = testCase.document as Record<string, unknown>;
-      const signed = "payload" in document;
+      const signed = "payload" in document || Boolean(testCase.supply_pubkey);
       const result = await verifyAttestation(document, {
         dataBytes: testCase.data_b64 ? base64ToBytes(testCase.data_b64) : null,
         publicKeyRaw: signed ? PUBLIC_KEY : null,

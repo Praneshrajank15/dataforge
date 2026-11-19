@@ -446,6 +446,16 @@ public class Verify {
                 return Collections.singletonList(sigResult);
             }
             statement = dsse.statement;
+        } else if (pubkeyHex != null && !pubkeyHex.isEmpty()) {
+            // Fail closed on signature stripping (§7 check 11): supplying a public key demands an
+            // authenticated DSSE envelope; an unwrapped bare Statement MUST fail signature alone.
+            return Collections.singletonList(
+                new CheckResult(
+                    "signature",
+                    "fail",
+                    "Public key supplied, but document is an unsigned bare Statement (not a DSSE envelope)"
+                )
+            );
         } else {
             sigResult = new CheckResult("signature", "skip", "Document is not a DSSE envelope");
         }

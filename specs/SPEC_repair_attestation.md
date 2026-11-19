@@ -416,9 +416,13 @@ An absent `authority.premise` yields the empty set. That is not the same as pass
     `reject-entity-consensus-claimed-proven`. Two isolated faithful readers agreeing against
     the implementation is evidence about the sentence, not about the readers.
 11. `signature` - when signed, DSSE verification against a supplied public key. Reported
-    `unsigned` when the document is a DSSE envelope and no key was supplied; `unsigned` is
-    not a pass and not a failure, and an overall verdict of "no check failed" therefore does
-    **not** mean authentic.
+    `unsigned` (skipped) when the document is a DSSE envelope and no key was supplied;
+    `unsigned` is not a pass and not a failure, and an overall verdict of "no check failed"
+    therefore does **not** mean authentic. **Signature-stripping refusal (added 2026-11-19):**
+    when a public key IS supplied and the document is an unsigned bare Statement (not a DSSE
+    envelope), the verifier MUST fail `signature` and short-circuit immediately (reporting
+    `signature` alone, identical to a failed DSSE signature), so stripping the DSSE wrapper
+    cannot downgrade authentication.
 12. `witness_is_coherent` - **added to this document 2026-09-16.** It shipped in both
     implementations from 2026-08-29 and was documented only in the JSON Schema's `witness`
     description, so this list said eleven while both verifiers ran twelve.

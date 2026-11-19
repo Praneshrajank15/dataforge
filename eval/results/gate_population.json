@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3320,
-    "node_ids_sha256": "153dda34f0a7864f0ad93e42cf69550b125c110cec8890da4f42ed8a75250a0b",
+    "node_id_count": 3324,
+    "node_ids_sha256": "5ca47f6520b89cf53d5407aebec1eaba591b11f7fe2a271be22698509da70e72",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -591,6 +591,7 @@
       "tests/unit/test_attestation_vectors.py::test_vector[reject-unrecognised-predicate-type]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-unrecognised-statement-type]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-unrecognised-version]",
+      "tests/unit/test_attestation_vectors.py::test_vector[reject-unsigned-statement-when-pubkey-supplied]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-verifier-rejected]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-witness-whose-support-exceeds-its-group]",
       "tests/unit/test_attestation_vectors.py::test_vector[reject-witness-whose-written-value-is-absent-from-its-group]",
@@ -2211,6 +2212,9 @@
       "tests/unit/test_main.py::test_main_help_runs",
       "tests/unit/test_mandate_hardening.py::TestStage1BaselineAndWireIntegrity::test_attest_result_succeeds_with_both_schema_and_gazetteer",
       "tests/unit/test_mandate_hardening.py::TestStage1BaselineAndWireIntegrity::test_schema_from_mapping_roundtrips_reference_mapping",
+      "tests/unit/test_mandate_hardening.py::TestStage2ACryptographicAttestationHardening::test_malformed_pubkey_length_fails_closed_without_crashing",
+      "tests/unit/test_mandate_hardening.py::TestStage2ACryptographicAttestationHardening::test_signature_stripping_rejected_when_pubkey_supplied",
+      "tests/unit/test_mandate_hardening.py::TestStage2ACryptographicAttestationHardening::test_witness_rejects_bool_negative_and_duplicate_counts",
       "tests/unit/test_mcp_release_truth.py::test_mcp_readme_requires_inspector_smoke_before_agent_ready_claims",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_damage_figure_is_labelled_a_ceiling",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_no_premise_means_no_measurement_not_a_clean_bill",
@@ -3551,6 +3555,9 @@
     "A16-journal-head-sha256-unchecked": [
       "tests/unit/test_attestation_vectors.py"
     ],
+    "A17-signature-stripping-downgrade": [
+      "tests/unit/test_attestation_vectors.py"
+    ],
     "a new review reason is added without regenerating TypeScript": [
       "scripts/ci/generate_domain_vocabulary.py"
     ],
@@ -3598,7 +3605,7 @@
       "tests/property/test_no_corruption_invariant.py"
     ]
   },
-  "mutant_count": 65,
+  "mutant_count": 66,
   "mutant_test_paths": [
     "playground/web/scripts/audit_vocabulary.mjs",
     "scripts/ci/generate_domain_vocabulary.py",

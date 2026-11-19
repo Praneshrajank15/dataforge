@@ -590,7 +590,13 @@ def _verify_dsse(
     if not isinstance(signatures, Sequence) or not signatures:
         return AttestationCheck("signature", False, "envelope carries no signatures"), None
 
-    public_key = Ed25519PublicKey.from_public_bytes(public_key_raw)
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(public_key_raw)
+    except (ValueError, TypeError):
+        return (
+            AttestationCheck("signature", False, "public key must be 32 raw Ed25519 bytes"),
+            None,
+        )
     preauth = pae(PAYLOAD_TYPE, body)
     for entry in signatures:
         if not isinstance(entry, Mapping):
@@ -627,6 +633,18 @@ def verify_attestation(
         if parsed is None:
             return AttestationVerification(checks)
         statement = parsed
+    elif public_key_raw is not None:
+        # Fail closed on signature stripping: an auditor who supplied a public key demanded an
+        # authenticated DSSE envelope. Accepting an unwrapped bare Statement would allow an
+        # attacker to strip the DSSE wrapper and bypass signature verification entirely.
+        checks.append(
+            AttestationCheck(
+                "signature",
+                False,
+                "public key supplied, but document is an unsigned bare Statement (not a DSSE envelope)",
+            )
+        )
+        return AttestationVerification(checks)
 
     assert statement is not None  # noqa: S101 - narrowing for type checkers
 
@@ -755,7 +773,12 @@ def _check_witness(predicate: Mapping[str, object]) -> list[AttestationCheck]:
 
         group_size = witness.get("group_size")
         support = witness.get("support")
-        if not isinstance(group_size, int) or not isinstance(support, int):
+        if (
+            isinstance(group_size, bool)
+            or isinstance(support, bool)
+            or not isinstance(group_size, int)
+            or not isinstance(support, int)
+        ):
             problems.append(f"{label}: group_size and support must be integers")
             continue
         if group_size < 1 or support < 1:
@@ -780,15 +803,29 @@ def _check_witness(predicate: Mapping[str, object]) -> list[AttestationCheck]:
             problems.append(f"{label}: value_digests must be a list")
             continue
         counts: dict[str, int] = {}
+        entry_problem = False
         for entry in entries:
             if (
-                isinstance(entry, Sequence)
-                and not isinstance(entry, str | bytes)
-                and len(entry) == 2
-                and isinstance(entry[0], str)
-                and isinstance(entry[1], int)
+                not isinstance(entry, Sequence)
+                or isinstance(entry, str | bytes)
+                or len(entry) != 2
+                or not isinstance(entry[0], str)
+                or isinstance(entry[1], bool)
+                or not isinstance(entry[1], int)
+                or entry[1] < 1
             ):
-                counts[entry[0]] = entry[1]
+                problems.append(
+                    f"{label}: value_digests entries must be [digest_str, positive_int] pairs"
+                )
+                entry_problem = True
+                break
+            if entry[0] in counts:
+                problems.append(f"{label}: duplicate value_digests entry for {entry[0]!r}")
+                entry_problem = True
+                break
+            counts[entry[0]] = entry[1]
+        if entry_problem:
+            continue
         if sum(counts.values()) > group_size:
             problems.append(f"{label}: value counts exceed group_size {group_size}")
             continue

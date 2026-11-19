@@ -70,7 +70,7 @@ def test_the_vector_file_is_a_real_suite() -> None:
 def test_vector(name: str) -> None:
     case = VECTORS["vectors"][name]
     document = case["document"]
-    signed = "payload" in document
+    signed = "payload" in document or bool(case.get("supply_pubkey"))
     data_b64 = case.get("data_b64")
     result = verify_attestation(
         document,

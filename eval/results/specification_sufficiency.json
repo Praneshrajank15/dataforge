@@ -1,7 +1,7 @@
 {
   "schema": "dataforge_specification_sufficiency_v1",
   "note": "Clean-room conformance measurement. The arms are the instrument; specs/SPEC_repair_attestation.md is the subject. Pre-registered in eval/preregistration/specification_sufficiency.md.",
-  "vectors_total": 39,
+  "vectors_total": 40,
   "arms": {
     "armA": {
       "arm": "armA",
@@ -1255,8 +1255,8 @@
     "armD": {
       "arm": "armD",
       "inputs": "specs/SPEC_repair_attestation.md + specs/repair_attestation.schema.json (with Check 13 & short-circuit rule)",
-      "vectors_total": 39,
-      "vectors_agreeing": 39,
+      "vectors_total": 40,
+      "vectors_agreeing": 40,
       "vectors_disagreeing": 0,
       "agreement_rate": 1.0,
       "baseline_vectors_total": 26,
@@ -1635,6 +1635,19 @@
           "actual_ok": false,
           "actual_failures": [
             "version_recognised"
+          ],
+          "verdict": "AGREE",
+          "detail": ""
+        },
+        {
+          "vector": "reject-unsigned-statement-when-pubkey-supplied",
+          "expect_ok": false,
+          "expect_failures": [
+            "signature"
+          ],
+          "actual_ok": false,
+          "actual_failures": [
+            "signature"
           ],
           "verdict": "AGREE",
           "detail": ""

@@ -254,6 +254,18 @@ MUTANTS: tuple[Mutant, ...] = (
         ),
         check="schema_complete",
     ),
+    Mutant(
+        name="A17-signature-stripping-downgrade",
+        target=ATTESTATION,
+        old="elif public_key_raw is not None:",
+        new="elif False:",
+        tests=(VECTOR_TESTS,),
+        why=(
+            "stripping the DSSE wrapper from a forged bare Statement bypasses --pubkey "
+            "verification completely and returns ok=True"
+        ),
+        check="signature",
+    ),
 )
 
 
