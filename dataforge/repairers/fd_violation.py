@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from dataforge.detectors.base import FunctionalDependency, Issue, Schema
 from dataforge.fd_index import DeterminantGroupIndex
 from dataforge.repairers.base import ProposedFix, ProvenanceLiteral, RetryContext
-from dataforge.table import TableLike, cell_value, column_names, row_count
+from dataforge.table import Table, TableLike, cell_value, column_names, row_count
 from dataforge.transactions.log import sha256_bytes
 from dataforge.transactions.txn import CellFix
 
@@ -52,6 +53,13 @@ class _Choice(TypedDict):
     provenance: ProvenanceLiteral
 
 
+@dataclass(frozen=True, slots=True)
+class _Vote:
+    stamp: tuple[int, ...]
+    rows: list[int]
+    counts: Counter[str]
+
+
 class FDViolationRepairer:
     """Repair FD violations with majority rules and cached LLM fallback."""
 
@@ -70,6 +78,9 @@ class FDViolationRepairer:
         # One index per repairer instance, i.e. per repair pass. Nothing is shared across passes,
         # so a cached grouping cannot outlive the table it describes.
         self._group_index = DeterminantGroupIndex()
+        self._vote_table: Table | None = None
+        self._votes: dict[tuple[tuple[str, ...], str, tuple[str, ...]], _Vote] = {}
+        self.vote_computations = 0
 
     def _propose(
         self,
@@ -127,7 +138,8 @@ class FDViolationRepairer:
         """
         if issue.issue_type != "fd_violation" or schema is None:
             return None
-        if issue.row >= row_count(df) or issue.column not in column_names(df):
+        present_cols = set(column_names(df))
+        if issue.row >= row_count(df) or issue.column not in present_cols:
             return None
 
         rejected = frozenset[str]() if retry_context is None else retry_context.rejected_values
@@ -135,7 +147,6 @@ class FDViolationRepairer:
         if self._gazetteer is not None:
             key_cols = getattr(self._gazetteer, "key_columns", ())
             lookup_fn = getattr(self._gazetteer, "lookup", None)
-            present_cols = set(column_names(df))
             if callable(lookup_fn) and key_cols and set(key_cols).issubset(present_cols):
                 key_tuple = tuple(cell_value(df, issue.row, col).strip() for col in key_cols)
                 ref = lookup_fn(key_tuple)
@@ -146,17 +157,25 @@ class FDViolationRepairer:
                         return self._build_fix(issue, old_val, ref_val, "deterministic")
                     return None
 
-        applicable: list[tuple[FunctionalDependency, list[dict[str, str]], Counter[str]]] = []
+        applicable: list[
+            tuple[FunctionalDependency, Counter[str], list[int], list[dict[str, str]] | None]
+        ] = []
         for fd in schema.functional_dependencies:
-            if fd.dependent != issue.column:
+            if fd.dependent != issue.column or not present_cols.issuperset(fd.determinant):
                 continue
-            group_df = self._matching_group(df, issue.row, fd)
-            if group_df is None:
-                continue
-            counts = Counter(row[fd.dependent] for row in group_df)
-            if len(counts) <= 1:
-                continue
-            applicable.append((fd, group_df, counts))
+            if isinstance(df, Table):
+                vote = self._table_vote(df, issue.row, fd)
+                if vote is not None and len(vote.counts) > 1:
+                    applicable.append((fd, vote.counts, vote.rows, None))
+            else:
+                rows = self._group_index.rows_for_row(df, tuple(fd.determinant), issue.row)
+                if not rows:
+                    continue
+                group_df = self._group_records(df, fd, rows)
+                counts = Counter(row[fd.dependent] for row in group_df)
+                self.vote_computations += 1
+                if len(counts) > 1:
+                    applicable.append((fd, counts, rows, group_df))
 
         if not applicable:
             return None
@@ -182,10 +201,14 @@ class FDViolationRepairer:
         # and every rule that reweighted them traded corruption for coverage in the dark.
         applicable.sort(key=lambda entry: tuple(entry[0].determinant))
 
-        for fd, group_df, counts in applicable:
+        for fd, counts, rows, prompt_rows in applicable:
             chosen_majority = self._deterministic_choice(counts)
             if chosen_majority is None:
-                llm_choice = self._choose_with_cache(fd, group_df, old_value)
+                if prompt_rows is None:
+                    if not self._allow_llm or self._cache_dir is None:
+                        return None
+                    prompt_rows = self._group_records(df, fd, rows)
+                llm_choice = self._choose_with_cache(fd, prompt_rows, old_value)
                 if llm_choice is None:
                     return None
                 candidate_value = llm_choice["value"]
@@ -222,42 +245,36 @@ class FDViolationRepairer:
         """Return a repair proposal for an FD-violation issue."""
         return self._propose(issue, df, schema, retry_context=retry_context)
 
-    def _matching_group(
-        self,
-        df: TableLike,
-        row_index: int,
-        fd: FunctionalDependency,
-    ) -> list[dict[str, str]] | None:
-        """Return the determinant group containing the issue row.
+    def _table_vote(self, df: Table, row: int, fd: FunctionalDependency) -> _Vote | None:
+        """Reuse the group vote until an input column changes."""
+        if self._vote_table is not df:
+            self._votes.clear()
+            self._vote_table = df
 
-        This is the hot loop of FD repair. An FD violation flags EVERY row of the violating
-        group, so the number of flags grows with the number of rows, and each flag ran a full
-        O(rows) scan here -- which is where the measured quadratic behaviour came from. Two
-        constant-factor defects were fixed on 2026-08-28 (``column_names`` hoisted out of a
-        generator expression, and per-cell ``cell_value`` calls replaced by list indexing) and the
-        docstring was explicit that only the constants had moved.
+        determinant = tuple(fd.determinant)
+        dependent = fd.dependent
+        group_key = self._group_index.key_for_row(df, determinant, row)
+        key = (determinant, dependent, group_key)
+        stamp = (df.column_revision(dependent), *(df.column_revision(col) for col in determinant))
+        cached = self._votes.get(key)
+        if cached is not None and cached.stamp == stamp:
+            return cached
 
-        The asymptotics changed on 2026-08-29. The grouping now comes from
-        ``DeterminantGroupIndex``, which builds every group in one pass and is reused by every
-        flag in that group, so this is O(group) rather than O(rows) per flag. The index is stamped
-        with each determinant column's write revision and rebuilt when one changes, which is the
-        invalidation contract ``docs/trust/fd-repair-scalability.md`` correctly required before
-        this was allowed: FD repairs write the *dependent* column, which cannot move a row between
-        determinant groups, while a chained FD that writes a determinant does invalidate and
-        rebuild.
+        rows = self._group_index.rows_for_key(df, determinant, group_key)
+        if len(rows) < 2:
+            return None
+        # Table's read-only view uses its live column cache without copying an entire column.
+        values = df[dependent]
+        vote = _Vote(stamp, rows, Counter(values[index] for index in rows))
+        self.vote_computations += 1
+        self._votes[key] = vote
+        return vote
 
-        The returned rows, their order, and the None cases are unchanged; only the cost is. Values
-        are still read live from the table -- only the row grouping is cached -- so a repair
-        applied by an earlier flag is visible to the next one.
-        """
+    @staticmethod
+    def _group_records(
+        df: TableLike, fd: FunctionalDependency, rows: list[int]
+    ) -> list[dict[str, str]]:
         required_columns = [*fd.determinant, fd.dependent]
-        available = set(column_names(df))
-        if any(column not in available for column in required_columns):
-            return None
-
-        rows = self._group_index.rows_for_row(df, tuple(fd.determinant), row_index)
-        if not rows:
-            return None
         return [
             {column: cell_value(df, row, column) for column in required_columns} for row in rows
         ]

@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3322,
-    "node_ids_sha256": "9770cf09eff9e0bbadcfad6b1137093c8b4babaf36e1ffa78841df45412a7c29",
+    "node_id_count": 3327,
+    "node_ids_sha256": "96f0d5d8011babf84a87197d060f8d714907cdd7e1461897cb96d5b35645f0fc",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -1766,6 +1766,11 @@
       "tests/unit/test_fd_violation.py::TestFDViolationEdgeCases::test_single_row_group_trivially_satisfied",
       "tests/unit/test_fd_violation.py::TestFDViolationSpecCases::test_a7_zip_city_violation",
       "tests/unit/test_fd_violation.py::TestFDViolationSpecCases::test_a8_consistent_mapping_no_issues",
+      "tests/unit/test_fd_vote_memo.py::test_determinant_write_updates_membership_for_the_same_key",
+      "tests/unit/test_fd_vote_memo.py::test_memo_is_scoped_to_the_table_object",
+      "tests/unit/test_fd_vote_memo.py::test_native_llm_fallback_keeps_the_pandas_prompt_bytes",
+      "tests/unit/test_fd_vote_memo.py::test_pandas_bypasses_the_memo_and_matches_native_proposals",
+      "tests/unit/test_fd_vote_memo.py::test_vote_is_reused_until_the_dependent_is_written",
       "tests/unit/test_fetch_pinning.py::TestStandaloneJobDuplication::test_job_digests_match_the_registry[flights]",
       "tests/unit/test_fetch_pinning.py::TestStandaloneJobDuplication::test_job_digests_match_the_registry[hospital]",
       "tests/unit/test_fetch_pinning.py::TestStandaloneJobDuplication::test_job_no_longer_fetches_the_deregistered_corpus",
