@@ -5,9 +5,11 @@ from __future__ import annotations
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from threading import local
 from typing import Any, Final
 from weakref import ref
 
@@ -124,6 +126,13 @@ def _default_timeout_ms() -> int:
     return parsed if parsed > 0 else _DEFAULT_TIMEOUT_MS
 
 
+@contextmanager
+def _fresh_solver(timeout_ms: int) -> Iterator[Solver]:
+    solver = Solver()
+    solver.set(timeout=timeout_ms, unsat_core=True)
+    yield solver
+
+
 @dataclass(frozen=True)
 class _ColumnEncoding:
     """Z3 encoding helpers for one column."""
@@ -197,6 +206,7 @@ class SchemaToSMT:
         group_index: DeterminantGroupIndex | None = None,
         coercion_cache: dict[tuple[int, str, str, int], tuple[tuple[int, str], ...]] | None = None,
         _terms: _SymbolicTerms | None = None,
+        _solver_scope: Callable[[int], AbstractContextManager[Solver]] = _fresh_solver,
     ) -> None:
         self._schema = schema
         self._df = df
@@ -204,6 +214,7 @@ class SchemaToSMT:
         self._column_cache: dict[str, list[Any]] = {}
         self._coercion_cache = coercion_cache
         self._shared_terms = _terms
+        self._solver_scope = _solver_scope
         if group_index is not None:
             self._group_index = group_index
         else:
@@ -534,18 +545,19 @@ class SchemaToSMT:
         else:
             cells = sorted(self._referenced_cells)
 
-        solver = Solver()
-        solver.set(timeout=self._timeout_ms, unsat_core=True)
-        try:
-            self._add_value_assignments(solver, encodings, proposed_fix, cells)
-        except ValueError as exc:
-            return VerificationResult(
-                verdict=VerificationVerdict.UNKNOWN,
-                reason=str(exc),
-            )
-        for formula, label in tracked:
-            solver.assert_and_track(formula, label)
+        with self._solver_scope(self._timeout_ms) as solver:
+            try:
+                self._add_value_assignments(solver, encodings, proposed_fix, cells)
+            except ValueError as exc:
+                return VerificationResult(
+                    verdict=VerificationVerdict.UNKNOWN,
+                    reason=str(exc),
+                )
+            for formula, label in tracked:
+                solver.assert_and_track(formula, label)
+            return self._check_solver(solver)
 
+    def _check_solver(self, solver: Solver) -> VerificationResult:
         started = time.perf_counter()
         result = solver.check()
         elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -889,6 +901,7 @@ class SMTVerifier:
         self._coercion_cache: dict[tuple[int, str, str, int], tuple[tuple[int, str], ...]] = {}
         self._term_table: ref[TableLike] | None = None
         self._terms = _SymbolicTerms()
+        self._solver_state = local()
 
     def _terms_for(self, df: TableLike) -> _SymbolicTerms:
         if self._term_table is None or self._term_table() is not df:
@@ -898,6 +911,19 @@ class SMTVerifier:
             except TypeError:
                 self._term_table = None
         return self._terms
+
+    @contextmanager
+    def _incremental_solver(self, timeout_ms: int) -> Iterator[Solver]:
+        solver = getattr(self._solver_state, "solver", None)
+        if solver is None:
+            solver = self._solver_state.solver = Solver()
+        solver.set(timeout=timeout_ms, unsat_core=True)
+        solver.push()
+        try:
+            yield solver
+        finally:
+            # Core and unknown reason are read by the caller while the candidate scope is live.
+            solver.pop()
 
     def verify(
         self,
@@ -976,6 +1002,7 @@ class SMTVerifier:
                 group_index=self._group_index,
                 coercion_cache=self._coercion_cache,
                 _terms=self._terms_for(df),
+                _solver_scope=self._incremental_solver,
             )
             for proposed in fixes:
                 result = verifier.verify_fix(proposed)

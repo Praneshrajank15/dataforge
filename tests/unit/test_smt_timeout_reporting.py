@@ -20,6 +20,9 @@ Reporting them identically makes the difference invisible exactly where it matte
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
 import pandas as pd
 import pytest
 
@@ -44,9 +47,11 @@ def _frame() -> pd.DataFrame:
     return pd.DataFrame({"code": ["A", "A", "A"], "name": ["X", "X", "Y"]})
 
 
-def _fix() -> ProposedFix:
+def _fix(new_value: str = "X") -> ProposedFix:
     return ProposedFix(
-        fix=CellFix(row=2, column="name", old_value="Y", new_value="X", detector_id="fd_violation"),
+        fix=CellFix(
+            row=2, column="name", old_value="Y", new_value=new_value, detector_id="fd_violation"
+        ),
         reason="candidate",
         confidence=1.0,
         provenance="deterministic",
@@ -170,3 +175,58 @@ def test_an_incompleteness_unknown_is_not_called_a_timeout(
         "misreporting incompleteness as a timeout would send an operator to raise a budget that "
         "cannot help, which is worse than saying nothing"
     )
+
+
+def test_reused_solver_pops_the_timed_out_candidate_and_refreshes_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dataforge.verifier.smt as smt_module
+
+    real_solver = smt_module.Solver
+    instances = []
+    settings: list[dict[str, Any]] = []
+    timestamps = iter((0.0, 0.06, 0.1, 0.101))
+
+    class _TimeoutOnce:
+        def __init__(self) -> None:
+            self.inner = real_solver()
+            self.checks = 0
+            instances.append(self.inner)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.inner, name)
+
+        def set(self, **kwargs: Any) -> None:
+            settings.append(kwargs)
+            self.inner.set(**kwargs)
+
+        def check(self) -> Any:
+            assert self.inner.num_scopes() == 1
+            self.checks += 1
+            if self.checks == 1:
+                return smt_module.unknown
+            return self.inner.check()
+
+        def reason_unknown(self) -> str:
+            assert self.inner.num_scopes() == 1
+            return "canceled"
+
+    monkeypatch.setattr(smt_module, "Solver", _TimeoutOnce)
+    monkeypatch.setattr(smt_module, "time", SimpleNamespace(perf_counter=lambda: next(timestamps)))
+    verifier = smt_module.SMTVerifier()
+    frame = _frame()
+
+    monkeypatch.setenv(_TIMEOUT_ENV_VAR, "50")
+    timed_out = verifier.verify(frame, [_fix("Z")], _SCHEMA)
+    assert timed_out.verdict == VerificationVerdict.UNKNOWN
+    assert "budget exhausted after 50 ms" in timed_out.reason
+    assert len(instances) == 1 and instances[0].num_scopes() == 0
+
+    monkeypatch.setenv(_TIMEOUT_ENV_VAR, "500")
+    accepted = verifier.verify(frame, [_fix()], _SCHEMA)
+    assert accepted.verdict == VerificationVerdict.ACCEPT
+    assert len(instances) == 1 and instances[0].num_scopes() == 0
+    assert settings == [
+        {"timeout": 50, "unsat_core": True},
+        {"timeout": 500, "unsat_core": True},
+    ]

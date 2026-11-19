@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3331,
-    "node_ids_sha256": "a0a17af3b113eda1638c8f9bc44a16cadaee8716a61b1171b21805aa23c0fd92",
+    "node_id_count": 3332,
+    "node_ids_sha256": "3beca8a86f392d33467ee5a8f969aeb7fab50d96e83b84a833e07460098dd706",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2901,6 +2901,7 @@
       "tests/unit/test_smt_timeout_reporting.py::test_malformed_budget_falls_back_to_the_default[1.5]",
       "tests/unit/test_smt_timeout_reporting.py::test_malformed_budget_falls_back_to_the_default[]",
       "tests/unit/test_smt_timeout_reporting.py::test_malformed_budget_falls_back_to_the_default[abc]",
+      "tests/unit/test_smt_timeout_reporting.py::test_reused_solver_pops_the_timed_out_candidate_and_refreshes_the_budget",
       "tests/unit/test_smt_verifier.py::TestSchemaToSMT::test_accepted_values_violation_is_rejected",
       "tests/unit/test_smt_verifier.py::TestSchemaToSMT::test_constraint_ir_includes_v1_dbt_style_constraints",
       "tests/unit/test_smt_verifier.py::TestSchemaToSMT::test_decimal_shift_fix_within_bounds_is_accepted",
