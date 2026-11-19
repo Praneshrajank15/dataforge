@@ -59,9 +59,12 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
+from unittest.mock import patch
 
 PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -81,17 +84,16 @@ if str(PROJECT_ROOT / "scripts" / "bench") not in sys.path:
 #:   whole-table encoding         10,232      n/a     n/a   pre-locality
 #:   after locality scoping          734      232      12
 #:   after peer deduplication        176       73      12   2026-08-29
-#:   after AST/cell memoization       23       73      12   current (0 index rescans)
-#:   ceiling below                    60       80      15   ratcheted budgets
+#:   after AST/cell memoization       23       73      12   Round 1 (0 index rescans)
+#:   referenced cells, shared ASTs    15       32      12   Round 2 (0 index rescans)
+#:   ceiling below                    18       39      15   ratcheted budgets
 #:   =========================  ========  =======  ======  ======
 #:
-#: The ceilings sit at roughly 2.6x for Z3 value constructions and ~1.1-1.25x for ground/tracked
-#: assertions. That tolerates ordinary churn while failing loudly if AST memoization or local
-#: footprint scoping regresses. `tracked` is one assertion per relevant FD, so its ceiling has
-#: slack for richer premises.
+#: The ceilings leave about 20% headroom for Z3 value constructions and ground assertions.
+#: The existing tracked assertion ceiling leaves 25% headroom.
 BUDGETS: Final[dict[str, int]] = {
-    "z3_value_constructions_per_fix": 60,
-    "ground_assertions_per_fix": 80,
+    "z3_value_constructions_per_fix": 18,
+    "ground_assertions_per_fix": 39,
     "tracked_assertions_per_fix": 15,
 }
 
@@ -151,40 +153,39 @@ def _load_case() -> tuple[Any, Any, list[Any]]:
     return table, schema, proposals
 
 
-def measure() -> dict[str, Any]:
-    """Run the verifier over a fixed set of fixes and return counted work."""
+@contextmanager
+def count_solver_work() -> Iterator[Counter[str]]:
+    """Record the work submitted through the real SMT solver during the subject run."""
+    from z3 import AstVector  # type: ignore[import-untyped]
+
     import dataforge.verifier.smt as smt_module
 
-    table, schema, proposals = _load_case()
     counts: Counter[str] = Counter()
-
     real_solver = getattr(smt_module, "Solver")  # noqa: B009
 
     class _CountingSolver:
         """Delegates to the real solver while recording what passes through it."""
 
-        def __init__(self) -> None:
-            self._inner = real_solver()
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            self._inner = real_solver(*args, **kwargs)
 
-        def set(self, **kwargs: Any) -> None:
-            self._inner.set(**kwargs)
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
 
         def add(self, *args: Any) -> None:
-            counts["ground_assertions"] += len(args)
+            if len(args) == 1 and isinstance(args[0], (list, tuple, AstVector)):
+                counts["ground_assertions"] += len(args[0])
+            else:
+                counts["ground_assertions"] += len(args)
             self._inner.add(*args)
 
         def assert_and_track(self, formula: Any, label: Any) -> None:
             counts["tracked_assertions"] += 1
             self._inner.assert_and_track(formula, label)
 
-        def check(self) -> Any:
-            return self._inner.check()
-
-        def unsat_core(self) -> Any:
-            return self._inner.unsat_core()
-
-        def reason_unknown(self) -> str:
-            return str(self._inner.reason_unknown())
+        def check(self, *args: Any) -> Any:
+            counts["solver_checks"] += 1
+            return self._inner.check(*args)
 
     def _counted(name: str, original: Any) -> Any:
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -193,20 +194,24 @@ def measure() -> dict[str, Any]:
 
         return wrapper
 
-    originals = {name: getattr(smt_module, name) for name in ("StringVal", "IntVal", "RealVal")}
-    try:
-        # setattr rather than attribute assignment: `Solver` is re-exported from z3 into this
-        # module's namespace, so mypy --strict rejects assigning to it directly.
-        setattr(smt_module, "Solver", _CountingSolver)  # noqa: B010
-        for name, original in originals.items():
-            setattr(smt_module, name, _counted(name, original))
+    with ExitStack() as patches:
+        patches.enter_context(patch.object(smt_module, "Solver", _CountingSolver))
+        for name in ("StringVal", "IntVal", "RealVal"):
+            patches.enter_context(
+                patch.object(smt_module, name, _counted(name, getattr(smt_module, name)))
+            )
+        yield counts
+
+
+def measure() -> dict[str, Any]:
+    """Run the verifier over a fixed set of fixes and return counted work."""
+    import dataforge.verifier.smt as smt_module
+
+    table, schema, proposals = _load_case()
+    with count_solver_work() as counts:
         verifier = smt_module.SMTVerifier()
         for proposal in proposals:
             verifier.verify(table, [proposal], schema)
-    finally:
-        setattr(smt_module, "Solver", real_solver)  # noqa: B010
-        for name, original in originals.items():
-            setattr(smt_module, name, original)
 
     value_constructions = counts["StringVal"] + counts["IntVal"] + counts["RealVal"]
     per_fix = {

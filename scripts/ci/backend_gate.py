@@ -1108,6 +1108,12 @@ def main() -> int:
             [PYTHON, "scripts/perf/measure_verifier_work.py", "--check"],
         )
     )
+    checks.append(
+        _run(
+            "counted rich-premise repair work",
+            [PYTHON, "scripts/perf/measure_repair_pass_work.py", "--check"],
+        )
+    )
     if not args.skip_full_tests:
         checks.append(
             _run(
