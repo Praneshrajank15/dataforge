@@ -59,6 +59,10 @@ def run_table_store_repair(
     model: str | None = None,
     allow_pii: bool = False,
     confirm_pii: bool = False,
+    confirm_untrusted_write: bool = False,
+    confirm_high_volume: bool = False,
+    confirm_aggregate_break: bool = False,
+    confirm_injection_text: bool = False,
     confirm_escalations: bool = False,
     allow_unproven_autoapply: bool = False,
     corrector_policy: AbstentionPolicy | None = None,
@@ -119,21 +123,26 @@ def run_table_store_repair(
         model=model,
         allow_pii=allow_pii,
         confirm_pii=confirm_pii,
+        confirm_untrusted_write=confirm_untrusted_write,
+        confirm_high_volume=confirm_high_volume,
+        confirm_aggregate_break=confirm_aggregate_break,
+        confirm_injection_text=confirm_injection_text,
         confirm_escalations=confirm_escalations,
         interactive=False,
         verification_schema=verification_schema,
     )
-    # One shared disposition, and the context is actually passed. Until 2026-09-09 this line
-    # read ``SafetyFilter().evaluate_batch(accepted_fixes)`` with no context, so
-    # ``evaluate_batch`` fell back to ``SafetyContext()`` with every flag false and
-    # ``confirm_escalations`` was **structurally unreachable on this surface** -- despite being
-    # a parameter of this function and already threaded into ``propose_repairs`` above. The
-    # product's only measured end-to-end correction result requires that flag, so the warehouse
-    # path could not reach it at all. The batch-voided fixes were also dropped on the floor;
-    # they now travel in ``held_fixes`` like every other withheld fix.
+    batch_safety_context = SafetyContext(
+        allow_pii=allow_pii,
+        confirm_pii=confirm_pii,
+        confirm_untrusted_write=confirm_untrusted_write,
+        confirm_high_volume=confirm_high_volume,
+        confirm_aggregate_break=confirm_aggregate_break,
+        confirm_injection_text=confirm_injection_text,
+        confirm_escalations=confirm_escalations,
+    )
     disposition = evaluate_batch_disposition(
         accepted_fixes,
-        SafetyContext(confirm_escalations=confirm_escalations),
+        batch_safety_context,
     )
     accepted_fixes = list(disposition.applied)
     batch_held_fixes = list(disposition.held)
@@ -159,7 +168,7 @@ def run_table_store_repair(
             plan,
             state_root=state_root,
             allow_unproven_autoapply=allow_unproven_autoapply,
-            batch_context=SafetyContext(confirm_escalations=confirm_escalations),
+            batch_context=batch_safety_context,
         )
 
     return TableStoreRepairResult(
@@ -206,6 +215,10 @@ def run_table_store_verify_and_apply(
     schema: Schema | None = None,
     constraints: ConstraintReviewArtifact | None = None,
     proposer: str = "external",
+    confirm_untrusted_write: bool = False,
+    confirm_high_volume: bool = False,
+    confirm_aggregate_break: bool = False,
+    confirm_injection_text: bool = False,
     confirm_escalations: bool = False,
     allow_unproven_autoapply: bool = False,
     require_independent_agreement: bool = True,
@@ -231,6 +244,10 @@ def run_table_store_verify_and_apply(
                 schema=schema,
                 constraints=constraints,
                 proposer=proposer,
+                confirm_untrusted_write=confirm_untrusted_write,
+                confirm_high_volume=confirm_high_volume,
+                confirm_aggregate_break=confirm_aggregate_break,
+                confirm_injection_text=confirm_injection_text,
                 confirm_escalations=confirm_escalations,
                 allow_unproven_autoapply=allow_unproven_autoapply,
                 require_independent_agreement=require_independent_agreement,
@@ -256,7 +273,13 @@ def run_table_store_verify_and_apply(
         )
         for vfix in dry_result.fixes
     ]
-    safety_context = SafetyContext(confirm_escalations=confirm_escalations)
+    safety_context = SafetyContext(
+        confirm_untrusted_write=confirm_untrusted_write,
+        confirm_high_volume=confirm_high_volume,
+        confirm_aggregate_break=confirm_aggregate_break,
+        confirm_injection_text=confirm_injection_text,
+        confirm_escalations=confirm_escalations,
+    )
     disposition = evaluate_batch_disposition(auto_proposed, safety_context)
     plan = store.build_patch_plan(
         list(disposition.applied),

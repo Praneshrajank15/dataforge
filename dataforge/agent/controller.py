@@ -102,6 +102,10 @@ class AgentRepairRequest(BaseModel):
     temperature: float = Field(default=0.1, ge=0.0, le=2.0)
     allow_pii: bool = False
     confirm_pii: bool = False
+    confirm_untrusted_write: bool = False
+    confirm_high_volume: bool = False
+    confirm_aggregate_break: bool = False
+    confirm_injection_text: bool = False
     confirm_escalations: bool = False
     # Off by default: the proven-only invariant. Without an authoritative schema an
     # agent (LLM) value is ``plausibility_only`` and is HELD, not written. Setting
@@ -340,6 +344,10 @@ def run_agent_repair(
         model=request.model,
         allow_pii=request.allow_pii,
         confirm_pii=request.confirm_pii,
+        confirm_untrusted_write=request.confirm_untrusted_write,
+        confirm_high_volume=request.confirm_high_volume,
+        confirm_aggregate_break=request.confirm_aggregate_break,
+        confirm_injection_text=request.confirm_injection_text,
         confirm_escalations=request.confirm_escalations,
         interactive=False,
     )
@@ -357,6 +365,10 @@ def run_agent_repair(
     safety_context = SafetyContext(
         allow_pii=request.allow_pii,
         confirm_pii=request.confirm_pii,
+        confirm_untrusted_write=request.confirm_untrusted_write,
+        confirm_high_volume=request.confirm_high_volume,
+        confirm_aggregate_break=request.confirm_aggregate_break,
+        confirm_injection_text=request.confirm_injection_text,
         confirm_escalations=request.confirm_escalations,
     )
     scratchpad = Scratchpad()

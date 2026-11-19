@@ -714,6 +714,44 @@ MUTANTS: tuple[Mutant, ...] = (
             "wrong dependent value from the accepted domain"
         ),
     ),
+    Mutant(
+        name="M36-gazetteer-coupled-safety-bypass",
+        target="dataforge/engine/repair.py",
+        old=(
+            '                    and attempt.status in {"rejected", "unknown", "attempted_not_fixed"}\n'
+            "                    and safety_filter.evaluate(attempt.fix, schema, safety_context).verdict\n"
+            "                    == SafetyVerdict.ALLOW\n"
+        ),
+        new="                    and True\n",
+        tests=("tests/unit/test_mandate_hardening.py",),
+        why=(
+            "propose_repairs coupled gazetteer retry stops checking SafetyFilter before promoting "
+            "deterministic attempts, allowing denied PII/PK fixes to overwrite protected cells"
+        ),
+    ),
+    Mutant(
+        name="M37-verify-apply-granular-untrusted-flag",
+        target="dataforge/engine/repair.py",
+        old=(
+            "    safety_context = SafetyContext(\n"
+            "        confirm_untrusted_write=request.confirm_untrusted_write,\n"
+            "        confirm_high_volume=request.confirm_high_volume,\n"
+            "        confirm_aggregate_break=request.confirm_aggregate_break,\n"
+            "        confirm_injection_text=request.confirm_injection_text,\n"
+            "        confirm_escalations=request.confirm_escalations,\n"
+            "    )\n"
+        ),
+        new=(
+            "    safety_context = SafetyContext(\n"
+            "        confirm_escalations=request.confirm_untrusted_write or request.confirm_escalations,\n"
+            "    )\n"
+        ),
+        tests=("tests/unit/test_mandate_hardening.py",),
+        why=(
+            "confirm_untrusted_write widens back into the blanket confirm_escalations alias, "
+            "silently disabling high-volume caps, cumulative budgets, and prompt-injection guards"
+        ),
+    ),
 )
 
 

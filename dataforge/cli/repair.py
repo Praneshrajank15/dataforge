@@ -255,7 +255,11 @@ def _run_agent_repair(
     model: str | None,
     allow_pii: bool,
     confirm_pii: bool,
-    confirm_escalations: bool,
+    confirm_untrusted_write: bool = False,
+    confirm_high_volume: bool = False,
+    confirm_aggregate_break: bool = False,
+    confirm_injection_text: bool = False,
+    confirm_escalations: bool = False,
     allow_unproven_autoapply: bool,
     json_output: bool,
 ) -> None:
@@ -273,6 +277,10 @@ def _run_agent_repair(
             model=model,
             allow_pii=allow_pii,
             confirm_pii=confirm_pii,
+            confirm_untrusted_write=confirm_untrusted_write,
+            confirm_high_volume=confirm_high_volume,
+            confirm_aggregate_break=confirm_aggregate_break,
+            confirm_injection_text=confirm_injection_text,
             confirm_escalations=confirm_escalations,
             allow_unproven_autoapply=allow_unproven_autoapply,
         )
@@ -363,11 +371,39 @@ def repair(
             help="Non-interactively confirm any PII-targeting fixes allowed via --allow-pii.",
         ),
     ] = False,
+    confirm_untrusted_write: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-untrusted-write",
+            help="Confirm ONLY untrusted/LLM write escalations while preserving other safety rules.",
+        ),
+    ] = False,
+    confirm_high_volume: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-high-volume",
+            help="Confirm batches or cumulative writes exceeding the 100-cell blast-radius cap.",
+        ),
+    ] = False,
+    confirm_aggregate_break: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-aggregate-break",
+            help="Confirm edits targeting aggregate-sensitive source columns.",
+        ),
+    ] = False,
+    confirm_injection_text: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-injection-text",
+            help="Confirm edits containing prompt-injection-like text.",
+        ),
+    ] = False,
     confirm_escalations: Annotated[
         bool,
         typer.Option(
             "--confirm-escalations",
-            help="Non-interactively confirm soft safety escalations such as aggregate-sensitive edits.",
+            help="Non-interactively confirm all soft safety escalations (deprecated blanket alias).",
         ),
     ] = False,
     trust_mined_constraints: Annotated[
@@ -565,6 +601,10 @@ def repair(
                 model=llm_model,
                 allow_pii=allow_pii,
                 confirm_pii=confirm_pii,
+                confirm_untrusted_write=confirm_untrusted_write,
+                confirm_high_volume=confirm_high_volume,
+                confirm_aggregate_break=confirm_aggregate_break,
+                confirm_injection_text=confirm_injection_text,
                 confirm_escalations=confirm_escalations,
                 allow_unproven_autoapply=allow_unproven_autoapply,
             )
@@ -619,6 +659,10 @@ def repair(
                 model=llm_model,
                 allow_pii=allow_pii,
                 confirm_pii=confirm_pii,
+                confirm_untrusted_write=confirm_untrusted_write,
+                confirm_high_volume=confirm_high_volume,
+                confirm_aggregate_break=confirm_aggregate_break,
+                confirm_injection_text=confirm_injection_text,
                 confirm_escalations=confirm_escalations,
                 allow_unproven_autoapply=allow_unproven_autoapply,
                 json_output=json_output,
@@ -686,6 +730,10 @@ def repair(
                 model=llm_model,
                 allow_pii=allow_pii,
                 confirm_pii=confirm_pii,
+                confirm_untrusted_write=confirm_untrusted_write,
+                confirm_high_volume=confirm_high_volume,
+                confirm_aggregate_break=confirm_aggregate_break,
+                confirm_injection_text=confirm_injection_text,
                 confirm_escalations=confirm_escalations,
                 interactive=apply,
                 allow_entity_consensus=allow_entity_consensus,

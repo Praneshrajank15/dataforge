@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3324,
-    "node_ids_sha256": "5ca47f6520b89cf53d5407aebec1eaba591b11f7fe2a271be22698509da70e72",
+    "node_id_count": 3327,
+    "node_ids_sha256": "ed736308b3c3cc1192aacb4d7c2d95507028ec98259821c8f668ad0f7608586f",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2215,6 +2215,9 @@
       "tests/unit/test_mandate_hardening.py::TestStage2ACryptographicAttestationHardening::test_malformed_pubkey_length_fails_closed_without_crashing",
       "tests/unit/test_mandate_hardening.py::TestStage2ACryptographicAttestationHardening::test_signature_stripping_rejected_when_pubkey_supplied",
       "tests/unit/test_mandate_hardening.py::TestStage2ACryptographicAttestationHardening::test_witness_rejects_bool_negative_and_duplicate_counts",
+      "tests/unit/test_mandate_hardening.py::TestStage2BConstitutionalSafetyAndGranularConfirmation::test_confirm_untrusted_write_preserves_volume_and_injection_guards",
+      "tests/unit/test_mandate_hardening.py::TestStage2BConstitutionalSafetyAndGranularConfirmation::test_coupled_gazetteer_retry_cannot_bypass_pii_denial",
+      "tests/unit/test_mandate_hardening.py::TestStage2BConstitutionalSafetyAndGranularConfirmation::test_stale_root_constitution_removed",
       "tests/unit/test_mcp_release_truth.py::test_mcp_readme_requires_inspector_smoke_before_agent_ready_claims",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_damage_figure_is_labelled_a_ceiling",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_no_premise_means_no_measurement_not_a_clean_bill",
@@ -3506,6 +3509,12 @@
     "M35-verifier-skips-gazetteer-tuple-mapping": [
       "tests/unit/test_future_ready_architecture.py"
     ],
+    "M36-gazetteer-coupled-safety-bypass": [
+      "tests/unit/test_mandate_hardening.py"
+    ],
+    "M37-verify-apply-granular-untrusted-flag": [
+      "tests/unit/test_mandate_hardening.py"
+    ],
     "A1-envelope-type-unchecked": [
       "tests/unit/test_attestation_vectors.py"
     ],
@@ -3605,7 +3614,7 @@
       "tests/property/test_no_corruption_invariant.py"
     ]
   },
-  "mutant_count": 66,
+  "mutant_count": 68,
   "mutant_test_paths": [
     "playground/web/scripts/audit_vocabulary.mjs",
     "scripts/ci/generate_domain_vocabulary.py",
@@ -3630,6 +3639,7 @@
     "tests/unit/test_joint_batch_soundness.py",
     "tests/unit/test_label_noise_certification.py",
     "tests/unit/test_legacy_journal_revert.py",
+    "tests/unit/test_mandate_hardening.py",
     "tests/unit/test_measure_on_my_table.py",
     "tests/unit/test_repairers.py",
     "tests/unit/test_safety_filter.py",

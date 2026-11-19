@@ -189,12 +189,42 @@ def verify_apply(
             help="Attribution recorded on the receipt and in the attestation's predicate.",
         ),
     ] = "external",
+    confirm_untrusted_write: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-untrusted-write",
+            help="Confirm ONLY the untrusted-origin write rule (NO_UNCONFIRMED_LLM_WRITE) while "
+            "keeping volume caps, aggregate guards, and prompt-injection checks active. Preferred "
+            "over the blanket --confirm-escalations alias.",
+        ),
+    ] = False,
+    confirm_high_volume: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-high-volume",
+            help="Confirm batches or cumulative writes exceeding the 100-cell blast-radius cap.",
+        ),
+    ] = False,
+    confirm_aggregate_break: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-aggregate-break",
+            help="Confirm writes targeting aggregate-sensitive source columns.",
+        ),
+    ] = False,
+    confirm_injection_text: Annotated[
+        bool,
+        typer.Option(
+            "--confirm-injection-text",
+            help="Confirm writes containing prompt-injection-like text.",
+        ),
+    ] = False,
     confirm_escalations: Annotated[
         bool,
         typer.Option(
             "--confirm-escalations",
-            help="Confirm the unconfirmed-write escalation that every external write raises. "
-            "Required for any external fix to apply.",
+            help="Deprecated blanket alias confirming all four soft escalation rules at once. "
+            "Prefer --confirm-untrusted-write.",
         ),
     ] = False,
     allow_unproven: Annotated[
@@ -279,6 +309,10 @@ def verify_apply(
                 schema=parsed_schema,
                 constraints=constraints_artifact,
                 proposer=proposer,
+                confirm_untrusted_write=confirm_untrusted_write,
+                confirm_high_volume=confirm_high_volume,
+                confirm_aggregate_break=confirm_aggregate_break,
+                confirm_injection_text=confirm_injection_text,
                 confirm_escalations=confirm_escalations,
                 allow_unproven_autoapply=allow_unproven,
                 gazetteer=resolved_gazetteer,
@@ -294,7 +328,12 @@ def verify_apply(
                     mode="apply" if apply else "dry_run",
                     schema=parsed_schema,
                     constraints=constraints_artifact,
+                    constraints_artifact_sha256=_constraints_sha256,
                     proposer=proposer,
+                    confirm_untrusted_write=confirm_untrusted_write,
+                    confirm_high_volume=confirm_high_volume,
+                    confirm_aggregate_break=confirm_aggregate_break,
+                    confirm_injection_text=confirm_injection_text,
                     confirm_escalations=confirm_escalations,
                     allow_unproven_autoapply=allow_unproven,
                     gazetteer=resolved_gazetteer,

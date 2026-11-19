@@ -54,7 +54,11 @@ from dataforge.safety import (
     check_table_conservation,
 )
 from dataforge.safety.cumulative import cumulative_write_permitted
-from dataforge.safety.disposition import evaluate_batch_disposition, outcome_for_batch
+from dataforge.safety.disposition import (
+    enforce_batch_disposition,
+    evaluate_batch_disposition,
+    outcome_for_batch,
+)
 from dataforge.schema_inference import (
     ConstraintReviewArtifact,
     infer_verification_schema,
@@ -422,6 +426,10 @@ class RepairPipelineRequest(BaseModel):
     model: str | None = None
     allow_pii: bool = False
     confirm_pii: bool = False
+    confirm_untrusted_write: bool = False
+    confirm_high_volume: bool = False
+    confirm_aggregate_break: bool = False
+    confirm_injection_text: bool = False
     confirm_escalations: bool = False
     allow_unproven_autoapply: bool = False
     require_declared_fds_for_autoapply: bool = False
@@ -730,6 +738,7 @@ def apply_transaction(
         allow_unproven_autoapply=allow_unproven_autoapply,
     )
     enforce_constraint_checkable_only(fixes)
+    enforce_batch_disposition(fixes, batch_context)
     resolved_path = path.resolve()
     with source_path_lock(resolved_path):
         current_bytes = resolved_path.read_bytes()
@@ -847,6 +856,10 @@ def propose_repairs(
     confirm_pii: bool,
     confirm_escalations: bool,
     interactive: bool,
+    confirm_untrusted_write: bool = False,
+    confirm_high_volume: bool = False,
+    confirm_aggregate_break: bool = False,
+    confirm_injection_text: bool = False,
     escalation_resolver: EscalationResolver | None = None,
     verification_schema: Schema | None = None,
     require_independent_agreement: bool = True,
@@ -886,6 +899,10 @@ def propose_repairs(
     safety_context = SafetyContext(
         allow_pii=allow_pii,
         confirm_pii=confirm_pii,
+        confirm_untrusted_write=confirm_untrusted_write,
+        confirm_high_volume=confirm_high_volume,
+        confirm_aggregate_break=confirm_aggregate_break,
+        confirm_injection_text=confirm_injection_text,
         confirm_escalations=confirm_escalations,
     )
 
@@ -1053,10 +1070,16 @@ def propose_repairs(
     if gazetteer is not None and pre_df is not None:
         coupled_by_key: dict[tuple[str, str], list[tuple[int, ProposedFix]]] = {}
         for idx, attempts in enumerate(attempt_groups):
-            if not attempts or attempts[-1].status == "accepted":
+            if not attempts or attempts[-1].status in {"accepted", "denied", "escalated"}:
                 continue
             for attempt in attempts:
-                if attempt.fix is not None and attempt.fix.provenance == "deterministic":
+                if (
+                    attempt.fix is not None
+                    and attempt.fix.provenance == "deterministic"
+                    and attempt.status in {"rejected", "unknown", "attempted_not_fixed"}
+                    and safety_filter.evaluate(attempt.fix, schema, safety_context).verdict
+                    == SafetyVerdict.ALLOW
+                ):
                     key = (attempt.fix.fix.column, attempt.fix.fix.new_value)
                     coupled_by_key.setdefault(key, []).append((idx, attempt.fix))
                     break
@@ -1979,6 +2002,10 @@ def run_repair_pipeline(
             model=request.model,
             allow_pii=request.allow_pii,
             confirm_pii=request.confirm_pii,
+            confirm_untrusted_write=request.confirm_untrusted_write,
+            confirm_high_volume=request.confirm_high_volume,
+            confirm_aggregate_break=request.confirm_aggregate_break,
+            confirm_injection_text=request.confirm_injection_text,
             confirm_escalations=request.confirm_escalations,
             interactive=request.interactive,
             verification_schema=verification_schema,
@@ -2099,10 +2126,19 @@ def run_repair_pipeline(
     )
     escalated_suggestions = _escalated_llm_suggestions(attempt_groups)
 
+    batch_safety_context = SafetyContext(
+        allow_pii=request.allow_pii,
+        confirm_pii=request.confirm_pii,
+        confirm_untrusted_write=request.confirm_untrusted_write,
+        confirm_high_volume=request.confirm_high_volume,
+        confirm_aggregate_break=request.confirm_aggregate_break,
+        confirm_injection_text=request.confirm_injection_text,
+        confirm_escalations=request.confirm_escalations,
+    )
     with repair_stage_span("safety_gate", fixes_count=len(accepted_fixes)):
         batch_disposition = evaluate_batch_disposition(
             accepted_fixes,
-            SafetyContext(confirm_escalations=request.confirm_escalations),
+            batch_safety_context,
         )
         batch_safety = SafetyResult(
             verdict=batch_disposition.verdict,
@@ -2141,7 +2177,7 @@ def run_repair_pipeline(
             source_bytes,
             covered_columns=covered_columns,
             allow_unproven_autoapply=request.allow_unproven_autoapply,
-            batch_context=SafetyContext(confirm_escalations=request.confirm_escalations),
+            batch_context=batch_safety_context,
         )
         post_sha256 = sha256_file(source_path)
         applied = True
@@ -2403,6 +2439,10 @@ class VerifyAndApplyRequest(BaseModel):
     constraints: ConstraintReviewArtifact | None = None
     constraints_artifact_sha256: str | None = None
     proposer: str = Field(default="external", min_length=1)
+    confirm_untrusted_write: bool = False
+    confirm_high_volume: bool = False
+    confirm_aggregate_break: bool = False
+    confirm_injection_text: bool = False
     confirm_escalations: bool = False
     allow_unproven_autoapply: bool = False
     require_independent_agreement: bool = True
@@ -2520,7 +2560,13 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
 
     safety_filter = SafetyFilter()
     verifier = SMTVerifier()
-    safety_context = SafetyContext(confirm_escalations=request.confirm_escalations)
+    safety_context = SafetyContext(
+        confirm_untrusted_write=request.confirm_untrusted_write,
+        confirm_high_volume=request.confirm_high_volume,
+        confirm_aggregate_break=request.confirm_aggregate_break,
+        confirm_injection_text=request.confirm_injection_text,
+        confirm_escalations=request.confirm_escalations,
+    )
 
     verified: list[ProposedFix] = []
     invalid_target: list[ProposedFix] = []

@@ -667,6 +667,8 @@ def dataforge_apply_repairs(
     mode: Literal["dry_run", "apply"],
     schema_path: str | None = None,
     gazetteer_path: str | None = None,
+    confirm_high_volume: bool = False,
+    confirm_escalations: bool = False,
 ) -> TxnReceipt:
     """Detect, verify, and optionally apply DataForge repairs to a CSV file.
 
@@ -697,6 +699,8 @@ def dataforge_apply_repairs(
             mode=mode,
             schema=_load_optional_schema(schema_path),
             allow_llm=False,
+            confirm_high_volume=confirm_high_volume,
+            confirm_escalations=confirm_escalations,
             gazetteer=_load_optional_gazetteer(gazetteer_path),
         )
     )
@@ -819,6 +823,9 @@ def dataforge_verify_and_apply(
     schema_path: str | None = None,
     proposer: str = "external",
     confirm: bool = False,
+    confirm_high_volume: bool = False,
+    confirm_aggregate_break: bool = False,
+    confirm_injection_text: bool = False,
     allow_unproven: bool = False,
     gazetteer_path: str | None = None,
 ) -> VerifyAndApplyReceipt:
@@ -865,7 +872,10 @@ def dataforge_verify_and_apply(
             mode=mode,
             schema=schema,
             proposer=proposer,
-            confirm_escalations=confirm,
+            confirm_untrusted_write=confirm,
+            confirm_high_volume=confirm_high_volume,
+            confirm_aggregate_break=confirm_aggregate_break,
+            confirm_injection_text=confirm_injection_text,
             allow_unproven_autoapply=allow_unproven,
             gazetteer=gazetteer,
         )
@@ -879,7 +889,10 @@ def dataforge_verify_and_apply(
                 mode=mode,
                 schema=schema,
                 proposer=proposer,
-                confirm_escalations=confirm,
+                confirm_untrusted_write=confirm,
+                confirm_high_volume=confirm_high_volume,
+                confirm_aggregate_break=confirm_aggregate_break,
+                confirm_injection_text=confirm_injection_text,
                 allow_unproven_autoapply=allow_unproven,
                 gazetteer=gazetteer,
             )

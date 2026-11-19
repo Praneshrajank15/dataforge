@@ -62,7 +62,6 @@ RUN pip install --no-cache-dir -r /build/requirements.txt
 COPY pyproject.toml /build/dataforge_src/pyproject.toml
 COPY README.md /build/dataforge_src/README.md
 COPY dataforge/ /build/dataforge_src/dataforge/
-COPY constitutions/ /build/dataforge_src/constitutions/
 RUN pip install --no-cache-dir /build/dataforge_src
 
 # ============================================================
@@ -73,12 +72,9 @@ FROM python:3.12-slim
 # Non-root user with UID 1000.
 RUN useradd -m -u 1000 user
 
-# Copy installed Python packages from builder
+# Copy installed Python packages from builder (includes packaged dataforge/safety/constitutions/)
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
-
-# Copy constitutions to the site-packages-relative path SafetyFilter expects.
-COPY --from=builder /build/dataforge_src/constitutions /usr/local/lib/python3.12/site-packages/constitutions
 
 # Copy application code
 COPY playground/api/app.py /home/user/app/app.py
