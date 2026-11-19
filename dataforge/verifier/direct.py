@@ -28,6 +28,7 @@ from dataforge.domain.vocabulary import (
     ENCODABLE_FLOAT_TYPES,
     ENCODABLE_INT_TYPES,
     ENCODABLE_STR_TYPES,
+    type_discriminates,
 )
 from dataforge.repairers.base import ProposedFix
 from dataforge.table import (
@@ -39,6 +40,7 @@ from dataforge.table import (
     set_cell_value,
 )
 from dataforge.verifier.result import VerificationResult, VerificationVerdict
+from dataforge.verifier.safe_regex import UnsafeRegexError, safe_fullmatch
 from dataforge.verifier.schema import Schema
 
 _INT_TYPES = ENCODABLE_INT_TYPES
@@ -146,57 +148,99 @@ class DirectVerifier:
             staged_targets[target] = fix.new_value
             set_cell_value(working_df, fix.row, fix.column, fix.new_value)
 
-        if len(fixes) > 1 and any(f.provenance != "deterministic" for f in fixes):
+        if any(f.provenance != "deterministic" for f in fixes):
             for proposed in fixes:
                 if proposed.provenance == "deterministic":
                     continue
+                col = proposed.fix.column
+                has_non_fd_strong = (
+                    type_discriminates(schema.column_type(col) or "")
+                    or bool(schema.accepted_values_for(col))
+                    or bool(schema.regex_constraints_for(col))
+                    or bool(schema.domain_bounds_for(col))
+                )
                 for fd in schema.functional_dependencies:
-                    is_dependent = proposed.fix.column == fd.dependent
-                    is_determinant = proposed.fix.column in fd.determinant
+                    if fd.reference_mapping:
+                        continue
+                    is_dependent = col == fd.dependent
+                    is_determinant = col in fd.determinant
                     if not (is_dependent or is_determinant):
                         continue
-                    if not all(col in columns for col in (*fd.determinant, fd.dependent)):
+                    if not all(c in columns for c in (*fd.determinant, fd.dependent)):
                         continue
                     try:
-                        key_source_df = working_df if is_dependent else df
-                        target_key = tuple(
+                        post_key = tuple(
                             _typed(
-                                cell_value(key_source_df, proposed.fix.row, col),
-                                _normalize_type(schema.column_type(col)),
+                                cell_value(working_df, proposed.fix.row, det_col),
+                                _normalize_type(schema.column_type(det_col)),
                             )
-                            for col in fd.determinant
+                            for det_col in fd.determinant
                         )
-                        pre_group_rows = [
+                        unmodified_post_peers = [
                             r
                             for r in range(total_rows)
-                            if tuple(
-                                _typed(
-                                    cell_value(df, r, col),
-                                    _normalize_type(schema.column_type(col)),
-                                )
-                                for col in fd.determinant
+                            if r != proposed.fix.row
+                            and not any(
+                                (r, c) in staged_targets for c in (*fd.determinant, fd.dependent)
                             )
-                            == target_key
+                            and tuple(
+                                _typed(
+                                    cell_value(working_df, r, det_col),
+                                    _normalize_type(schema.column_type(det_col)),
+                                )
+                                for det_col in fd.determinant
+                            )
+                            == post_key
                         ]
+                        if (is_dependent or not has_non_fd_strong) and not unmodified_post_peers:
+                            det_label = "+".join(fd.determinant)
+                            return _reject(
+                                f"Untrusted edit to functional dependency "
+                                f"{list(fd.determinant)} -> '{fd.dependent}' has no unmodified "
+                                "peer witness row in its post-fix determinant group.",
+                                (f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}",),
+                            )
+                        if len(fixes) > 1:
+                            key_source_df = working_df if is_dependent else df
+                            target_key = tuple(
+                                _typed(
+                                    cell_value(key_source_df, proposed.fix.row, det_col),
+                                    _normalize_type(schema.column_type(det_col)),
+                                )
+                                for det_col in fd.determinant
+                            )
+                            pre_group_rows = [
+                                r
+                                for r in range(total_rows)
+                                if tuple(
+                                    _typed(
+                                        cell_value(df, r, det_col),
+                                        _normalize_type(schema.column_type(det_col)),
+                                    )
+                                    for det_col in fd.determinant
+                                )
+                                == target_key
+                            ]
+                            min_group_size = 1 if is_dependent else 2
+                            touched_in_group = {
+                                r
+                                for r in pre_group_rows
+                                if any(
+                                    (r, c) in staged_targets
+                                    for c in (*fd.determinant, fd.dependent)
+                                )
+                            }
+                            if len(pre_group_rows) >= min_group_size and len(
+                                touched_in_group
+                            ) == len(pre_group_rows):
+                                det_label = "+".join(fd.determinant)
+                                return _reject(
+                                    f"Untrusted batch overwrites all rows in functional dependency "
+                                    f"{list(fd.determinant)} -> '{fd.dependent}' without an unmodified witness row.",
+                                    (f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}",),
+                                )
                     except (TypeError, ValueError):
                         continue
-                    min_group_size = 1 if is_dependent else 2
-                    touched_in_group = {
-                        r
-                        for r in pre_group_rows
-                        if any(
-                            (r, col) in staged_targets for col in (*fd.determinant, fd.dependent)
-                        )
-                    }
-                    if len(pre_group_rows) >= min_group_size and len(touched_in_group) == len(
-                        pre_group_rows
-                    ):
-                        det_label = "+".join(fd.determinant)
-                        return _reject(
-                            f"Untrusted batch overwrites all rows in functional dependency "
-                            f"{list(fd.determinant)} -> '{fd.dependent}' without an unmodified witness row.",
-                            (f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}",),
-                        )
 
         for proposed in fixes:
             result = self._verify_fix(working_df, schema, proposed)
@@ -301,9 +345,9 @@ class DirectVerifier:
         # REGEX: candidate string must fully match the declared pattern.
         for regex_rule in schema.regex_constraints_for(column):
             try:
-                matches = re.fullmatch(regex_rule.pattern, new_value) is not None
-            except re.error as exc:
-                return _unknown(f"Invalid regex constraint for column '{column}': {exc}")
+                matches = safe_fullmatch(regex_rule.pattern, new_value)
+            except (re.error, UnsafeRegexError) as exc:
+                return _unknown(f"Invalid or unsafe regex constraint for column '{column}': {exc}")
             if not matches:
                 return _reject(
                     f"Value for column '{column}' does not match the required pattern.",
@@ -344,25 +388,30 @@ class DirectVerifier:
             if fd.reference_mapping:
                 ref_map = fd.reference_map()
                 raw_det_tuple = tuple(read(fix.row, det).strip() for det in fd.determinant)
-                if all(part != "" for part in raw_det_tuple):
-                    expected_ref_raw = ref_map.get(raw_det_tuple)
-                    label = "+".join(fd.determinant)
-                    if expected_ref_raw is None:
-                        return _reject(
-                            f"Functional dependency {label} -> {fd.dependent} reference key not found.",
-                            (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
-                        )
-                    try:
-                        expected_ref_typed = _typed(expected_ref_raw, dep_type)
-                    except (TypeError, ValueError):
-                        return _unknown(
-                            f"Could not encode reference value for column '{fd.dependent}' as type '{dep_type}'."
-                        )
-                    if candidate_dep != expected_ref_typed:
-                        return _reject(
-                            f"Functional dependency {label} -> {fd.dependent} violated against reference mapping.",
-                            (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
-                        )
+                label = "+".join(fd.determinant)
+                if any(part == "" for part in raw_det_tuple):
+                    return _reject(
+                        f"Functional dependency {label} -> {fd.dependent} requires a non-empty "
+                        "determinant key for reference mapping.",
+                        (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                    )
+                expected_ref_raw = ref_map.get(raw_det_tuple)
+                if expected_ref_raw is None:
+                    return _reject(
+                        f"Functional dependency {label} -> {fd.dependent} reference key not found.",
+                        (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                    )
+                try:
+                    expected_ref_typed = _typed(expected_ref_raw, dep_type)
+                except (TypeError, ValueError):
+                    return _unknown(
+                        f"Could not encode reference value for column '{fd.dependent}' as type '{dep_type}'."
+                    )
+                if candidate_dep != expected_ref_typed:
+                    return _reject(
+                        f"Functional dependency {label} -> {fd.dependent} violated against reference mapping.",
+                        (f"fd::{label}::{fd.dependent}::row::{fix.row}",),
+                    )
             for index in range(row_count(df)):
                 if index == fix.row:
                     continue

@@ -177,6 +177,9 @@ function namedByConstraintKindFromPremise(premise: Record<string, unknown>): Map
         if (typeof rule.dependent !== "string" || rule.dependent.length === 0) {
           throw `premise.${field} rule has an invalid dependent`;
         }
+        if (determinant.includes(rule.dependent)) {
+          throw `premise.${field} rule is a trivial self-dependency (${rule.dependent} in determinant)`;
+        }
         if ("reference_mapping" in rule) {
           const refMap = rule.reference_mapping;
           if (!Array.isArray(refMap) || refMap.length === 0) {

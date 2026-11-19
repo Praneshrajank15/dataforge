@@ -265,24 +265,37 @@ class VerifiedActionExecutor:
         verifier_result: Any
         cumulative = False
         if self._schema is not None:
-            verifier_result = differential_verify(self._df, [proposed], self._schema)
-            if verifier_result.verdict == VerificationVerdict.ACCEPT and self._staged:
+            if self._staged:
                 cumulative = True
                 verifier_result = differential_verify(
                     self._initial_df, [*self._staged, proposed], self._schema
                 )
+                if verifier_result.verdict == VerificationVerdict.ACCEPT:
+                    cumulative = False
+                    verifier_result = differential_verify(self._df, [proposed], self._schema)
+            else:
+                verifier_result = differential_verify(self._df, [proposed], self._schema)
         else:
-            verifier_result = self._verifier.verify(
-                self._df,
-                [proposed],
-                None,
-                verification_schema=self._verification_schema(),
-            )
-            if verifier_result.verdict == VerificationVerdict.ACCEPT and self._staged:
+            if self._staged:
                 cumulative = True
                 verifier_result = self._verifier.verify(
                     self._initial_df,
                     [*self._staged, proposed],
+                    None,
+                    verification_schema=self._verification_schema(),
+                )
+                if verifier_result.verdict == VerificationVerdict.ACCEPT:
+                    cumulative = False
+                    verifier_result = self._verifier.verify(
+                        self._df,
+                        [proposed],
+                        None,
+                        verification_schema=self._verification_schema(),
+                    )
+            else:
+                verifier_result = self._verifier.verify(
+                    self._df,
+                    [proposed],
                     None,
                     verification_schema=self._verification_schema(),
                 )
@@ -328,13 +341,23 @@ class VerifiedActionExecutor:
             return ActionOutcome(
                 "PATTERN_MATCH", f"PATTERN_MATCH: column {action.column!r} not found."
             )
+        from dataforge.verifier.safe_regex import (
+            MAX_REGEX_SUBJECT_LENGTH,
+            UnsafeRegexError,
+            compile_safe_regex,
+        )
+
         try:
-            pattern = re.compile(action.pattern)
-        except re.error as exc:
-            return ActionOutcome("PATTERN_MATCH", f"PATTERN_MATCH: invalid regex ({exc}).")
+            pattern = compile_safe_regex(action.pattern)
+        except (re.error, UnsafeRegexError) as exc:
+            return ActionOutcome("PATTERN_MATCH", f"PATTERN_MATCH: invalid or unsafe regex ({exc}).")
         hits: list[int] = []
         for i, value in enumerate(column_values(self._df, action.column)):
-            matched = bool(pattern.fullmatch(str(value)))
+            text = str(value)
+            if len(text) > MAX_REGEX_SUBJECT_LENGTH:
+                matched = False
+            else:
+                matched = bool(pattern.fullmatch(text))
             if matched == action.expect_match:
                 hits.append(i)
         label = "matching" if action.expect_match else "non-matching"

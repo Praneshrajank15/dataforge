@@ -986,5 +986,12 @@
     "regression_tests": [
       "tests/regression/test_env.py"
     ]
+  },
+  "dataforge/verifier/safe_regex.py": {
+    "direct_tests": [
+      "tests/unit/test_mandate_hardening.py",
+      "tests/unit/test_smt_verifier.py",
+      "tests/unit/test_direct_verifier.py"
+    ]
   }
 }

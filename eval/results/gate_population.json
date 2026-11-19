@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3336,
-    "node_ids_sha256": "f445d058c133b7c7e313c5b619f9a99e588e22fab1b9a04196058095e322228e",
+    "node_id_count": 3342,
+    "node_ids_sha256": "5b0fb9f563a178dfeae488fcc8e17b55fe49cc2313eb50390ac5ad8409b7471f",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2227,6 +2227,12 @@
       "tests/unit/test_mandate_hardening.py::TestStage3ALosslessPolyglotAndCertificate::test_jsonl_mutation_preserves_native_types_sparse_keys_and_reverify",
       "tests/unit/test_mandate_hardening.py::TestStage3ALosslessPolyglotAndCertificate::test_parquet_mutation_preserves_arrow_types_nulls_and_reverify",
       "tests/unit/test_mandate_hardening.py::TestStage3ALosslessPolyglotAndCertificate::test_reverify_rejects_proven_claim_on_uncovered_column_with_non_none_schema",
+      "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_blank_determinant_refmap_bypass_and_uncoercible_refmap",
+      "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_cross_invocation_two_call_fd_evacuation_blocked",
+      "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_dbt_parent_leak_column_name_sql_types_and_null_reference_domain",
+      "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_redos_patterns_fail_closed_fast_in_both_verifiers",
+      "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_trivial_self_fd_rejected_by_schema_and_premise",
+      "tests/unit/test_mandate_hardening.py::TestStage3BVerifierSoundnessReDoSAndIntegrations::test_z3_symbol_collision_and_duplicate_constraint_labels_fixed",
       "tests/unit/test_mcp_release_truth.py::test_mcp_readme_requires_inspector_smoke_before_agent_ready_claims",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_damage_figure_is_labelled_a_ceiling",
       "tests/unit/test_measure_on_my_table.py::TestCountsAndRates::test_no_premise_means_no_measurement_not_a_clean_bill",
@@ -3524,6 +3530,12 @@
     "M37-verify-apply-granular-untrusted-flag": [
       "tests/unit/test_mandate_hardening.py"
     ],
+    "M38-fd-unwitnessed-post-peer-guard": [
+      "tests/unit/test_mandate_hardening.py"
+    ],
+    "M39-blank-determinant-refmap-bypass": [
+      "tests/unit/test_mandate_hardening.py"
+    ],
     "A1-envelope-type-unchecked": [
       "tests/unit/test_attestation_vectors.py"
     ],
@@ -3623,7 +3635,7 @@
       "tests/property/test_no_corruption_invariant.py"
     ]
   },
-  "mutant_count": 68,
+  "mutant_count": 70,
   "mutant_test_paths": [
     "playground/web/scripts/audit_vocabulary.mjs",
     "scripts/ci/generate_domain_vocabulary.py",

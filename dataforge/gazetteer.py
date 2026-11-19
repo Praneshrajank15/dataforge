@@ -104,10 +104,14 @@ class ReferenceGazetteer:
             missing = [col for col in (*keys, *vals) if col not in record]
             if missing:
                 raise ValueError(f"Gazetteer record {idx} is missing required columns: {missing}")
-            key_tuple = tuple(str(record[col]).strip() for col in keys)
+            key_tuple = tuple(
+                ("" if record[col] is None else str(record[col])).strip() for col in keys
+            )
             if any(part == "" for part in key_tuple):
                 continue
-            val_map = {col: str(record[col]).strip() for col in vals}
+            val_map = {
+                col: ("" if record[col] is None else str(record[col])).strip() for col in vals
+            }
             existing = table.get(key_tuple)
             if existing is not None and existing != val_map:
                 raise GazetteerConflictError(
@@ -151,7 +155,7 @@ class ReferenceGazetteer:
             fieldnames = [str(f).strip() for f in tbl.columns if str(f).strip()]
             records = tbl.to_dict(orient="records")
         else:
-            with csv_path.open("r", encoding="utf-8", newline="") as handle:
+            with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
                 reader = csv.DictReader(handle)
                 fieldnames = [str(f).strip() for f in (reader.fieldnames or []) if str(f).strip()]
                 records = list(reader)

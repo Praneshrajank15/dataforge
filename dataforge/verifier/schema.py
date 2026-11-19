@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import replace
@@ -23,6 +24,13 @@ class FunctionalDependency:
     determinant: tuple[str, ...] = Field(min_length=1)
     dependent: str = Field(min_length=1)
     reference_mapping: tuple[tuple[tuple[str, ...], str], ...] = Field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        if self.dependent in self.determinant:
+            raise ValueError(
+                f"Trivial functional dependency rejected: dependent {self.dependent!r} "
+                f"cannot appear in determinant {list(self.determinant)!r}."
+            )
 
     def reference_map(self) -> dict[tuple[str, ...], str]:
         """Return the external reference lookup map when present."""
@@ -137,6 +145,14 @@ def _lookup_reference_table(
     return None
 
 
+def _is_non_empty_reference_value(raw: object) -> bool:
+    if raw is None:
+        return False
+    if isinstance(raw, float) and math.isnan(raw):
+        return False
+    return str(raw).strip() != ""
+
+
 def _extract_reference_column_domain(
     ref_source: Any,
     reference_column: str,
@@ -150,7 +166,7 @@ def _extract_reference_column_domain(
             for row in table_obj
             if isinstance(row, Mapping)
             and reference_column in row
-            and str(row[reference_column]).strip() != ""
+            and _is_non_empty_reference_value(row[reference_column])
         }
         return tuple(sorted(values))
     if reference_column not in set(column_names(table_obj)):
@@ -161,7 +177,7 @@ def _extract_reference_column_domain(
     values = {
         str(val).strip()
         for val in column_values(table_obj, reference_column)
-        if str(val).strip() != ""
+        if _is_non_empty_reference_value(val)
     }
     return tuple(sorted(values))
 
@@ -189,7 +205,13 @@ def resolve_schema_relationships(
         if ref_source is None:
             continue
         allowed = _extract_reference_column_domain(ref_source, rel.reference_column)
-        if allowed and (rel.column, allowed) not in existing_pairs:
+        if not allowed:
+            raise ValueError(
+                f"Reference table {rel.reference!r} column {rel.reference_column!r} contains "
+                f"zero non-empty values; refusing to silently drop foreign-key constraint on "
+                f"{rel.column!r}."
+            )
+        if (rel.column, allowed) not in existing_pairs:
             accepted.append(AcceptedValues(column=rel.column, values=allowed))
             existing_pairs.add((rel.column, allowed))
     if len(accepted) == len(schema.accepted_values):

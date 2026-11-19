@@ -120,27 +120,66 @@ class TestReferenceGazetteer:
     def test_untrusted_coupled_batch_cannot_use_prior_verified_fix_as_false_witness(
         self, tmp_path: Path
     ) -> None:
-        """Defect 1B pin (M28): a singleton-group fix that passes the single-row loop
-        must not act as an 'unmodified' witness row on working_df to promote a coupled
-        untrusted batch into the same determinant group."""
-        from dataforge.detectors.base import FunctionalDependency, Schema
+        """Defect 1B pin (M28): a prior verified fix that mutates working_df must not
+        act as an 'unmodified' witness row to promote a coupled untrusted batch into the
+        same determinant group; and an unwitnessed singleton FD rewrite is rejected outright."""
+        from dataforge.detectors.base import FunctionalDependency, RegexConstraint, Schema
 
+        # 1. Pure FD: even the singleton row 0 rewrite is rejected without a peer witness.
+        singleton_csv = tmp_path / "singleton_smuggle.csv"
+        singleton_csv.write_text(
+            "id,zip,city\n1,35233,BIRMINGHAM\n2,99999,FAKECITY\n3,88888,FAKECITY\n",
+            encoding="utf-8",
+        )
+        fd_only = Schema(
+            columns={"id": "str", "zip": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+        )
+        singleton_res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=singleton_csv,
+                fixes=[
+                    ExternalFix(row=1, column="zip", new_value="35233"),
+                    ExternalFix(row=2, column="zip", new_value="35233"),
+                    ExternalFix(row=0, column="city", new_value="FAKECITY"),
+                ],
+                mode="dry_run",
+                schema=fd_only,
+                proposer="untrusted_caller",
+                confirm_escalations=True,
+            )
+        )
+        assert singleton_res.receipt.fixes_count == 0
+        assert len(singleton_res.receipt.suggested_fixes) == 3
+
+        # 2. M28 pin: coupled multi-row promotion must verify [*verified, *group] against
+        # pre-batch df, not group against mutated working_df. Rows 0 and 2 start in multi-row
+        # group zip=60601; Fixes 2 & 3 pass single-row (clearing zip=99999 and evacuating row 2
+        # out of 60601 on working_df), so verifying group=[row 0->99999, row 1->99999] against
+        # working_df would falsely see row 0 as a singleton and accept, whereas joint
+        # verification against pre-batch df detects complete evacuation of group 60601.
         csv_path = tmp_path / "witness_smuggle.csv"
         csv_path.write_text(
-            "id,zip,city\n1,35233,BIRMINGHAM\n2,99999,FAKECITY\n3,88888,FAKECITY\n",
+            "id,zip,city\n"
+            "1,60601,CHICAGO\n"
+            "2,55555,CHICAGO\n"
+            "3,60601,CHICAGO\n"
+            "4,99999,OTHER\n",
             encoding="utf-8",
         )
         schema = Schema(
             columns={"id": "str", "zip": "str", "city": "str"},
             functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+            regex_constraints=(RegexConstraint(column="zip", pattern=r"^\d{5}$"),),
         )
         result = verify_and_apply(
             VerifyAndApplyRequest(
                 source_path=csv_path,
                 fixes=[
-                    ExternalFix(row=1, column="zip", new_value="35233"),
-                    ExternalFix(row=2, column="zip", new_value="35233"),
-                    ExternalFix(row=0, column="city", new_value="FAKECITY"),
+                    ExternalFix(row=0, column="zip", new_value="99999"),
+                    ExternalFix(row=1, column="zip", new_value="99999"),
+                    ExternalFix(row=3, column="zip", new_value="77777"),
+                    ExternalFix(row=2, column="zip", new_value="88888"),
                 ],
                 mode="dry_run",
                 schema=schema,
@@ -148,9 +187,7 @@ class TestReferenceGazetteer:
                 confirm_escalations=True,
             )
         )
-        # Fix 0 and Fix 1 must NOT be promoted via coupled batch verification using
-        # Fix 2's mutated working_df cell as a fake witness.
-        assert result.receipt.fixes_count == 1
+        assert result.receipt.fixes_count == 2
         assert len(result.receipt.suggested_fixes) == 2
 
     def test_cli_repair_and_verify_apply_accept_gazetteer(self, tmp_path: Path) -> None:
@@ -218,6 +255,6 @@ class TestReferenceGazetteer:
         )
         assert res.receipt.applied is True
         assert res.receipt.fixes_count == 2
-        assert all(c.row != 2 for c in res.candidates)
+        assert all(f.row != 2 for f in res.fixes)
         repaired = pd.read_csv(dirty_csv, dtype=str)
         assert list(repaired["city"]) == ["BIRMINGHAM", "BIRMINGHAM", "BIRMINGHAM"]

@@ -2625,7 +2625,7 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
             external,
             old_value=current,
             proposer=request.proposer,
-            df=df,
+            df=working_df,
             gazetteer=request.gazetteer,
         )
         preferred = safety_filter.choose_preferred([candidate], effective_schema, safety_context)

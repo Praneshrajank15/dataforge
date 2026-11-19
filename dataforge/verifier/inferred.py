@@ -27,6 +27,7 @@ import re
 
 from dataforge.domain.vocabulary import ENCODABLE_FLOAT_TYPES, ENCODABLE_INT_TYPES
 from dataforge.table import TableLike, cell_value, column_names, row_count
+from dataforge.verifier.safe_regex import UnsafeRegexError, safe_fullmatch
 from dataforge.verifier.schema import DomainBound, Schema
 
 _INT_RE = re.compile(r"^[+-]?\d+$")
@@ -96,7 +97,9 @@ def domain_violation(value: str, bound: DomainBound) -> str | None:
 def regex_violation(value: str, pattern: str) -> str | None:
     """Return a reason if ``value`` does not match ``pattern``."""
     try:
-        matches = re.fullmatch(pattern, value) is not None
+        matches = safe_fullmatch(pattern, value)
+    except UnsafeRegexError as exc:
+        return f"unsafe regex pattern {pattern!r}: {exc}"
     except re.error:
         return None
     if not matches:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -29,7 +30,11 @@ from z3 import (  # type: ignore[import-untyped]
     unsat,
 )
 
-from dataforge.domain.vocabulary import ENCODABLE_FLOAT_TYPES, ENCODABLE_INT_TYPES
+from dataforge.domain.vocabulary import (
+    ENCODABLE_FLOAT_TYPES,
+    ENCODABLE_INT_TYPES,
+    type_discriminates,
+)
 from dataforge.fd_index import DeterminantGroupIndex
 from dataforge.repairers.base import ProposedFix
 from dataforge.table import (
@@ -44,6 +49,7 @@ from dataforge.table import (
 from dataforge.verifier.explain import explain_unsat_core
 from dataforge.verifier.inferred import inferred_value_violation
 from dataforge.verifier.result import VerificationResult, VerificationVerdict
+from dataforge.verifier.safe_regex import UnsafeRegexError, safe_fullmatch
 from dataforge.verifier.schema import DomainBound, FunctionalDependency, Schema
 
 Z3ExprFactory = Callable[[Any], Any]
@@ -403,6 +409,7 @@ class SchemaToSMT:
 
         solver = Solver()
         solver.set(timeout=self._timeout_ms, unsat_core=True)
+        used_labels: set[str] = set()
 
         try:
             self._add_value_assignments(solver, encodings, proposed_fix, sorted(relevant_rows))
@@ -424,13 +431,16 @@ class SchemaToSMT:
             if schema_column == column
         ):
             if column_name in self._schema.not_null_columns:
-                self._track_not_null(solver, encodings[column_name], proposed_fix)
+                self._track_not_null(
+                    solver, encodings[column_name], proposed_fix, used_labels=used_labels
+                )
             if column_name in self._schema.primary_key_columns:
                 self._track_not_null(
                     solver,
                     encodings[column_name],
                     proposed_fix,
                     label_prefix="primary_key_not_null",
+                    used_labels=used_labels,
                 )
                 self._track_unique(
                     solver,
@@ -438,9 +448,16 @@ class SchemaToSMT:
                     proposed_fix,
                     unique_peers,
                     label_prefix="primary_key_unique",
+                    used_labels=used_labels,
                 )
             if column_name in self._schema.unique_columns:
-                self._track_unique(solver, encodings[column_name], proposed_fix, unique_peers)
+                self._track_unique(
+                    solver,
+                    encodings[column_name],
+                    proposed_fix,
+                    unique_peers,
+                    used_labels=used_labels,
+                )
             for rule in self._schema.accepted_values_for(column_name):
                 try:
                     self._track_accepted_values(
@@ -448,6 +465,7 @@ class SchemaToSMT:
                         encodings[column_name],
                         proposed_fix,
                         rule.values,
+                        used_labels=used_labels,
                     )
                 except ValueError as exc:
                     return VerificationResult(
@@ -459,10 +477,25 @@ class SchemaToSMT:
                 return regex_result
 
         for bound in self._schema.domain_bounds_for(column):
-            self._track_domain_bound(solver, encodings[column], proposed_fix, bound)
+            self._track_domain_bound(
+                solver, encodings[column], proposed_fix, bound, used_labels=used_labels
+            )
 
         for fd in relevant_fds:
-            self._track_fd_constraint(solver, encodings, proposed_fix, fd, fd_peers[fd])
+            try:
+                self._track_fd_constraint(
+                    solver,
+                    encodings,
+                    proposed_fix,
+                    fd,
+                    fd_peers[fd],
+                    used_labels=used_labels,
+                )
+            except ValueError as exc:
+                return VerificationResult(
+                    verdict=VerificationVerdict.UNKNOWN,
+                    reason=str(exc),
+                )
 
         started = time.perf_counter()
         result = solver.check()
@@ -515,9 +548,24 @@ class SchemaToSMT:
             reason="Solver returned an unrecognized status.",
         )
 
+    @staticmethod
+    def _unique_label(base: str, used_labels: set[str] | None) -> Any:
+        """Allocate a distinct Z3 tracked Bool label, avoiding duplicate-name Z3Exceptions."""
+        if used_labels is None:
+            return Bool(base)
+        name = base
+        suffix = 2
+        while name in used_labels:
+            name = f"{base}::#{suffix}"
+            suffix += 1
+        used_labels.add(name)
+        return Bool(name)
+
     def _build_column_encoding(self, column: str) -> _ColumnEncoding:
         column_type = (self._schema.column_type(column) or "str").strip().lower()
-        function_name = f"col_{column.replace(' ', '_')}"
+        # Collision-free Z3 function symbol (prevents `"a b"` and `"a_b"` from aliasing).
+        digest = hashlib.sha256(column.encode("utf-8")).hexdigest()[:16]
+        function_name = f"col_{digest}"
         if column_type in ENCODABLE_INT_TYPES:
             return _ColumnEncoding(
                 name=column,
@@ -580,6 +628,8 @@ class SchemaToSMT:
         encoding: _ColumnEncoding,
         proposed_fix: ProposedFix,
         bound: DomainBound,
+        *,
+        used_labels: set[str] | None = None,
     ) -> None:
         if encoding.column_type in {"str", "string"}:
             row_expr = RealVal(str(_parse_finite_decimal(proposed_fix.fix.new_value)))
@@ -588,12 +638,16 @@ class SchemaToSMT:
         else:
             row_expr = encoding.function(IntVal(proposed_fix.fix.row))
         if bound.min_value is not None:
-            label = Bool(f"domain::{bound.column}::min::row::{proposed_fix.fix.row}")
+            label = self._unique_label(
+                f"domain::{bound.column}::min::row::{proposed_fix.fix.row}", used_labels
+            )
             threshold = RealVal(str(_parse_finite_decimal(bound.min_value)))
             formula = row_expr >= threshold if bound.inclusive_min else row_expr > threshold
             solver.assert_and_track(formula, label)
         if bound.max_value is not None:
-            label = Bool(f"domain::{bound.column}::max::row::{proposed_fix.fix.row}")
+            label = self._unique_label(
+                f"domain::{bound.column}::max::row::{proposed_fix.fix.row}", used_labels
+            )
             threshold = RealVal(str(_parse_finite_decimal(bound.max_value)))
             formula = row_expr <= threshold if bound.inclusive_max else row_expr < threshold
             solver.assert_and_track(formula, label)
@@ -605,11 +659,14 @@ class SchemaToSMT:
         proposed_fix: ProposedFix,
         *,
         label_prefix: str = "not_null",
+        used_labels: set[str] | None = None,
     ) -> None:
         """Track a non-empty value constraint for the candidate cell."""
         if encoding.column_type not in {"str", "string"}:
             return
-        label = Bool(f"{label_prefix}::{encoding.name}::row::{proposed_fix.fix.row}")
+        label = self._unique_label(
+            f"{label_prefix}::{encoding.name}::row::{proposed_fix.fix.row}", used_labels
+        )
         row_expr = encoding.function(IntVal(proposed_fix.fix.row))
         empty_value = encoding.value_factory("")
         solver.assert_and_track(row_expr != empty_value, label)
@@ -622,6 +679,7 @@ class SchemaToSMT:
         peer_rows: list[int],
         *,
         label_prefix: str = "unique",
+        used_labels: set[str] | None = None,
     ) -> None:
         """Track that the candidate value differs from every row that already holds it.
 
@@ -635,7 +693,9 @@ class SchemaToSMT:
             return
         candidate_expr = encoding.function(IntVal(proposed_fix.fix.row))
         other_rows = [encoding.function(IntVal(index)) != candidate_expr for index in peer_rows]
-        label = Bool(f"{label_prefix}::{encoding.name}::row::{proposed_fix.fix.row}")
+        label = self._unique_label(
+            f"{label_prefix}::{encoding.name}::row::{proposed_fix.fix.row}", used_labels
+        )
         solver.assert_and_track(And(*other_rows), label)
 
     def _track_accepted_values(
@@ -644,6 +704,8 @@ class SchemaToSMT:
         encoding: _ColumnEncoding,
         proposed_fix: ProposedFix,
         values: tuple[str, ...],
+        *,
+        used_labels: set[str] | None = None,
     ) -> None:
         """Track that the candidate value belongs to a closed allowed set."""
         if not values:
@@ -656,7 +718,9 @@ class SchemaToSMT:
                 f"Could not encode accepted values for column '{encoding.name}' "
                 f"as type '{encoding.column_type}'."
             ) from exc
-        label = Bool(f"accepted_values::{encoding.name}::row::{proposed_fix.fix.row}")
+        label = self._unique_label(
+            f"accepted_values::{encoding.name}::row::{proposed_fix.fix.row}", used_labels
+        )
         solver.assert_and_track(Or(*allowed), label)
 
     def _check_regex_constraints(
@@ -669,11 +733,11 @@ class SchemaToSMT:
             return None
         for rule in self._schema.regex_constraints_for(column):
             try:
-                matches = re.fullmatch(rule.pattern, proposed_fix.fix.new_value) is not None
-            except re.error as exc:
+                matches = safe_fullmatch(rule.pattern, proposed_fix.fix.new_value)
+            except (re.error, UnsafeRegexError) as exc:
                 return VerificationResult(
                     verdict=VerificationVerdict.UNKNOWN,
-                    reason=f"Invalid regex constraint for column '{column}': {exc}",
+                    reason=f"Invalid or unsafe regex constraint for column '{column}': {exc}",
                 )
             if not matches:
                 label = f"regex::{column}::row::{proposed_fix.fix.row}"
@@ -691,6 +755,8 @@ class SchemaToSMT:
         proposed_fix: ProposedFix,
         fd: FunctionalDependency,
         peer_rows: list[int],
+        *,
+        used_labels: set[str] | None = None,
     ) -> None:
         """Track the FD over its determinant group, expanded rather than quantified.
 
@@ -717,13 +783,21 @@ class SchemaToSMT:
                 self._post_fix_value(proposed_fix.fix.row, col, proposed_fix).strip()
                 for col in fd.determinant
             )
-            if all(part != "" for part in raw_det_tuple):
+            dep_expr = encodings[fd.dependent].function(candidate_row)
+            if any(part == "" for part in raw_det_tuple):
+                clauses.append(dep_expr != dep_expr)
+            else:
                 expected_ref_raw = ref_map.get(raw_det_tuple)
-                dep_expr = encodings[fd.dependent].function(candidate_row)
                 if expected_ref_raw is None:
                     clauses.append(dep_expr != dep_expr)
                 else:
-                    expected_z3 = encodings[fd.dependent].value_factory(expected_ref_raw)
+                    try:
+                        expected_z3 = encodings[fd.dependent].value_factory(expected_ref_raw)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(
+                            f"Could not encode reference value '{expected_ref_raw}' for column "
+                            f"'{fd.dependent}' as type '{encodings[fd.dependent].column_type}'."
+                        ) from exc
                     clauses.append(dep_expr == expected_z3)
         for index in peer_rows:
             other_row = IntVal(index)
@@ -740,7 +814,10 @@ class SchemaToSMT:
         if not clauses:
             return
         determinant_label = "+".join(fd.determinant)
-        label = Bool(f"fd::{determinant_label}::{fd.dependent}::row::{proposed_fix.fix.row}")
+        label = self._unique_label(
+            f"fd::{determinant_label}::{fd.dependent}::row::{proposed_fix.fix.row}",
+            used_labels,
+        )
         solver.assert_and_track(And(*clauses), label)
 
 
@@ -816,58 +893,106 @@ class SMTVerifier:
             set_cell_value(working_df, fix.row, fix.column, fix.new_value)
 
         verifier = SchemaToSMT(schema, working_df)
-        if len(fixes) > 1 and any(f.provenance != "deterministic" for f in fixes):
+        if any(f.provenance != "deterministic" for f in fixes):
             for proposed in fixes:
                 if proposed.provenance == "deterministic":
                     continue
+                col = proposed.fix.column
+                has_non_fd_strong = (
+                    type_discriminates(schema.column_type(col) or "")
+                    or bool(schema.accepted_values_for(col))
+                    or bool(schema.regex_constraints_for(col))
+                    or bool(schema.domain_bounds_for(col))
+                )
                 for fd in schema.functional_dependencies:
-                    is_dependent = proposed.fix.column == fd.dependent
-                    is_determinant = proposed.fix.column in fd.determinant
+                    if fd.reference_mapping:
+                        continue
+                    is_dependent = col == fd.dependent
+                    is_determinant = col in fd.determinant
                     if not (is_dependent or is_determinant):
                         continue
-                    if not all(col in columns for col in (*fd.determinant, fd.dependent)):
+                    if not all(c in columns for c in (*fd.determinant, fd.dependent)):
                         continue
                     try:
-                        key_source_df = working_df if is_dependent else df
-                        target_key = tuple(
+                        # Single- and multi-fix post-group unmodified peer witness requirement:
+                        # an untrusted edit to an FD without a reference_mapping must have at
+                        # least one unmodified peer witness row in its post-fix determinant group
+                        # (for dependents always; for determinants when no non-FD strong
+                        # constraint covers the column). Closes 2-call cross-invocation FD
+                        # evacuation attacks where row 1 moves zip and row 2 rewrites city alone.
+                        post_key = tuple(
                             _canonical_value_key(
-                                cell_value(key_source_df, proposed.fix.row, col),
-                                (schema.column_type(col) or "str").strip().lower(),
+                                cell_value(working_df, proposed.fix.row, det_col),
+                                (schema.column_type(det_col) or "str").strip().lower(),
                             )
-                            for col in fd.determinant
+                            for det_col in fd.determinant
                         )
-                        pre_group_rows = [
+                        unmodified_post_peers = [
                             r
                             for r in range(total_rows)
-                            if tuple(
-                                _canonical_value_key(
-                                    cell_value(df, r, col),
-                                    (schema.column_type(col) or "str").strip().lower(),
-                                )
-                                for col in fd.determinant
+                            if r != proposed.fix.row
+                            and not any(
+                                (r, c) in staged_targets for c in (*fd.determinant, fd.dependent)
                             )
-                            == target_key
+                            and tuple(
+                                _canonical_value_key(
+                                    cell_value(working_df, r, det_col),
+                                    (schema.column_type(det_col) or "str").strip().lower(),
+                                )
+                                for det_col in fd.determinant
+                            )
+                            == post_key
                         ]
+                        if (is_dependent or not has_non_fd_strong) and not unmodified_post_peers:
+                            det_label = "+".join(fd.determinant)
+                            label = f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}"
+                            return VerificationResult(
+                                verdict=VerificationVerdict.REJECT,
+                                reason=explain_unsat_core((label,), schema),
+                                unsat_core=(label,),
+                            )
+                        if len(fixes) > 1:
+                            key_source_df = working_df if is_dependent else df
+                            target_key = tuple(
+                                _canonical_value_key(
+                                    cell_value(key_source_df, proposed.fix.row, det_col),
+                                    (schema.column_type(det_col) or "str").strip().lower(),
+                                )
+                                for det_col in fd.determinant
+                            )
+                            pre_group_rows = [
+                                r
+                                for r in range(total_rows)
+                                if tuple(
+                                    _canonical_value_key(
+                                        cell_value(df, r, det_col),
+                                        (schema.column_type(det_col) or "str").strip().lower(),
+                                    )
+                                    for det_col in fd.determinant
+                                )
+                                == target_key
+                            ]
+                            min_group_size = 1 if is_dependent else 2
+                            touched_in_group = {
+                                r
+                                for r in pre_group_rows
+                                if any(
+                                    (r, c) in staged_targets
+                                    for c in (*fd.determinant, fd.dependent)
+                                )
+                            }
+                            if len(pre_group_rows) >= min_group_size and len(
+                                touched_in_group
+                            ) == len(pre_group_rows):
+                                det_label = "+".join(fd.determinant)
+                                label = f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}"
+                                return VerificationResult(
+                                    verdict=VerificationVerdict.REJECT,
+                                    reason=explain_unsat_core((label,), schema),
+                                    unsat_core=(label,),
+                                )
                     except (TypeError, ValueError):
                         continue
-                    min_group_size = 1 if is_dependent else 2
-                    touched_in_group = {
-                        r
-                        for r in pre_group_rows
-                        if any(
-                            (r, col) in staged_targets for col in (*fd.determinant, fd.dependent)
-                        )
-                    }
-                    if len(pre_group_rows) >= min_group_size and len(touched_in_group) == len(
-                        pre_group_rows
-                    ):
-                        det_label = "+".join(fd.determinant)
-                        label = f"fd::{det_label}::{fd.dependent}::row::{proposed.fix.row}"
-                        return VerificationResult(
-                            verdict=VerificationVerdict.REJECT,
-                            reason=explain_unsat_core((label,), schema),
-                            unsat_core=(label,),
-                        )
 
         for proposed in fixes:
             result = verifier.verify_fix(proposed)

@@ -1331,6 +1331,7 @@ public class Verify {
                 for (String d : det) {
                     if (d.isEmpty()) return null;
                 }
+                if (det.contains((String) r.get("dependent"))) return null;
                 if (r.containsKey("reference_mapping")) {
                     if (!validateReferenceMapping(r.get("reference_mapping"), det.size())) return null;
                 }

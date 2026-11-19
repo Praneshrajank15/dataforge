@@ -29,6 +29,7 @@ right to write: see ``dataforge.domain.vocabulary.UNENFORCEABLE_CONSTRAINT_KINDS
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -42,6 +43,71 @@ from dataforge.verifier.schema import (
 )
 
 DbtAuthorityMode = Literal["all_enforceable", "strong_only"]
+
+_SQL_TYPE_PARAMS_RE = re.compile(r"\s*\([^)]*\)\s*$")
+_DBT_REF_RE = re.compile(r"""ref\(\s*['"]([^'"]+)['"]\s*\)""")
+_SQL_INT_ALIASES = frozenset(
+    {
+        "int",
+        "int2",
+        "int4",
+        "int8",
+        "integer",
+        "bigint",
+        "smallint",
+        "tinyint",
+        "mediumint",
+        "signed",
+        "byteint",
+        "short",
+        "long",
+    }
+)
+_SQL_FLOAT_ALIASES = frozenset(
+    {
+        "float",
+        "float4",
+        "float8",
+        "double",
+        "double precision",
+        "real",
+        "numeric",
+        "decimal",
+        "number",
+    }
+)
+_SQL_STR_ALIASES = frozenset(
+    {
+        "str",
+        "string",
+        "text",
+        "varchar",
+        "nvarchar",
+        "char",
+        "nchar",
+        "character varying",
+        "character",
+        "clob",
+    }
+)
+
+
+_NATIVE_ENCODABLE_TYPES = frozenset({"int", "integer", "float", "decimal", "real", "str", "string"})
+
+
+def _normalize_sql_type(raw_type: str) -> str:
+    """Normalize warehouse SQL column type spellings while preserving native DataForge types."""
+    stripped = raw_type.strip().lower()
+    if stripped in _NATIVE_ENCODABLE_TYPES:
+        return stripped
+    cleaned = _SQL_TYPE_PARAMS_RE.sub("", stripped).strip()
+    if cleaned in _SQL_INT_ALIASES:
+        return "int"
+    if cleaned in _SQL_FLOAT_ALIASES:
+        return "float"
+    if cleaned in _SQL_STR_ALIASES:
+        return "str"
+    return raw_type.strip()
 
 
 def schema_from_dbt_artifacts(
@@ -220,7 +286,7 @@ def _model_columns(model_node: Mapping[str, Any] | None) -> dict[str, str]:
         column = _mapping(raw_column)
         raw_type = column.get("data_type") or column.get("type")
         if raw_type:
-            columns[str(column_name)] = str(raw_type)
+            columns[str(column_name)] = _normalize_sql_type(str(raw_type))
     return columns
 
 
@@ -228,20 +294,50 @@ def _test_depends_on_model(
     test_node: Mapping[str, Any],
     model_node: Mapping[str, Any],
 ) -> bool:
-    """Return whether a dbt test node depends on the target model."""
+    """Return whether a dbt test node is attached to the target model (not merely a FK parent)."""
     target_unique_id = str(model_node.get("unique_id", ""))
+    target_name = str(model_node.get("name", ""))
     if not target_unique_id:
-        target_unique_id = str(model_node.get("name", ""))
+        target_unique_id = target_name
+
+    # Real dbt manifests populate ``attached_node`` with the exact tested model unique_id,
+    # while ``depends_on.nodes`` also includes any parent model referenced by ``relationships``.
+    attached_node = test_node.get("attached_node")
+    if isinstance(attached_node, str) and attached_node.strip():
+        return attached_node.strip() == target_unique_id
+
     depends_on = _mapping(test_node.get("depends_on"))
     raw_nodes = depends_on.get("nodes", [])
     if not isinstance(raw_nodes, list):
         return False
-    return target_unique_id in {str(node) for node in raw_nodes}
+    dep_ids = {str(node) for node in raw_nodes}
+    if target_unique_id not in dep_ids:
+        return False
+
+    # Fallback for minimal manifests lacking ``attached_node``: do not leak a child model's
+    # ``relationships`` test onto the parent model named in ``kwargs.to``.
+    metadata = _mapping(test_node.get("test_metadata"))
+    if str(metadata.get("name", "")).strip() == "relationships":
+        kwargs = _mapping(metadata.get("kwargs"))
+        raw_model_expr = str(kwargs.get("model", ""))
+        raw_to_expr = str(kwargs.get("to", ""))
+        model_match = _DBT_REF_RE.search(raw_model_expr)
+        if model_match is not None:
+            return model_match.group(1) == target_name
+        to_match = _DBT_REF_RE.search(raw_to_expr)
+        if to_match is not None and to_match.group(1) == target_name and len(dep_ids) > 1:
+            return False
+    return True
 
 
 def _column_name(kwargs: Mapping[str, Any], test_node: Mapping[str, Any]) -> str:
-    """Extract the tested column name from dbt metadata variants."""
-    raw_column = kwargs.get("column_name") or kwargs.get("field") or test_node.get("column_name")
+    """Extract the tested column name from dbt metadata variants.
+
+    Prefer ``kwargs.column_name`` and ``test_node.column_name`` BEFORE ``kwargs.field``,
+    because dbt's ``relationships`` test stores the *parent* column in ``kwargs.field``
+    and the *tested child* column in ``column_name``.
+    """
+    raw_column = kwargs.get("column_name") or test_node.get("column_name") or kwargs.get("field")
     return str(raw_column or "").strip()
 
 

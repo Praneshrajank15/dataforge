@@ -752,6 +752,42 @@ MUTANTS: tuple[Mutant, ...] = (
             "silently disabling high-volume caps, cumulative budgets, and prompt-injection guards"
         ),
     ),
+    Mutant(
+        name="M38-fd-unwitnessed-post-peer-guard",
+        target="dataforge/verifier/smt.py",
+        old=(
+            "                        if (is_dependent or not has_non_fd_strong) and not unmodified_post_peers:\n"
+            '                            det_label = "+".join(fd.determinant)\n'
+        ),
+        new=(
+            "                        if False and (is_dependent or not has_non_fd_strong) and not unmodified_post_peers:\n"
+            '                            det_label = "+".join(fd.determinant)\n'
+        ),
+        tests=("tests/unit/test_mandate_hardening.py",),
+        why=(
+            "SMTVerifier stops requiring an unmodified post-fix peer witness for untrusted FD "
+            "edits without reference_mapping, reopening the 2-call cross-invocation evacuation attack"
+        ),
+    ),
+    Mutant(
+        name="M39-blank-determinant-refmap-bypass",
+        target="dataforge/verifier/direct.py",
+        old=(
+            '                if any(part == "" for part in raw_det_tuple):\n'
+            "                    return _reject(\n"
+        ),
+        new=(
+            '                if any(part == "" for part in raw_det_tuple):\n'
+            "                    continue\n"
+            "                if False:\n"
+            "                    return _reject(\n"
+        ),
+        tests=("tests/unit/test_mandate_hardening.py",),
+        why=(
+            "DirectVerifier goes back to silently skipping FD reference_mapping enforcement when "
+            "a determinant component is blank, allowing arbitrary writes on blank-key rows"
+        ),
+    ),
 )
 
 

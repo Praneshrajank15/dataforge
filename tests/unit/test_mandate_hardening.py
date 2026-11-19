@@ -624,3 +624,317 @@ class TestStage3ALosslessPolyglotAndCertificate:
         wiped = Table(["a", "b"], [{"a": "", "b": ""}, {"a": "", "b": "y"}])
         with pytest.raises(ValueError, match="null_budget_exceeded"):
             enforce_table_conservation(before, wiped)
+
+
+class TestStage3BVerifierSoundnessReDoSAndIntegrations:
+    """Stage 3B proofs: ReDoS, Z3 crashes, FD witness evacuation, blank refmap, dbt/gazetteer."""
+
+    def test_redos_patterns_fail_closed_fast_in_both_verifiers(self) -> None:
+        import time
+
+        from dataforge.repairers.base import ProposedFix
+        from dataforge.table import Table
+        from dataforge.transactions.txn import CellFix
+        from dataforge.verifier import DirectVerifier, SMTVerifier, VerificationVerdict
+        from dataforge.verifier.schema import RegexConstraint
+
+        df = Table(["code"], [{"code": "ok"}])
+        for bad_pattern in (r"^(a+)+$", r"^(a|aa)+$"):
+            schema = Schema(
+                columns={"code": "str"},
+                regex_constraints=(RegexConstraint(column="code", pattern=bad_pattern),),
+            )
+            fix = ProposedFix(
+                fix=CellFix(
+                    row=0,
+                    column="code",
+                    old_value="ok",
+                    new_value="a" * 28 + "!",
+                    detector_id="t",
+                ),
+                reason="t",
+                confidence=1.0,
+                provenance="external",
+            )
+            t0 = time.perf_counter()
+            smt_res = SMTVerifier().verify(df, [fix], schema)
+            dir_res = DirectVerifier().verify(df, [fix], schema)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            assert smt_res.verdict == VerificationVerdict.UNKNOWN
+            assert dir_res.verdict == VerificationVerdict.UNKNOWN
+            assert elapsed_ms < 250.0, f"ReDoS pattern took {elapsed_ms:.1f} ms"
+
+    def test_trivial_self_fd_rejected_by_schema_and_premise(self) -> None:
+        from dataforge.domain.premise import PremiseFormatError, premise_from_canonical
+
+        with pytest.raises(ValueError, match="Trivial functional dependency"):
+            FunctionalDependency(determinant=("city",), dependent="city")
+
+        with pytest.raises(PremiseFormatError, match="Trivial functional dependency"):
+            premise_from_canonical(
+                {
+                    "premise_format": "dataforge.premise/v1",
+                    "functional_dependencies": [{"determinant": ["city"], "dependent": "city"}],
+                }
+            )
+
+    def test_cross_invocation_two_call_fd_evacuation_blocked(self, tmp_path: Path) -> None:
+        from dataforge import ExternalFix, VerifyAndApplyRequest, read_table, verify_and_apply
+        from dataforge.repairers.base import ProposedFix
+        from dataforge.transactions.txn import CellFix
+        from dataforge.verifier import DirectVerifier, SMTVerifier, VerificationVerdict
+        from dataforge.verifier.schema import AcceptedValues, RegexConstraint
+
+        # Case 1: Pure FD(zip -> city): Call 1 inventing an unseen determinant is blocked
+        # independently by BOTH SMTVerifier and DirectVerifier, and by verify_and_apply.
+        csv1 = tmp_path / "fd_only.csv"
+        csv1.write_text("id,zip,city\n1,35233,BIRMINGHAM\n2,35233,BIRMINGHAM\n", encoding="utf-8")
+        fd_only = Schema(
+            columns={"id": "str", "zip": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+        )
+        df1 = read_table(csv1)
+        direct_prop = ProposedFix(
+            fix=CellFix(
+                row=0,
+                column="zip",
+                old_value="35233",
+                new_value="INVENTED_999",
+                detector_id="t",
+            ),
+            reason="t",
+            confidence=1.0,
+            provenance="external",
+        )
+        assert SMTVerifier().verify(df1, [direct_prop], fd_only).verdict == VerificationVerdict.REJECT
+        assert DirectVerifier().verify(df1, [direct_prop], fd_only).verdict == VerificationVerdict.REJECT
+        r1 = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv1,
+                fixes=[ExternalFix(row=0, column="zip", new_value="INVENTED_999")],
+                mode="apply",
+                schema=fd_only,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert r1.receipt.applied is False
+        assert read_table(csv1).cell(0, "zip") == "35233"
+
+        # Case 2: FD(zip -> city) + Regex(zip) + AcceptedValues(city):
+        # Even if Call 1 moves row 0's zip to a valid-regex new zip, Call 2 MUST NOT
+        # rewrite row 1's now-singleton city without an unmodified peer witness!
+        csv2 = tmp_path / "fd_plus_regex.csv"
+        csv2.write_text("id,zip,city\n1,60601,chicago\n2,60601,chicago\n", encoding="utf-8")
+        fd_regex = Schema(
+            columns={"id": "str", "zip": "str", "city": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
+            regex_constraints=(RegexConstraint(column="zip", pattern=r"^\d{5}$"),),
+            accepted_values=(AcceptedValues(column="city", values=("chicago", "peoria")),),
+        )
+        verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv2,
+                fixes=[ExternalFix(row=0, column="zip", new_value="99999")],
+                mode="apply",
+                schema=fd_regex,
+                confirm_untrusted_write=True,
+            )
+        )
+        r2 = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv2,
+                fixes=[ExternalFix(row=1, column="city", new_value="peoria")],
+                mode="apply",
+                schema=fd_regex,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert r2.receipt.applied is False
+        assert read_table(csv2).cell(1, "city") == "chicago"
+
+    def test_blank_determinant_refmap_bypass_and_uncoercible_refmap(self) -> None:
+        from dataforge.repairers.base import ProposedFix
+        from dataforge.table import Table
+        from dataforge.transactions.txn import CellFix
+        from dataforge.verifier import DirectVerifier, SMTVerifier, VerificationVerdict
+
+        df_blank = Table(["zip", "city"], [{"zip": "", "city": "OLD"}, {"zip": "10001", "city": "NYC"}])
+        schema_blank = Schema(
+            columns={"zip": "str", "city": "str"},
+            functional_dependencies=(
+                FunctionalDependency(
+                    determinant=("zip",),
+                    dependent="city",
+                    reference_mapping=((("10001",), "NYC"),),
+                ),
+            ),
+        )
+        fix_blank = ProposedFix(
+            fix=CellFix(row=0, column="city", old_value="OLD", new_value="HACKED", detector_id="t"),
+            reason="t",
+            confidence=1.0,
+            provenance="external",
+        )
+        assert SMTVerifier().verify(df_blank, [fix_blank], schema_blank).verdict == VerificationVerdict.REJECT
+        assert DirectVerifier().verify(df_blank, [fix_blank], schema_blank).verdict == VerificationVerdict.REJECT
+
+        # Uncoercible reference_mapping value returns UNKNOWN (not an unhandled ValueError crash).
+        df_int = Table(["code", "val"], [{"code": "A", "val": "1"}])
+        schema_bad_ref = Schema(
+            columns={"code": "str", "val": "int"},
+            functional_dependencies=(
+                FunctionalDependency(
+                    determinant=("code",),
+                    dependent="val",
+                    reference_mapping=((("A",), "NOT_AN_INT"),),
+                ),
+            ),
+        )
+        fix_int = ProposedFix(
+            fix=CellFix(row=0, column="val", old_value="1", new_value="2", detector_id="t"),
+            reason="t",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        assert SMTVerifier().verify(df_int, [fix_int], schema_bad_ref).verdict == VerificationVerdict.UNKNOWN
+        assert DirectVerifier().verify(df_int, [fix_int], schema_bad_ref).verdict == VerificationVerdict.UNKNOWN
+
+    def test_z3_symbol_collision_and_duplicate_constraint_labels_fixed(self) -> None:
+        from dataforge.repairers.base import ProposedFix
+        from dataforge.table import Table
+        from dataforge.transactions.txn import CellFix
+        from dataforge.verifier import DirectVerifier, SMTVerifier, VerificationVerdict
+        from dataforge.verifier.schema import AcceptedValues, DomainBound
+
+        # 1. Column names `"a b"` and `"a_b"` must not alias in Z3.
+        df_sym = Table(
+            ["a b", "a_b"],
+            [{"a b": "X", "a_b": "1"}, {"a b": "X", "a_b": "1"}],
+        )
+        schema_sym = Schema(
+            columns={"a b": "str", "a_b": "str"},
+            functional_dependencies=(FunctionalDependency(determinant=("a b",), dependent="a_b"),),
+        )
+        fix_sym = ProposedFix(
+            fix=CellFix(row=0, column="a_b", old_value="1", new_value="1", detector_id="t"),
+            reason="t",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        assert SMTVerifier().verify(df_sym, [fix_sym], schema_sym).verdict == VerificationVerdict.ACCEPT
+        assert DirectVerifier().verify(df_sym, [fix_sym], schema_sym).verdict == VerificationVerdict.ACCEPT
+
+        # 2. Duplicate AcceptedValues & DomainBound on same column must NOT crash Z3.
+        df_dup = Table(["x", "n"], [{"x": "A", "n": "5"}])
+        schema_dup = Schema(
+            columns={"x": "str", "n": "int"},
+            accepted_values=(
+                AcceptedValues(column="x", values=("A", "B")),
+                AcceptedValues(column="x", values=("A", "C")),
+            ),
+            domain_bounds=(
+                DomainBound(column="n", min_value=0.0, max_value=10.0),
+                DomainBound(column="n", min_value=2.0, max_value=8.0),
+            ),
+        )
+        fix_ok = ProposedFix(
+            fix=CellFix(row=0, column="x", old_value="A", new_value="A", detector_id="t"),
+            reason="t",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        fix_bad = ProposedFix(
+            fix=CellFix(row=0, column="x", old_value="A", new_value="B", detector_id="t"),
+            reason="t",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        fix_n_bad = ProposedFix(
+            fix=CellFix(row=0, column="n", old_value="5", new_value="9", detector_id="t"),
+            reason="t",
+            confidence=1.0,
+            provenance="deterministic",
+        )
+        assert SMTVerifier().verify(df_dup, [fix_ok], schema_dup).verdict == VerificationVerdict.ACCEPT
+        assert SMTVerifier().verify(df_dup, [fix_bad], schema_dup).verdict == VerificationVerdict.REJECT
+        assert DirectVerifier().verify(df_dup, [fix_bad], schema_dup).verdict == VerificationVerdict.REJECT
+        assert SMTVerifier().verify(df_dup, [fix_n_bad], schema_dup).verdict == VerificationVerdict.REJECT
+        assert DirectVerifier().verify(df_dup, [fix_n_bad], schema_dup).verdict == VerificationVerdict.REJECT
+
+    def test_dbt_parent_leak_column_name_sql_types_and_null_reference_domain(
+        self, tmp_path: Path
+    ) -> None:
+        from dataforge import schema_from_dbt_manifest
+
+        manifest = {
+            "nodes": {
+                "model.pkg.customers": {
+                    "resource_type": "model",
+                    "name": "customers",
+                    "columns": {
+                        "id": {"data_type": "bigint"},
+                        "email": {"data_type": "varchar(64)"},
+                        "balance": {"data_type": "numeric(10, 2)"},
+                    },
+                },
+                "model.pkg.orders": {
+                    "resource_type": "model",
+                    "name": "orders",
+                    "columns": {"customer_id": {"data_type": "int8"}},
+                },
+                "test.pkg.rel_orders_customer_id": {
+                    "resource_type": "test",
+                    "name": "relationships_orders_customer_id__id__ref_customers_",
+                    "attached_node": "model.pkg.orders",
+                    "column_name": "customer_id",
+                    "depends_on": {"nodes": ["model.pkg.orders", "model.pkg.customers"]},
+                    "test_metadata": {
+                        "name": "relationships",
+                        "kwargs": {
+                            "to": "ref('customers')",
+                            "field": "id",
+                            "model": "ref('orders')",
+                        },
+                    },
+                },
+            }
+        }
+        # Parent model must NOT inherit child's FK test, and SQL types must normalize!
+        cust_schema = schema_from_dbt_manifest(manifest, model_name="customers")
+        assert cust_schema.relationships == ()
+        assert cust_schema.columns == {"id": "int", "email": "str", "balance": "float"}
+
+        # Child model must map relationship to `customer_id` (NOT parent's `id`) and skip None/NaN!
+        ord_schema = schema_from_dbt_manifest(
+            manifest,
+            model_name="orders",
+            reference_tables={"customers": [{"id": "1"}, {"id": None}, {"id": float("nan")}]},
+        )
+        assert len(ord_schema.relationships) == 1
+        assert ord_schema.relationships[0].column == "customer_id"
+        assert ord_schema.relationships[0].reference_column == "id"
+        assert ord_schema.accepted_values[0].column == "customer_id"
+        assert ord_schema.accepted_values[0].values == ("1",)
+
+        # Empty reference table fails closed instead of silently dropping the FK constraint.
+        with pytest.raises(ValueError, match="zero non-empty values"):
+            schema_from_dbt_manifest(
+                manifest,
+                model_name="orders",
+                reference_tables={"customers": []},
+            )
+
+        # Gazetteer: UTF-8 BOM CSV + None records handled cleanly.
+        bom_csv = tmp_path / "bom_gaz.csv"
+        bom_csv.write_bytes(b"\xef\xbb\xbfzip,city\n10001,NYC\n")
+        gaz = ReferenceGazetteer.from_csv(bom_csv)
+        assert gaz.key_columns == ("zip",)
+        assert gaz.lookup(["10001"]) == {"city": "NYC"}
+
+        gaz2 = ReferenceGazetteer.from_records(
+            [{"zip": None, "city": "BAD"}, {"zip": "10001", "city": "NYC"}],
+            key_columns=["zip"],
+            value_columns=["city"],
+        )
+        assert gaz2.lookup(["None"]) is None
+        assert gaz2.lookup(["10001"]) == {"city": "NYC"}
