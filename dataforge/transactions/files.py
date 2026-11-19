@@ -52,6 +52,45 @@ def lock_path_for(source_path: Path) -> Path:
     return source_path.resolve().parent / ".dataforge" / "locks" / f"{digest}.lock"
 
 
+def _pid_is_alive(pid: int) -> bool:
+    """Return True if ``pid`` refers to a currently running process (conservative on unknown)."""
+    if pid <= 0:
+        return False
+    try:
+        import psutil
+
+        return bool(psutil.pid_exists(pid))
+    except Exception:  # noqa: BLE001 - fall back to OS check below
+        pass
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+    return True
+
+
+def _lock_owner_is_alive(lock_path: Path) -> bool:
+    """Inspect a lock file's PID prefix; return True only if a live owner PID is recorded."""
+    try:
+        content = lock_path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return False
+    if not content:
+        return False
+    first_token = content.split()[0]
+    try:
+        owner_pid = int(first_token)
+    except ValueError:
+        return False
+    return _pid_is_alive(owner_pid)
+
+
 @contextmanager
 def source_path_lock(
     source_path: Path,
@@ -59,16 +98,18 @@ def source_path_lock(
     timeout_seconds: float = 5.0,
     stale_after_seconds: float = 300.0,
 ) -> Iterator[None]:
-    """Acquire an exclusive lock for a source path using an atomic lock file."""
+    """Acquire an exclusive lock for a source path using an atomic token-owned lock file."""
     lock_path = lock_path_for(source_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_hex(16)
     deadline = time.monotonic() + timeout_seconds
     while True:
         try:
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             try:
-                payload = f"{os.getpid()} {datetime.now(UTC).isoformat()}\n".encode()
+                payload = f"{os.getpid()} {token} {datetime.now(UTC).isoformat()}\n".encode()
                 os.write(fd, payload)
+                os.fsync(fd)
             finally:
                 os.close(fd)
             break
@@ -77,7 +118,7 @@ def source_path_lock(
                 age = time.time() - lock_path.stat().st_mtime
             except OSError:
                 age = 0.0
-            if age > stale_after_seconds:
+            if age > stale_after_seconds and not _lock_owner_is_alive(lock_path):
                 try:
                     lock_path.unlink()
                     continue
@@ -92,5 +133,8 @@ def source_path_lock(
     try:
         yield
     finally:
-        with suppress(FileNotFoundError):
-            lock_path.unlink()
+        with suppress(OSError):
+            if lock_path.exists():
+                current = lock_path.read_text(encoding="utf-8", errors="replace")
+                if token in current:
+                    lock_path.unlink()

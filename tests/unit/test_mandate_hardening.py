@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from dataforge import (
     ReferenceGazetteer,
     RepairPipelineRequest,
@@ -244,3 +246,146 @@ class TestStage2BConstitutionalSafetyAndGranularConfirmation:
     def test_stale_root_constitution_removed(self) -> None:
         root_const = Path(__file__).resolve().parents[2] / "constitutions" / "default.yaml"
         assert not root_const.exists()
+
+
+class TestStage2CTransactionsLimitsAndSandbox:
+    """Stage 2C proofs: glob/traversal, snapshot hash, PID-aware locks, polyglot limits."""
+
+    def test_find_transaction_log_rejects_globs_and_traversal(self, tmp_path: Path) -> None:
+        from dataforge import ExternalFix, VerifyAndApplyRequest, verify_and_apply
+        from dataforge.transactions.log import TransactionLogError, find_transaction_log
+
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text("id,score\n1,10\n", encoding="utf-8")
+        res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=[ExternalFix(row=0, column="score", new_value="20")],
+                mode="apply",
+                schema=Schema(columns={"score": "int"}),
+                confirm_untrusted_write=True,
+            )
+        )
+        assert res.receipt.applied is True
+        assert res.receipt.txn_id is not None
+
+        for bad_id in ("*", "txn-*", "../escape", "a/b", "txn?1", "txn[0]", ".."):
+            with pytest.raises(TransactionLogError, match="Invalid transaction identifier"):
+                find_transaction_log(bad_id, search_root=tmp_path)
+
+    def test_audit_detects_corrupted_snapshot_as_unrevertible(self, tmp_path: Path) -> None:
+        from dataforge import (
+            ExternalFix,
+            TransactionAuditVerdict,
+            VerifyAndApplyRequest,
+            verify_and_apply,
+            verify_transaction_log,
+        )
+        from dataforge.transactions.log import snapshot_path_for
+
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text("id,score\n1,10\n", encoding="utf-8")
+        res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=[ExternalFix(row=0, column="score", new_value="20")],
+                mode="apply",
+                schema=Schema(columns={"score": "int"}),
+                confirm_untrusted_write=True,
+            )
+        )
+        assert res.receipt.txn_id is not None
+        snap = snapshot_path_for(csv_path, res.receipt.txn_id)
+        snap.write_bytes(b"CORRUPTED SNAPSHOT BYTES")
+
+        report = verify_transaction_log(res.receipt.txn_id, search_root=tmp_path)
+        assert report.verdict == TransactionAuditVerdict.UNREVERTIBLE
+        assert any("snapshot hash" in err.lower() for err in report.errors)
+
+    def test_source_path_lock_respects_live_pid_and_owner_token(self, tmp_path: Path) -> None:
+        import os
+        import time
+
+        from dataforge.transactions.files import SourceLockError, lock_path_for, source_path_lock
+
+        target = tmp_path / "live.csv"
+        target.write_text("a\n1\n", encoding="utf-8")
+        lock = lock_path_for(target)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(f"{os.getpid()} live-token 2026-01-01T00:00:00Z\n", encoding="utf-8")
+        old = time.time() - 9999
+        os.utime(lock, (old, old))
+
+        # Even though mtime is ancient, the owning PID is live -> MUST NOT reclaim!
+        with (
+            pytest.raises(SourceLockError),
+            source_path_lock(target, timeout_seconds=0.1, stale_after_seconds=1.0),
+        ):
+            pass
+        assert lock.exists()
+        lock.unlink()
+
+        # Token-checked release: if lock was externally replaced, finally must not delete it.
+        with source_path_lock(target, timeout_seconds=1.0):
+            lock.write_text("999999 someone-else-token now\n", encoding="utf-8")
+        assert lock.exists()
+        assert "someone-else-token" in lock.read_text(encoding="utf-8")
+
+    def test_polyglot_limits_and_engine_enforcement(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from dataforge import RepairPipelineRequest, run_repair_pipeline
+        from dataforge.limits import MAX_CELLS_ENV, InputTooLargeError, estimate_table_shape
+
+        pq_path = tmp_path / "sample.parquet"
+        pq.write_table(pa.table({"a": [1, 2, 3, 4], "b": ["x", "y", "z", "w"]}), pq_path)
+        assert estimate_table_shape(pq_path) == (4, 2)
+
+        jsonl_path = tmp_path / "sample.jsonl"
+        jsonl_path.write_text('{"a": 1}\n{"a": 2, "b": "y"}\n{"c": true}\n', encoding="utf-8")
+        assert estimate_table_shape(jsonl_path) == (3, 3)
+
+        monkeypatch.setenv(MAX_CELLS_ENV, "4")
+        with pytest.raises(InputTooLargeError, match="INPUT_TOO_LARGE"):
+            run_repair_pipeline(RepairPipelineRequest(source_path=pq_path, mode="dry_run"))
+
+    def test_revert_allowed_roots_blocks_forged_external_source(self, tmp_path: Path) -> None:
+        from dataforge import (
+            ExternalFix,
+            TransactionRevertError,
+            VerifyAndApplyRequest,
+            revert_transaction,
+            verify_and_apply,
+        )
+
+        outside = tmp_path / "outside"
+        inside = tmp_path / "inside"
+        outside.mkdir()
+        inside.mkdir()
+
+        victim = outside / "victim.csv"
+        victim.write_text("id,score\n1,10\n", encoding="utf-8")
+        res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=victim,
+                fixes=[ExternalFix(row=0, column="score", new_value="20")],
+                mode="apply",
+                schema=Schema(columns={"score": "int"}),
+                confirm_untrusted_write=True,
+            )
+        )
+        assert res.receipt.txn_id is not None
+
+        # Copy the legitimate journal into inside/.dataforge/transactions/ to simulate a
+        # sandboxed workspace pointing at an external victim file.
+        src_log = outside / ".dataforge" / "transactions" / f"{res.receipt.txn_id}.jsonl"
+        dst_dir = inside / ".dataforge" / "transactions"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        (dst_dir / src_log.name).write_bytes(src_log.read_bytes())
+
+        with pytest.raises(TransactionRevertError, match="outside configured allowed roots"):
+            revert_transaction(res.receipt.txn_id, search_root=inside, allowed_roots=[inside])
+        assert victim.read_text(encoding="utf-8") == "id,score\n1,20\n"

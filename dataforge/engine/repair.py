@@ -42,6 +42,7 @@ from dataforge.domain.vocabulary import (
 from dataforge.domain.vocabulary import (
     verification_strength_for as _domain_verification_strength_for,
 )
+from dataforge.limits import enforce_read_within_limits
 from dataforge.observability import repair_stage_span
 from dataforge.repair_contract import CONTRACT_VERSION
 from dataforge.repairers import build_repairers
@@ -1960,6 +1961,7 @@ def run_repair_pipeline(
     is byte-identical to before.
     """
     source_path = request.source_path.resolve()
+    enforce_read_within_limits(source_path)
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
     declared_repair_schema = request.repair_schema
@@ -2523,6 +2525,7 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     untrusted is silently written.
     """
     source_path = request.source_path.resolve()
+    enforce_read_within_limits(source_path)
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
     declared_repair_schema = request.repair_schema

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from dataforge.observability import repair_stage_span
@@ -25,12 +26,35 @@ class TransactionRevertError(Exception):
     """Raised when a transaction cannot be safely reverted."""
 
 
-def revert_transaction(txn_id: str, *, search_root: Path | None = None) -> RepairTransaction:
+def _require_under_allowed_roots(
+    candidate: Path,
+    allowed_roots: tuple[Path, ...],
+    *,
+    label: str,
+) -> Path:
+    """Ensure ``candidate`` resolves under at least one configured root."""
+    resolved = candidate.expanduser().resolve()
+    for root in allowed_roots:
+        if resolved == root or resolved.is_relative_to(root):
+            return resolved
+    raise TransactionRevertError(
+        f"Refusing to revert: {label} '{resolved}' is outside configured allowed roots."
+    )
+
+
+def revert_transaction(
+    txn_id: str,
+    *,
+    search_root: Path | None = None,
+    allowed_roots: Sequence[Path] | None = None,
+) -> RepairTransaction:
     """Revert a previously applied transaction by restoring its source snapshot.
 
     Args:
         txn_id: Canonical transaction identifier.
         search_root: Optional root directory used to locate the transaction log.
+        allowed_roots: Optional filesystem allowlist; when provided, the journal,
+            snapshot, and target source file or database must all resolve under it.
 
     Returns:
         The replayed transaction state after appending the revert event.
@@ -39,7 +63,14 @@ def revert_transaction(txn_id: str, *, search_root: Path | None = None) -> Repai
         TransactionRevertError: If the transaction is not revertible or hash checks fail.
     """
     with repair_stage_span("revert"):
+        resolved_roots = (
+            tuple(Path(root).expanduser().resolve() for root in allowed_roots)
+            if allowed_roots is not None
+            else None
+        )
         log_path = find_transaction_log(txn_id, search_root=search_root)
+        if resolved_roots is not None:
+            _require_under_allowed_roots(log_path, resolved_roots, label="transaction log")
         audit_report = verify_transaction_log(txn_id, log_path=log_path)
         # LEGACY_UNVERIFIED is admitted deliberately, and the reason is that revert is a
         # RECOVERY operation rather than a mutation that needs a premise. Refusing a v1 log
@@ -78,16 +109,35 @@ def revert_transaction(txn_id: str, *, search_root: Path | None = None) -> Repai
         if transaction.reverted_at is not None:
             raise TransactionRevertError(f"Transaction '{txn_id}' has already been reverted.")
 
+        if resolved_roots is not None:
+            _require_under_allowed_roots(
+                Path(transaction.source_snapshot_path),
+                resolved_roots,
+                label="source snapshot",
+            )
+
         if transaction.source_kind == "table_store":
             try:
+                from dataforge.stores.duckdb import load_duckdb_transaction
                 from dataforge.stores.revert import revert_table_store_transaction
 
+                if resolved_roots is not None:
+                    store, _ = load_duckdb_transaction(log_path)
+                    _require_under_allowed_roots(
+                        store.database_path,
+                        resolved_roots,
+                        label="table store database",
+                    )
                 return revert_table_store_transaction(log_path)
+            except TransactionRevertError:
+                raise
             except Exception as exc:
                 raise TransactionRevertError(str(exc)) from exc
 
         source_path = Path(transaction.source_path)
         snapshot_path = Path(transaction.source_snapshot_path)
+        if resolved_roots is not None:
+            _require_under_allowed_roots(source_path, resolved_roots, label="source file")
 
         if not source_path.exists():
             raise TransactionRevertError(f"Source file not found: '{source_path}'.")

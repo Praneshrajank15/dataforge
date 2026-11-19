@@ -27,6 +27,7 @@ from dataforge import (
     Schema,
     SMTVerifier,
     TransactionLogError,
+    TransactionRevertError,
     VerificationVerdict,
     VerifiedFix,
     VerifyAndApplyRequest,
@@ -40,10 +41,15 @@ from dataforge import (
     run_repair_pipeline,
     verify_and_apply,
 )
+from dataforge.limits import enforce_read_within_limits
 from dataforge.ui.trust_vocab import humanize_review_reason
 
 _APPLY_ENABLED = False
 _ALLOWED_ROOTS: tuple[Path, ...] | None = None
+_MAX_STAGED_FILES = 100
+_MAX_REVIEW_RANK_CELLS = 500
+_MAX_EXTERNAL_FIXES = 10_000
+_MAX_AGENT_STEPS = 200
 
 
 class IssueResult(BaseModel):
@@ -342,12 +348,13 @@ def _ensure_under_allowed_root(path: Path) -> Path:
 
 
 def _resolve_csv_path(path: str) -> Path:
-    """Resolve and validate a CSV path supplied by an MCP client."""
+    """Resolve and validate a tabular file path supplied by an MCP client."""
     resolved = _ensure_under_allowed_root(Path(path))
     if not resolved.exists():
         raise ValueError(f"CSV file does not exist: {resolved}")
     if not resolved.is_file():
         raise ValueError(f"CSV path is not a file: {resolved}")
+    enforce_read_within_limits(resolved)
     return resolved
 
 
@@ -477,11 +484,26 @@ def dataforge_profile(
             sort_keys=True,
         )
         digest12 = hashlib.sha256(payload_text.encode("utf-8")).hexdigest()[:12]
-        staging_dir = csv_path.parent / ".dataforge" / "staging"
+        df_root = csv_path.parent / ".dataforge"
+        if df_root.is_symlink():
+            raise ValueError(f"Refusing symlink state directory: {df_root}")
+        staging_dir = df_root / "staging"
+        if staging_dir.is_symlink():
+            raise ValueError(f"Refusing symlink staging directory: {staging_dir}")
         staging_dir.mkdir(parents=True, exist_ok=True)
         staged_file = staging_dir / f"profile_{csv_path.stem}_{digest12}.json"
-        staged_file.write_text(payload_text, encoding="utf-8")
-        staging_path = str(staged_file)
+        if staged_file.is_symlink():
+            raise ValueError(f"Refusing symlink staged artifact: {staged_file}")
+        resolved_staged = _ensure_under_allowed_root(staged_file)
+        resolved_staged.write_text(payload_text, encoding="utf-8")
+        # Bound staging directory growth by retaining the newest _MAX_STAGED_FILES entries.
+        existing_staged = sorted(
+            (p for p in staging_dir.glob("profile_*.json") if not p.is_symlink() and p.is_file()),
+            key=lambda p: (p.stat().st_mtime, p.name),
+        )
+        for stale in existing_staged[:-_MAX_STAGED_FILES]:
+            stale.unlink(missing_ok=True)
+        staging_path = str(resolved_staged)
 
     start = max(0, offset)
     if summary_only:
@@ -640,9 +662,13 @@ def dataforge_review_rank(path: str, max_cells: int = 25) -> list[RankedCellResu
     Returns:
         Ranked cells, highest triage score first.
     """
+    if max_cells < 0 or max_cells > _MAX_REVIEW_RANK_CELLS:
+        raise ValueError(
+            f"max_cells must be between 0 and {_MAX_REVIEW_RANK_CELLS}, got {max_cells}."
+        )
     csv_path = _resolve_csv_path(path)
     df, issues = _run_detection(csv_path)
-    cells = [(issue.row, issue.column) for issue in issues][: max(0, max_cells)]
+    cells = [(issue.row, issue.column) for issue in issues][:max_cells]
     if not cells:
         return []
     # cache_dir=None: MCP integrations may only use the root public facade, and
@@ -852,6 +878,10 @@ def dataforge_verify_and_apply(
         raise ValueError(
             "MCP apply mode is disabled. Start the server with --enable-apply or set "
             "DATAFORGE_MCP_ENABLE_APPLY=1."
+        )
+    if len(fixes) > _MAX_EXTERNAL_FIXES:
+        raise ValueError(
+            f"Too many fixes in a single MCP request ({len(fixes)} > {_MAX_EXTERNAL_FIXES})."
         )
     schema = _load_optional_schema(schema_path)
     gazetteer = _load_optional_gazetteer(gazetteer_path)
@@ -1065,6 +1095,10 @@ def dataforge_agent_repair(
             "MCP apply mode is disabled. Start the server with --enable-apply or set "
             "DATAFORGE_MCP_ENABLE_APPLY=1."
         )
+    if max_steps < 1 or max_steps > _MAX_AGENT_STEPS:
+        raise ValueError(
+            f"max_steps must be between 1 and {_MAX_AGENT_STEPS}, got {max_steps}."
+        )
 
     result = run_agent_repair(
         AgentRepairRequest(
@@ -1135,15 +1169,23 @@ def dataforge_agent_repair(
 
 def dataforge_revert(txn_id: str) -> RevertReceipt:
     """Revert a previously applied DataForge repair transaction."""
+    if not _apply_is_enabled():
+        raise ValueError(
+            "MCP apply mode is disabled. Start the server with --enable-apply or set "
+            "DATAFORGE_MCP_ENABLE_APPLY=1."
+        )
+    roots = _allowed_roots()
     transaction = None
     last_error: Exception | None = None
-    for root in _allowed_roots():
+    for root in roots:
         try:
-            transaction = revert_transaction(txn_id, search_root=root)
+            transaction = revert_transaction(txn_id, search_root=root, allowed_roots=roots)
             break
         except TransactionLogError as exc:
             last_error = exc
             continue
+        except TransactionRevertError as exc:
+            raise ValueError(str(exc)) from exc
     if transaction is None:
         if last_error is not None:
             raise ValueError(str(last_error)) from last_error

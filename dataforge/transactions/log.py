@@ -5,6 +5,7 @@ from __future__ import annotations
 import enum
 import hashlib
 import json
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,17 @@ SCHEMA_VERSION = 2
 LEGACY_SCHEMA_NAME = "transaction_journal_v1"
 SCHEMA_NAME = "transaction_journal_v2"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_TXN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _validate_txn_id(txn_id: str) -> str:
+    """Reject path-traversal or glob-metacharacter transaction identifiers."""
+    if not isinstance(txn_id, str) or not _SAFE_TXN_ID_RE.fullmatch(txn_id) or ".." in txn_id:
+        raise TransactionLogError(
+            f"Invalid transaction identifier {txn_id!r}: must match ^[A-Za-z0-9][A-Za-z0-9._-]{{0,127}}$ "
+            "and must not contain '..'."
+        )
+    return txn_id
 
 
 class TransactionLogError(Exception):
@@ -168,6 +180,8 @@ def _write_jsonl_line(path: Path, record: dict[str, Any], *, create: bool = Fals
                 )
             )
             handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
     except OSError as exc:
         raise TransactionLogError(f"Could not write transaction log '{path}': {exc}") from exc
 
@@ -426,22 +440,32 @@ def find_transaction_log(txn_id: str, *, search_root: Path | None = None) -> Pat
         The unique matching JSONL log path.
 
     Raises:
-        TransactionLogError: If no log or multiple logs are found.
+        TransactionLogError: If ``txn_id`` is invalid, or no log / multiple logs are found.
     """
+    safe_txn_id = _validate_txn_id(txn_id)
     root = (search_root or Path.cwd()).resolve()
-    direct_candidate = root / ".dataforge" / "transactions" / f"{txn_id}.jsonl"
-    if direct_candidate.exists():
+    direct_candidate = (root / ".dataforge" / "transactions" / f"{safe_txn_id}.jsonl").resolve()
+    if direct_candidate.is_relative_to(root) and direct_candidate.is_file():
         return direct_candidate
 
+    expected_name = f"{safe_txn_id}.jsonl"
     matches: list[Path] = []
-    for candidate in root.rglob(f"{txn_id}.jsonl"):
-        if candidate.parent.name == "transactions" and candidate.parent.parent.name == ".dataforge":
-            matches.append(candidate)
+    for candidate in root.rglob(expected_name):
+        if (
+            candidate.name == expected_name
+            and candidate.parent.name == "transactions"
+            and candidate.parent.parent.name == ".dataforge"
+        ):
+            resolved_candidate = candidate.resolve()
+            if resolved_candidate.is_relative_to(root) and resolved_candidate.is_file():
+                matches.append(resolved_candidate)
 
     if not matches:
-        raise TransactionLogError(f"Could not find transaction '{txn_id}' under '{root}'.")
+        raise TransactionLogError(f"Could not find transaction '{safe_txn_id}' under '{root}'.")
     if len(matches) > 1:
-        raise TransactionLogError(f"Found multiple transaction logs for '{txn_id}' under '{root}'.")
+        raise TransactionLogError(
+            f"Found multiple transaction logs for '{safe_txn_id}' under '{root}'."
+        )
     return matches[0]
 
 
@@ -640,8 +664,12 @@ def verify_transaction_log(
                         )
             except Exception as exc:
                 revert_errors.append(str(exc))
-        if not snapshot_path.exists():
+        if not snapshot_path.is_file():
             revert_errors.append(f"Source snapshot not found: {snapshot_path}")
+        elif sha256_file(snapshot_path) != transaction.source_sha256:
+            revert_errors.append(
+                "Source snapshot hash does not match the recorded pre-state source_sha256."
+            )
         if revert_errors:
             return TransactionAuditReport(
                 verdict=TransactionAuditVerdict.UNREVERTIBLE,

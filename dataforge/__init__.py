@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     )
     from dataforge.repair_contract import CONTRACT_VERSION
     from dataforge.repairers import ProposedFix
+    from dataforge.review import CellScore, ReviewRanker
     from dataforge.safety import (
         ConservationReport,
         SafetyContext,
@@ -64,9 +65,10 @@ if TYPE_CHECKING:
         TableStoreRepairResult,
         is_table_store_uri,
         run_table_store_repair,
+        run_table_store_verify_and_apply,
         store_from_uri,
     )
-    from dataforge.table import read_csv
+    from dataforge.table import read_csv, read_table
     from dataforge.transactions.log import (
         TransactionAuditReport,
         TransactionAuditVerdict,
@@ -89,6 +91,7 @@ if TYPE_CHECKING:
         constraint_ir_from_schema,
     )
     from dataforge.verifier.differential import differential_verify
+    from dataforge.verifier.schema import resolve_schema_relationships
 
 __all__ = [
     "CONTRACT_VERSION",

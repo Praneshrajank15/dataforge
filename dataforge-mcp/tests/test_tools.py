@@ -517,3 +517,38 @@ class TestAttestationReachesTheAgent:
         assert applied_receipt.applied is True
         assert applied_receipt.fixes_count == 2
         assert applied_receipt.gazetteer_sha256 is not None
+
+    def test_revert_requires_enable_apply_and_open_world_hints_are_truthful(
+        self, tmp_path: Path
+    ) -> None:
+        from dataforge_mcp.tools import dataforge_agent_repair
+
+        csv_path = tmp_path / "amounts.csv"
+        schema_path = _write_premised_csv(csv_path)
+        receipt = dataforge_apply_repairs(str(csv_path), "apply", str(schema_path))
+        assert receipt.txn_id is not None
+
+        configure_mcp_security(enable_apply=False, allowed_roots=[tmp_path])
+        with pytest.raises(ValueError, match="apply mode is disabled"):
+            dataforge_revert(receipt.txn_id)
+
+        # Verify caller bounds on MCP tools.
+        with pytest.raises(ValueError, match="max_cells must be between"):
+            dataforge_review_rank(str(csv_path), max_cells=501)
+        with pytest.raises(ValueError, match="max_steps must be between"):
+            dataforge_agent_repair(str(csv_path), mode="dry_run", max_steps=201)
+        with pytest.raises(ValueError, match="Too many fixes"):
+            dataforge_verify_and_apply(
+                str(csv_path),
+                [{"row": 0, "column": "city", "new_value": "boston"}] * 10_001,
+                mode="dry_run",
+            )
+
+        # Verify LLM-backed tools advertise openWorldHint=True.
+        tools_by_name = {t.name: t for t in create_server()._tool_manager.list_tools()}
+        assert tools_by_name["dataforge_review_rank"].annotations is not None
+        assert tools_by_name["dataforge_review_rank"].annotations.openWorldHint is True
+        assert tools_by_name["dataforge_agent_repair"].annotations is not None
+        assert tools_by_name["dataforge_agent_repair"].annotations.openWorldHint is True
+        assert tools_by_name["dataforge_profile"].annotations is not None
+        assert tools_by_name["dataforge_profile"].annotations.openWorldHint is False

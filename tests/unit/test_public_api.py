@@ -63,6 +63,8 @@ EXPECTED_PUBLIC_EXPORTS = {
     "load_schema",
     "load_constraint_review_artifact",
     "read_csv",
+    "read_table",
+    "resolve_schema_relationships",
     "revert_transaction",
     "run_all_detectors",
     "run_repair_pipeline",
@@ -76,6 +78,7 @@ EXPECTED_PUBLIC_EXPORTS = {
     "is_table_store_uri",
     "journal_head_sha256_for",
     "run_table_store_repair",
+    "run_table_store_verify_and_apply",
     "store_from_uri",
     "verify_transaction_log",
 }

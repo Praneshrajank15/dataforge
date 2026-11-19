@@ -29,11 +29,23 @@ _READ_ANNOTATIONS = ToolAnnotations(
     idempotentHint=True,
     openWorldHint=False,
 )
+_OPEN_WORLD_READ_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+)
 _REVERSIBLE_WRITE_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=False,
     destructiveHint=False,
     idempotentHint=False,
     openWorldHint=False,
+)
+_OPEN_WORLD_WRITE_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=False,
+    idempotentHint=False,
+    openWorldHint=True,
 )
 
 
@@ -83,7 +95,7 @@ def create_server(*, host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
             "Read-only triage queue ordering: rank detected cells highest-error-likelihood "
             "first without proposing or writing repair values."
         ),
-        annotations=_READ_ANNOTATIONS,
+        annotations=_OPEN_WORLD_READ_ANNOTATIONS,
     )(dataforge_review_rank)
     mcp.tool(
         name="dataforge_apply_repairs",
@@ -107,7 +119,7 @@ def create_server(*, host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
             "Autonomous multi-step repair: apply the deterministic floor then run a bounded "
             "residual agent policy under verified reversible transactions and attestation."
         ),
-        annotations=_REVERSIBLE_WRITE_ANNOTATIONS,
+        annotations=_OPEN_WORLD_WRITE_ANNOTATIONS,
     )(dataforge_agent_repair)
     mcp.tool(
         name="dataforge_revert",
