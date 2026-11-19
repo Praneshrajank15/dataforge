@@ -227,17 +227,17 @@ def read_parquet(path: Path) -> Table:
     columns = [str(name) for name in arrow_table.column_names]
     pydict = arrow_table.to_pydict()
     num_rows = arrow_table.num_rows
-    rows = (
+    rows: list[dict[str, object]] = [
         {col: "" if pydict[col][row_idx] is None else str(pydict[col][row_idx]) for col in columns}
         for row_idx in range(num_rows)
-    )
+    ]
     return Table(columns, rows)
 
 
 def table_to_parquet_bytes(table: TableLike) -> bytes:
     """Serialize a table-like object to deterministic Parquet bytes with string columns."""
-    import pyarrow as pa  # type: ignore[import-untyped]
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     cols = column_names(table)
     arrays = [

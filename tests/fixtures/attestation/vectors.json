@@ -1312,7 +1312,7 @@
       "expect_ok": false
     },
     "reject-premise-with-arity-mismatched-reference-mapping": {
-      "description": "reject premise with arity-mismatched reference_mapping",
+      "description": "reject premise with arity mismatched reference mapping",
       "document": {
         "_type": "https://in-toto.io/Statement/v1",
         "predicate": {
@@ -1420,7 +1420,7 @@
       "expect_ok": false
     },
     "reject-premise-with-unsorted-reference-mapping": {
-      "description": "reject premise with unsorted reference_mapping keys",
+      "description": "reject premise with unsorted reference mapping",
       "document": {
         "_type": "https://in-toto.io/Statement/v1",
         "predicate": {
@@ -2936,7 +2936,7 @@
       "expect_ok": true
     },
     "valid-premise-with-reference-mapping": {
-      "description": "valid premise with canonical reference_mapping on functional dependency",
+      "description": "valid premise with reference mapping",
       "document": {
         "_type": "https://in-toto.io/Statement/v1",
         "predicate": {

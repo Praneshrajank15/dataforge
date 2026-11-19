@@ -636,6 +636,68 @@ def build_vectors() -> dict[str, dict[str, Any]]:
         expect_failures=["schema_complete"],
     )
 
+    def _ref_map_predicate(
+        ref_mapping: list[Any], *, include_accepted: bool = False
+    ) -> dict[str, Any]:
+        pred = _base_predicate()
+        premise_obj: dict[str, Any] = {
+            "functional_dependencies": [
+                {
+                    "dependent": "city",
+                    "determinant": ["zip"],
+                    "reference_mapping": ref_mapping,
+                }
+            ],
+            "premise_format": "dataforge.premise/v1",
+        }
+        if include_accepted:
+            premise_obj["accepted_values"] = [
+                {"column": "city", "values": ["ATLANTA", "BIRMINGHAM"]}
+            ]
+        pred["authority"] = {
+            "accepted_constraint_ids": ["zip-city-fd"],
+            "authoritative_columns": ["city", "zip"],
+            "constraints": {
+                "functional_dependencies": [{"dependent": "city", "determinant": ["zip"]}]
+            },
+            "constraints_digest": {"sha256": "d" * 64},
+            "premise": premise_obj,
+        }
+        pred["fixes"] = [
+            {
+                "column": "city",
+                "detector_id": "external",
+                "provenance": "external",
+                "row": 1,
+                "verification_strength": "proven",
+            }
+        ]
+        return pred
+
+    add(
+        "valid-premise-with-reference-mapping",
+        _statement(
+            _ref_map_predicate(
+                [[["30303"], "ATLANTA"], [["35233"], "BIRMINGHAM"]],
+                include_accepted=True,
+            )
+        ),
+        expect_ok=True,
+        expect_failures=[],
+    )
+    add(
+        "reject-premise-with-arity-mismatched-reference-mapping",
+        _statement(_ref_map_predicate([[["30303", "GA"], "ATLANTA"]])),
+        expect_ok=False,
+        expect_failures=["authority_is_entailed"],
+    )
+    add(
+        "reject-premise-with-unsorted-reference-mapping",
+        _statement(_ref_map_predicate([[["35233"], "BIRMINGHAM"], [["30303"], "ATLANTA"]])),
+        expect_ok=False,
+        expect_failures=["authority_is_entailed"],
+    )
+
     return vectors
 
 

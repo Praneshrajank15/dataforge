@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,15 +12,16 @@ from dataforge.calibration import AbstentionPolicy, corrector_default_policy
 from dataforge.detectors import run_all_detectors
 from dataforge.detectors.base import Issue, Schema
 from dataforge.domain.premise import authoritative_columns
+from dataforge.domain.vocabulary import Provenance
 from dataforge.engine.repair import (
     ExternalFix,
-    ProposedFix,
     RepairPipelineResult,
     VerifyAndApplyRequest,
     partition_auto_apply,
     propose_repairs,
     verify_and_apply,
 )
+from dataforge.repairers.base import ProposedFix
 from dataforge.safety.disposition import evaluate_batch_disposition
 from dataforge.safety.filter import SafetyContext
 from dataforge.schema_inference import ConstraintReviewArtifact, infer_verification_schema
@@ -251,7 +252,7 @@ def run_table_store_verify_and_apply(
             ),
             reason=vfix.reason,
             confidence=vfix.confidence,
-            provenance=vfix.provenance,
+            provenance=cast(Provenance, vfix.provenance),
         )
         for vfix in dry_result.fixes
     ]

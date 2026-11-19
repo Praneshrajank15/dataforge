@@ -83,10 +83,28 @@ def schema_from_mapping(raw_mapping: object) -> Schema:
                 and not isinstance(raw_determinant, (str, bytes))
                 else ()
             )
+            raw_ref_map = raw_fd.get("reference_mapping")
+            ref_pairs: list[tuple[tuple[str, ...], str]] = []
+            if isinstance(raw_ref_map, list):
+                for entry in raw_ref_map:
+                    if (
+                        isinstance(entry, (list, tuple))
+                        and len(entry) == 2
+                        and isinstance(entry[0], (list, tuple))
+                    ):
+                        key_tuple = tuple(str(part) for part in entry[0])
+                        ref_pairs.append((key_tuple, str(entry[1])))
+            elif isinstance(raw_ref_map, dict):
+                for raw_key, raw_val in sorted(raw_ref_map.items()):
+                    if isinstance(raw_key, tuple):
+                        ref_pairs.append((tuple(str(p) for p in raw_key), str(raw_val)))
+                    else:
+                        ref_pairs.append(((str(raw_key),), str(raw_val)))
             fds.append(
                 FunctionalDependency(
                     determinant=determinant_values,
                     dependent=str(raw_fd.get("dependent", "")),
+                    reference_mapping=tuple(sorted(ref_pairs)),
                 )
             )
 

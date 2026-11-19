@@ -857,7 +857,7 @@
         "type": "object"
       },
       "ExternalFixInput": {
-        "description": "One externally-proposed cell edit submitted to the guardrail.\n\nMirrors ``dataforge.ExternalFix``. ``expected_old_value`` is an optional\ncompare-and-set precondition: when present, a proposal is rejected as stale\nif the current cell differs (preventing a lost update).",
+        "description": "One externally-proposed cell edit submitted to the guardrail.\n\nMirrors ``dataforge.ExternalFix``. ``expected_old_value`` is an optional\ncompare-and-set precondition: when present, a proposal is rejected as stale\nif the current cell differs (preventing a lost update). Either ``row``\n(0-based integer) or ``where`` (key-value selector dict) identifies the\ntarget row.",
         "properties": {
           "column": {
             "minLength": 1,
@@ -880,13 +880,33 @@
             "type": "string"
           },
           "row": {
-            "minimum": 0.0,
-            "title": "Row",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
           }
         },
         "required": [
-          "row",
           "column",
           "new_value"
         ],

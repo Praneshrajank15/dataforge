@@ -125,12 +125,17 @@ def attest_result(
 
     effective_schema = (
         authority_schema
-        if (mined_authority and authority_schema is not None)
-        else (load_schema(schema_path) if schema_path is not None else authority_schema)
+        if authority_schema is not None
+        else (load_schema(schema_path) if schema_path is not None else None)
+    )
+    use_canonical_constraints = effective_schema is not None and (
+        mined_authority
+        or schema_path is None
+        or (authority_schema is not None and load_schema(schema_path) != authority_schema)
     )
     constraints_mapping: dict[str, Any] | None = (
         premise_to_canonical(effective_schema)
-        if (mined_authority and effective_schema is not None)
+        if (use_canonical_constraints and effective_schema is not None)
         else (
             load_schema_mapping(schema_path)
             if schema_path is not None
