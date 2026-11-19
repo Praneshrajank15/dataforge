@@ -156,5 +156,8 @@ def watch(
             raise typer.Exit(code=2) from None
         if current_mtime == last_mtime:
             continue
-        last_mtime = current_mtime
         _run_once(resolved_path, parsed_schema, action, apply, json_output, schema)
+        try:
+            last_mtime = resolved_path.stat().st_mtime_ns
+        except FileNotFoundError:
+            last_mtime = current_mtime

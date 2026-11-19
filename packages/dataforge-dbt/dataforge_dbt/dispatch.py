@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -76,6 +77,7 @@ class DispatchRequest:
     profile_name: str | None = None
     row_identity_columns: tuple[str, ...] = ()
     schema_path: Path | None = None
+    reference_tables: Mapping[str, Any] | None = None
 
 
 class DbtTransaction(BaseModel):
@@ -155,6 +157,18 @@ def main(argv: list[str] | None = None) -> int:
     _configure_logging()
     parser = _build_parser()
     args = parser.parse_args(argv)
+    ref_tables: dict[str, Path] | None = None
+    if args.reference_table:
+        ref_tables = {}
+        for spec in args.reference_table:
+            name, sep, raw_path = str(spec).partition("=")
+            if not sep or not name.strip() or not raw_path.strip():
+                _LOGGER.error(
+                    "DATAFORGE_DBT error relation=%s message=--reference-table must use name=path",
+                    args.relation,
+                )
+                return 1
+            ref_tables[name.strip()] = Path(raw_path.strip())
     request = DispatchRequest(
         relation=args.relation,
         column=args.column,
@@ -168,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         profile_name=args.profile_name,
         row_identity_columns=tuple(args.row_id or ()),
         schema_path=Path(args.schema) if args.schema else None,
+        reference_tables=ref_tables,
     )
     try:
         dispatch(request)
@@ -196,6 +211,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--profile-name")
     parser.add_argument("--row-id", action="append", help="Stable row identity column.")
     parser.add_argument("--schema", help="Optional DataForge schema path.")
+    parser.add_argument(
+        "--reference-table",
+        action="append",
+        help="Optional reference table mapping (name=path) to enforce dbt relationships tests.",
+    )
     return parser
 
 
@@ -333,7 +353,11 @@ def _resolve_table_store_schema(request: DispatchRequest) -> Schema | None:
     with suppress(OSError, ValueError, KeyError):
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         if isinstance(payload, dict):
-            schema = authoritative_schema_from_dbt_manifest(payload, model_name=model_name)
+            schema = authoritative_schema_from_dbt_manifest(
+                payload,
+                model_name=model_name,
+                reference_tables=request.reference_tables,
+            )
             if authoritative_columns(schema):
                 return schema
     return None

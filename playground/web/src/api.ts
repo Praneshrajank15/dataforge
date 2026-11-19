@@ -14,6 +14,7 @@ import type {
 } from "./types";
 
 const REQUEST_TIMEOUT_MS = 20_000;
+const AGENT_REQUEST_TIMEOUT_MS = 125_000;
 
 /**
  * A stream has no single response to time out, so it is bounded by IDLE time instead: the
@@ -123,7 +124,7 @@ export class DataForgeClient {
     return this.requestJson<AnalyzeResponse>(
       `/api/analyze${params}`,
       { method: "POST", body: formData },
-      REQUEST_TIMEOUT_MS,
+      repairMode === "agent" ? AGENT_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
       signal,
     );
   }

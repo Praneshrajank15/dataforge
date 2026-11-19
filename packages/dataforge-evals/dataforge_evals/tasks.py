@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from dataforge_evals.agents.base import GroundTruthCell, InferabilityLabel, Task
 
-_CANONICAL_DATASETS = frozenset({"hospital", "flights", "beers"})
+_CANONICAL_DATASETS = frozenset({"hospital", "flights"})
 
 
 class TaskLoadError(RuntimeError):
@@ -179,7 +179,7 @@ def load_synthetic_task() -> Task:
 
 
 def load_canonical_dataforge_task(name: str, *, cache_root: Path | None = None) -> Task:
-    """Load a canonical Hospital, Flights, or Beers task through optional DataForge."""
+    """Load a canonical Hospital or Flights task through optional DataForge."""
     if name not in _CANONICAL_DATASETS:
         raise TaskLoadError(
             f"Unknown canonical dataset '{name}'. Expected one of: {sorted(_CANONICAL_DATASETS)}."
@@ -238,7 +238,7 @@ def load_task(
 
 def available_datasets() -> tuple[str, ...]:
     """Return the stable list of built-in dataset identifiers."""
-    return ("synthetic", "hospital", "flights", "beers")
+    return ("synthetic", "hospital", "flights")
 
 
 def validate_dataset_names(names: Iterable[str]) -> None:

@@ -120,7 +120,10 @@ export function GuardrailPage({
     }
   }
 
-  const heldFromRun = latestAnalysis?.receipt.suggested_fixes ?? [];
+  const heldFromRun =
+    file && latestAnalysis?.source.name === file.name
+      ? (latestAnalysis.receipt.suggested_fixes ?? [])
+      : [];
 
   function loadHeldFromRun() {
     if (heldFromRun.length === 0 || busy) {
@@ -312,11 +315,12 @@ export function GuardrailPage({
                           <input
                             type="text"
                             value={whereKey}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              const rest = whereEntries.slice(1);
                               updateFix(index, {
-                                where: { [event.target.value]: whereVal },
-                              })
-                            }
+                                where: Object.fromEntries([[event.target.value, whereVal], ...rest]),
+                              });
+                            }}
                           />
                         </label>
                         <label>
@@ -324,11 +328,15 @@ export function GuardrailPage({
                           <input
                             type="text"
                             value={whereVal}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              const rest = whereEntries.slice(1);
                               updateFix(index, {
-                                where: { [whereKey || "id"]: event.target.value },
-                              })
-                            }
+                                where: Object.fromEntries([
+                                  [whereKey || "id", event.target.value],
+                                  ...rest,
+                                ]),
+                              });
+                            }}
                           />
                         </label>
                       </>
@@ -450,7 +458,6 @@ export function GuardrailPage({
           {result.verification.failures.length > 0 ? (
             <FailureList
               failures={result.verification.failures}
-              onSelect={() => {}}
               titleId="guardrail-failures-title"
             />
           ) : null}
@@ -465,6 +472,7 @@ export function GuardrailPage({
               attestation={result.attestation}
               sourceSha256={result.source.sha256}
               sourceName={result.source.name}
+              sourceFile={file}
               onDownloadAttestation={() =>
                 downloadAttestation(result.attestation!.statement, result.source.sha256)
               }

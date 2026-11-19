@@ -993,5 +993,15 @@
       "tests/unit/test_smt_verifier.py",
       "tests/unit/test_direct_verifier.py"
     ]
+  },
+  "dataforge/transactions/gc.py": {
+    "direct_tests": [
+      "tests/unit/test_mandate_hardening.py"
+    ]
+  },
+  "dataforge/integrations/contracts.py": {
+    "direct_tests": [
+      "tests/unit/test_mandate_hardening.py"
+    ]
   }
 }

@@ -35,7 +35,7 @@ def measure_on_my_table_command(
         Path | None,
         typer.Option(
             "--schema",
-            help="A declared premise. Without one, constraints are mined from the table.",
+            help="A declared premise YAML/JSON file (or supply reviewed constraints via --constraints).",
         ),
     ] = None,
     constraints: Annotated[

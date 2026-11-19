@@ -240,6 +240,22 @@ def quickstart(
     elapsed = time.perf_counter() - started
     issues = len(result.issues)
     fixes = len(result.fixes)
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "schema_version": "quickstart_v1",
+                    "elapsed_seconds": round(elapsed, 4),
+                    "issues_count": issues,
+                    "verified_fixes_count": fixes,
+                    "applied": False,
+                    "mode": "dry_run",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        raise typer.Exit(code=0)
     console.print(
         Panel(
             f"Profiled a bundled dataset in [bold]{elapsed:.2f}s[/bold].\n"
@@ -255,9 +271,11 @@ def quickstart(
     console.print(
         Panel(
             "Try it on your own data:\n"
+            "  [bold]dataforge schema init your.csv[/bold]        # draft an inert schema\n"
+            "  [bold]dataforge schema import contract.yaml[/bold] # import ODCS/JSON Schema/dbt\n"
             "  [bold]dataforge profile your.csv[/bold]            # detect issues\n"
-            "  [bold]dataforge repair your.csv --dry-run[/bold]   # preview verified repairs\n"
-            "  [bold]dataforge repair your.csv --apply[/bold]     # apply (reversible)\n"
+            "  [bold]dataforge repair your.csv --schema your.schema.yaml --dry-run[/bold]\n"
+            "  [bold]dataforge repair your.csv --schema your.schema.yaml --apply[/bold]\n"
             "  [bold]dataforge revert <txn-id>[/bold]             # undo, byte-for-byte\n\n"
             "See honest per-error-class coverage on real benchmarks:\n"
             "  [bold]dataforge bench --quick[/bold]\n\n"

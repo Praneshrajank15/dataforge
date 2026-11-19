@@ -118,6 +118,8 @@ class _LimiterLike(Protocol):
 class _FallbackStorage:
     """Small in-memory windowed counter used when slowapi is unavailable."""
 
+    _MAX_KEYS = 4096
+
     def __init__(self) -> None:
         self._hits: dict[tuple[str, str], list[float]] = defaultdict(list)
 
@@ -128,6 +130,14 @@ class _FallbackStorage:
     def allow(self, key: tuple[str, str], *, limit: int, window_seconds: float) -> bool:
         """Record a hit and return whether it fits inside the window."""
         now = time.monotonic()
+        if len(self._hits) > self._MAX_KEYS:
+            stale = [
+                k
+                for k, timestamps in self._hits.items()
+                if not timestamps or now - timestamps[-1] >= window_seconds
+            ]
+            for k in stale:
+                self._hits.pop(k, None)
         hits = [seen for seen in self._hits[key] if now - seen < window_seconds]
         hits.append(now)
         self._hits[key] = hits
@@ -999,6 +1009,7 @@ class FallbackRateLimitMiddleware(BaseHTTPMiddleware):
             "/api/analyze/stream",
             "/api/profile",
             "/api/repair",
+            "/api/verify-fixes",
         }:
             storage = limiter._storage
             key = (get_remote_address(request), request.url.path)
@@ -1037,12 +1048,23 @@ class OriginGuardMiddleware(BaseHTTPMiddleware):
             re.compile(allow_origin_regex) if allow_origin_regex is not None else None
         )
 
-    def _allowed(self, origin: str) -> bool:
+    def _allowed(self, origin: str, request: Request | None = None) -> bool:
         if origin in self._allow_origins:
             return True
-        return bool(
-            self._allow_origin_pattern is not None and self._allow_origin_pattern.fullmatch(origin)
-        )
+        if self._allow_origin_pattern is not None and self._allow_origin_pattern.fullmatch(origin):
+            return True
+        if request is not None:
+            from urllib.parse import urlparse
+
+            host = (
+                (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+                .strip()
+                .lower()
+            )
+            parsed = urlparse(origin)
+            if host and parsed.scheme in {"http", "https"} and parsed.netloc.lower() == host:
+                return True
+        return False
 
     async def dispatch(
         self,
@@ -1051,7 +1073,7 @@ class OriginGuardMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         """Deny disallowed browser origins before endpoint handlers run."""
         origin = request.headers.get("origin")
-        if origin and not self._allowed(origin):
+        if origin and not self._allowed(origin, request):
             return problem_response(
                 status=403,
                 type_="https://dataforge.local/problems/origin_not_allowed",

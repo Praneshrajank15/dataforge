@@ -179,7 +179,7 @@ def main(
 def run(
     agent: Annotated[str, typer.Option("--agent", help="Built-in agent identifier.")],
     dataset: Annotated[
-        str, typer.Option("--dataset", help="Dataset name: synthetic, hospital, flights, or beers.")
+        str, typer.Option("--dataset", help="Dataset name: synthetic, hospital, or flights.")
     ] = "synthetic",
     trials: Annotated[int, typer.Option("--trials", help="Number of trials to run.")] = 3,
     output: Annotated[Path, typer.Option("--output", help="Markdown report path.")] = Path(
@@ -311,7 +311,6 @@ def list_datasets_cmd() -> None:
         "synthetic": ("built-in", "Small deterministic task, no network required"),
         "hospital": ("DataForge (optional)", "Raha Hospital benchmark, requires dataforge"),
         "flights": ("DataForge (optional)", "Raha Flights benchmark, requires dataforge"),
-        "beers": ("DataForge (optional)", "Raha Beers benchmark, requires dataforge"),
     }
     for ds_id in available_datasets():
         source, notes = sources.get(ds_id, ("unknown", ""))

@@ -394,7 +394,9 @@ class TestStage2CTransactionsLimitsAndSandbox:
 class TestStage3ALosslessPolyglotAndCertificate:
     """Stage 3A proofs: lossless Parquet/JSONL mutation, conservation, polyglot reverify."""
 
-    def test_parquet_mutation_preserves_arrow_types_nulls_and_reverify(self, tmp_path: Path) -> None:
+    def test_parquet_mutation_preserves_arrow_types_nulls_and_reverify(
+        self, tmp_path: Path
+    ) -> None:
         from datetime import date
 
         import pyarrow as pa
@@ -706,8 +708,13 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
             confidence=1.0,
             provenance="external",
         )
-        assert SMTVerifier().verify(df1, [direct_prop], fd_only).verdict == VerificationVerdict.REJECT
-        assert DirectVerifier().verify(df1, [direct_prop], fd_only).verdict == VerificationVerdict.REJECT
+        assert (
+            SMTVerifier().verify(df1, [direct_prop], fd_only).verdict == VerificationVerdict.REJECT
+        )
+        assert (
+            DirectVerifier().verify(df1, [direct_prop], fd_only).verdict
+            == VerificationVerdict.REJECT
+        )
         r1 = verify_and_apply(
             VerifyAndApplyRequest(
                 source_path=csv1,
@@ -758,7 +765,9 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
         from dataforge.transactions.txn import CellFix
         from dataforge.verifier import DirectVerifier, SMTVerifier, VerificationVerdict
 
-        df_blank = Table(["zip", "city"], [{"zip": "", "city": "OLD"}, {"zip": "10001", "city": "NYC"}])
+        df_blank = Table(
+            ["zip", "city"], [{"zip": "", "city": "OLD"}, {"zip": "10001", "city": "NYC"}]
+        )
         schema_blank = Schema(
             columns={"zip": "str", "city": "str"},
             functional_dependencies=(
@@ -775,8 +784,14 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
             confidence=1.0,
             provenance="external",
         )
-        assert SMTVerifier().verify(df_blank, [fix_blank], schema_blank).verdict == VerificationVerdict.REJECT
-        assert DirectVerifier().verify(df_blank, [fix_blank], schema_blank).verdict == VerificationVerdict.REJECT
+        assert (
+            SMTVerifier().verify(df_blank, [fix_blank], schema_blank).verdict
+            == VerificationVerdict.REJECT
+        )
+        assert (
+            DirectVerifier().verify(df_blank, [fix_blank], schema_blank).verdict
+            == VerificationVerdict.REJECT
+        )
 
         # Uncoercible reference_mapping value returns UNKNOWN (not an unhandled ValueError crash).
         df_int = Table(["code", "val"], [{"code": "A", "val": "1"}])
@@ -796,8 +811,14 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
             confidence=1.0,
             provenance="deterministic",
         )
-        assert SMTVerifier().verify(df_int, [fix_int], schema_bad_ref).verdict == VerificationVerdict.UNKNOWN
-        assert DirectVerifier().verify(df_int, [fix_int], schema_bad_ref).verdict == VerificationVerdict.UNKNOWN
+        assert (
+            SMTVerifier().verify(df_int, [fix_int], schema_bad_ref).verdict
+            == VerificationVerdict.UNKNOWN
+        )
+        assert (
+            DirectVerifier().verify(df_int, [fix_int], schema_bad_ref).verdict
+            == VerificationVerdict.UNKNOWN
+        )
 
     def test_z3_symbol_collision_and_duplicate_constraint_labels_fixed(self) -> None:
         from dataforge.repairers.base import ProposedFix
@@ -821,8 +842,14 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
             confidence=1.0,
             provenance="deterministic",
         )
-        assert SMTVerifier().verify(df_sym, [fix_sym], schema_sym).verdict == VerificationVerdict.ACCEPT
-        assert DirectVerifier().verify(df_sym, [fix_sym], schema_sym).verdict == VerificationVerdict.ACCEPT
+        assert (
+            SMTVerifier().verify(df_sym, [fix_sym], schema_sym).verdict
+            == VerificationVerdict.ACCEPT
+        )
+        assert (
+            DirectVerifier().verify(df_sym, [fix_sym], schema_sym).verdict
+            == VerificationVerdict.ACCEPT
+        )
 
         # 2. Duplicate AcceptedValues & DomainBound on same column must NOT crash Z3.
         df_dup = Table(["x", "n"], [{"x": "A", "n": "5"}])
@@ -855,11 +882,25 @@ class TestStage3BVerifierSoundnessReDoSAndIntegrations:
             confidence=1.0,
             provenance="deterministic",
         )
-        assert SMTVerifier().verify(df_dup, [fix_ok], schema_dup).verdict == VerificationVerdict.ACCEPT
-        assert SMTVerifier().verify(df_dup, [fix_bad], schema_dup).verdict == VerificationVerdict.REJECT
-        assert DirectVerifier().verify(df_dup, [fix_bad], schema_dup).verdict == VerificationVerdict.REJECT
-        assert SMTVerifier().verify(df_dup, [fix_n_bad], schema_dup).verdict == VerificationVerdict.REJECT
-        assert DirectVerifier().verify(df_dup, [fix_n_bad], schema_dup).verdict == VerificationVerdict.REJECT
+        assert (
+            SMTVerifier().verify(df_dup, [fix_ok], schema_dup).verdict == VerificationVerdict.ACCEPT
+        )
+        assert (
+            SMTVerifier().verify(df_dup, [fix_bad], schema_dup).verdict
+            == VerificationVerdict.REJECT
+        )
+        assert (
+            DirectVerifier().verify(df_dup, [fix_bad], schema_dup).verdict
+            == VerificationVerdict.REJECT
+        )
+        assert (
+            SMTVerifier().verify(df_dup, [fix_n_bad], schema_dup).verdict
+            == VerificationVerdict.REJECT
+        )
+        assert (
+            DirectVerifier().verify(df_dup, [fix_n_bad], schema_dup).verdict
+            == VerificationVerdict.REJECT
+        )
 
     def test_dbt_parent_leak_column_name_sql_types_and_null_reference_domain(
         self, tmp_path: Path
@@ -963,17 +1004,21 @@ class TestStage3CDuckDBAndWhereHardening:
         store = DuckDBStore(database_path=db, relation="items", row_identity_columns=("id",))
         schema = Schema(
             columns={"id": "int", "state": "str", "city": "str"},
-            functional_dependencies=(FunctionalDependency(determinant=("state",), dependent="city"),),
+            functional_dependencies=(
+                FunctionalDependency(determinant=("state",), dependent="city"),
+            ),
         )
         fix = ProposedFix(
-            fix=CellFix(row=1, column="city", old_value="", new_value="boston", detector_id="fd_violation"),
+            fix=CellFix(
+                row=1, column="city", old_value="", new_value="boston", detector_id="fd_violation"
+            ),
             reason="repair NULL from FD",
             confidence=1.0,
             provenance="deterministic",
         )
         plan = store.build_patch_plan([fix], schema=schema, safety_verdict="allow")
         assert any("IS NULL" in sql for sql in plan.preflight_probes)
-        assert any("SET \"city\" = NULL" in sql for sql in plan.rollback_sql)
+        assert any('SET "city" = NULL' in sql for sql in plan.rollback_sql)
 
         receipt = store.apply_patch_plan(plan)
         assert receipt.ok is True
@@ -1001,7 +1046,9 @@ class TestStage3CDuckDBAndWhereHardening:
 
         # 1. Attempting to mutate row-identity column `id` produces non-applicable plan.
         id_fix = ProposedFix(
-            fix=CellFix(row=0, column="id", old_value="1", new_value="99", detector_id="fd_violation"),
+            fix=CellFix(
+                row=0, column="id", old_value="1", new_value="99", detector_id="fd_violation"
+            ),
             reason="bad",
             confidence=1.0,
             provenance="deterministic",
@@ -1013,15 +1060,19 @@ class TestStage3CDuckDBAndWhereHardening:
 
         # 2. Tampering forward_sql on a valid PatchPlan to inject DROP TABLE is refused BEFORE execution!
         good_fix = ProposedFix(
-            fix=CellFix(row=1, column="city", old_value="bostonn", new_value="boston", detector_id="fd_violation"),
+            fix=CellFix(
+                row=1,
+                column="city",
+                old_value="bostonn",
+                new_value="boston",
+                detector_id="fd_violation",
+            ),
             reason="ok",
             confidence=1.0,
             provenance="deterministic",
         )
         valid_plan = store.build_patch_plan([good_fix], schema=schema, safety_verdict="allow")
-        forged_plan = valid_plan.model_copy(
-            update={"forward_sql": ("DROP TABLE items;",)}
-        )
+        forged_plan = valid_plan.model_copy(update={"forward_sql": ("DROP TABLE items;",)})
         with pytest.raises(TableStoreError, match="does not match synthesized SQL"):
             store.apply_patch_plan(forged_plan)
 
@@ -1072,3 +1123,213 @@ class TestStage3CDuckDBAndWhereHardening:
         assert any("matched 0 rows" in r for r in reasons)
         assert any("matched 2 rows" in r for r in reasons)
         assert any("disagrees with 'where'" in r for r in reasons)
+
+
+class TestStage4OpsLifecycleContractsAndPlayground:
+    """Stage 4 proofs: audit --list/--gc, ODCS v3 & JSON Schema import, same-origin Playground."""
+
+    def test_audit_list_and_safe_gc_protects_active_snapshots(self, tmp_path: Path) -> None:
+        import json
+
+        from typer.testing import CliRunner
+
+        from dataforge import (
+            ExternalFix,
+            VerifyAndApplyRequest,
+            revert_transaction,
+            verify_and_apply,
+        )
+        from dataforge.cli import app
+        from dataforge.transactions.log import snapshot_path_for
+
+        csv1 = tmp_path / "active.csv"
+        csv1.write_text("id,score\n1,10\n", encoding="utf-8")
+        csv2 = tmp_path / "reverted.csv"
+        csv2.write_text("id,score\n1,10\n", encoding="utf-8")
+        schema = Schema(columns={"score": "int"})
+
+        active_res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv1,
+                fixes=[ExternalFix(row=0, column="score", new_value="20")],
+                mode="apply",
+                schema=schema,
+                confirm_untrusted_write=True,
+            )
+        )
+        rev_res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv2,
+                fixes=[ExternalFix(row=0, column="score", new_value="30")],
+                mode="apply",
+                schema=schema,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert active_res.receipt.txn_id is not None
+        assert rev_res.receipt.txn_id is not None
+        revert_transaction(rev_res.receipt.txn_id, search_root=tmp_path)
+
+        # Stage a profile JSON file as well.
+        staging_dir = tmp_path / ".dataforge" / "staging"
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        staged = staging_dir / "profile_active_000000000000.json"
+        staged.write_text("{}", encoding="utf-8")
+
+        runner = CliRunner()
+        listed = runner.invoke(app, ["audit", "--list", "--search-root", str(tmp_path), "--json"])
+        assert listed.exit_code == 0, listed.output
+        list_payload = json.loads(listed.output)
+        assert list_payload["count"] == 2
+        statuses = {t["txn_id"]: t["status"] for t in list_payload["transactions"]}
+        assert statuses[active_res.receipt.txn_id] == "active"
+        assert statuses[rev_res.receipt.txn_id] == "reverted"
+
+        # Dry-run GC previews reverted snapshot + staging file and protects active snapshot.
+        gc_dry = runner.invoke(app, ["audit", "--gc", "--search-root", str(tmp_path), "--json"])
+        assert gc_dry.exit_code == 0, gc_dry.output
+        dry_payload = json.loads(gc_dry.output)
+        assert dry_payload["applied"] is False
+        assert dry_payload["protected_active_snapshots"] == 1
+        assert len(dry_payload["candidates"]) == 2
+        assert snapshot_path_for(csv2, rev_res.receipt.txn_id).is_file()
+        assert staged.is_file()
+
+        # Apply GC removes reverted snapshot + staging file, while keeping active snapshot intact!
+        gc_apply = runner.invoke(
+            app, ["audit", "--gc", "--apply", "--search-root", str(tmp_path), "--json"]
+        )
+        assert gc_apply.exit_code == 0, gc_apply.output
+        apply_payload = json.loads(gc_apply.output)
+        assert apply_payload["applied"] is True
+        assert apply_payload["removed_count"] == 2
+        assert snapshot_path_for(csv1, active_res.receipt.txn_id).is_file()
+        assert not snapshot_path_for(csv2, rev_res.receipt.txn_id).is_file()
+        assert not staged.is_file()
+
+    def test_schema_import_odcs_v3_and_json_schema_end_to_end(self, tmp_path: Path) -> None:
+        import json
+
+        from typer.testing import CliRunner
+
+        from dataforge import ExternalFix, VerifyAndApplyRequest, load_schema, verify_and_apply
+        from dataforge.cli import app
+
+        odcs_path = tmp_path / "orders.odcs.yaml"
+        odcs_path.write_text(
+            "apiVersion: v3.0.1\n"
+            "kind: DataContract\n"
+            "schema:\n"
+            "  - name: orders\n"
+            "    properties:\n"
+            "      - name: order_id\n"
+            "        logicalType: integer\n"
+            "        primaryKey: true\n"
+            "        unique: true\n"
+            "      - name: status\n"
+            "        logicalType: string\n"
+            "        required: true\n"
+            "        logicalTypeOptions:\n"
+            "          enum: [PAID, PENDING, REFUNDED]\n"
+            "      - name: amount\n"
+            "        logicalType: number\n"
+            "        logicalTypeOptions:\n"
+            "          minimum: 0\n"
+            "          maximum: 10000\n"
+            "      - name: email\n"
+            "        logicalType: string\n"
+            "        classification: pii\n",
+            encoding="utf-8",
+        )
+        out_odcs = tmp_path / "orders.schema.yaml"
+        runner = CliRunner()
+        res_odcs = runner.invoke(app, ["schema", "import", str(odcs_path), "-o", str(out_odcs)])
+        assert res_odcs.exit_code == 0, res_odcs.output
+        imported = load_schema(out_odcs)
+        assert imported.columns == {
+            "order_id": "int",
+            "status": "str",
+            "amount": "float",
+            "email": "str",
+        }
+        assert "order_id" in imported.primary_key_columns
+        assert "email" in imported.pii_columns
+        assert imported.accepted_values_for("status")[0].values == ("PAID", "PENDING", "REFUNDED")
+        assert imported.domain_bounds_for("amount")[0].max_value == 10000.0
+
+        # Prove the imported ODCS schema enforces a real verify_and_apply gate!
+        orders_csv = tmp_path / "orders.csv"
+        orders_csv.write_text(
+            "order_id,status,amount,email\n1,PA1D,50.0,a@x.com\n", encoding="utf-8"
+        )
+        ok_apply = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=orders_csv,
+                fixes=[ExternalFix(row=0, column="status", new_value="PAID")],
+                mode="apply",
+                schema=imported,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert ok_apply.receipt.applied is True
+
+        # JSON Schema Draft 2020-12 import with nullable union + pattern + exclusiveMaximum.
+        js_path = tmp_path / "users.schema.json"
+        js_path.write_text(
+            json.dumps(
+                {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "required": ["zip", "age"],
+                    "properties": {
+                        "zip": {"type": "string", "pattern": r"^\d{5}$"},
+                        "age": {"type": ["integer", "null"], "minimum": 0, "exclusiveMaximum": 150},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        out_js = tmp_path / "users.schema.yaml"
+        res_js = runner.invoke(app, ["schema", "import", str(js_path), "-o", str(out_js)])
+        assert res_js.exit_code == 0, res_js.output
+        js_schema = load_schema(out_js)
+        assert js_schema.columns == {"zip": "str", "age": "int"}
+        assert "zip" in js_schema.not_null_columns
+        assert "age" not in js_schema.not_null_columns  # nullable union honored!
+        assert js_schema.regex_constraints_for("zip")[0].pattern == r"^\d{5}$"
+        assert js_schema.domain_bounds_for("age")[0].inclusive_max is False
+
+    def test_load_schema_reports_malformed_yaml_cleanly(self, tmp_path: Path) -> None:
+        import typer
+
+        from dataforge.cli.common import load_schema
+
+        bad_yaml = tmp_path / "broken.yaml"
+        bad_yaml.write_text("columns:\n  - [unterminated\n", encoding="utf-8")
+        with pytest.raises(typer.BadParameter, match="Could not load schema file"):
+            load_schema(bad_yaml)
+
+    def test_playground_origin_guard_allows_same_origin_and_blocks_evil_origin(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from playground.api.app import app as playground_app
+
+        client = TestClient(playground_app)
+        # Same-origin single-container deploy (Origin matches Host header): ALLOWED!
+        same_origin = client.post(
+            "/api/profile",
+            headers={
+                "Host": "myapp.azurecontainerapps.io",
+                "Origin": "https://myapp.azurecontainerapps.io",
+            },
+            files={"file": ("t.csv", b"id,city\n1,BOS\n", "text/csv")},
+        )
+        assert same_origin.status_code == 200, same_origin.text
+
+        # Cross-origin untrusted caller: STILL 403!
+        evil_origin = client.post(
+            "/api/profile",
+            headers={"Host": "myapp.azurecontainerapps.io", "Origin": "https://evil.example"},
+            files={"file": ("t.csv", b"id,city\n1,BOS\n", "text/csv")},
+        )
+        assert evil_origin.status_code == 403

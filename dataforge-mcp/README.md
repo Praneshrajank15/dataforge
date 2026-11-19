@@ -32,13 +32,19 @@ dataforge-mcp serve --allowed-root /path/to/csv/workspace --enable-apply
 
 ## Tools
 
-- `dataforge_profile(path: str)` - summarize CSV shape plus detected issues.
-- `dataforge_detect_errors(path: str)` - return detected issues only.
-- `dataforge_verify_fix(fix_spec: dict)` - run one candidate fix through stale
-  value checks, safety, and verification.
-- `dataforge_apply_repairs(path: str, mode: "dry_run" | "apply")` - propose
-  verified repairs and optionally write a reversible transaction.
-- `dataforge_revert(txn_id: str)` - restore a transaction's original bytes.
+Read-only tools:
+
+- `dataforge_profile(path: str, ...)` - summarize table shape plus issue counts, with optional pagination and `.dataforge/staging/` disk staging.
+- `dataforge_detect_errors(path: str, ...)` - return detected issues (or page a staged profile artifact).
+- `dataforge_verify_fix(fix_spec: dict)` - dry-check one candidate fix through stale-value checks, safety constitution, and N-version verification without mutating disk.
+- `dataforge_review_rank(path: str, max_cells: int = 25)` - read-only triage queue ordering (`openWorldHint=true`: sends sampled table context to the configured LLM provider when invoked).
+
+Reversible write tools (require `--enable-apply` / `DATAFORGE_MCP_ENABLE_APPLY=1` for `mode="apply"` and for `dataforge_revert`):
+
+- `dataforge_apply_repairs(path: str, mode: "dry_run" | "apply", ...)` - run DataForge's deterministic repair pipeline under an optional authoritative schema and emit an in-toto/DSSE attestation.
+- `dataforge_verify_and_apply(path: str, fixes: list[dict], ...)` - external agent guardrail: verify caller-supplied edits and journal-commit only schema-proven fixes with offline-verifiable attestation.
+- `dataforge_agent_repair(path: str, ...)` - bounded multi-step autonomous repair under verified reversible transactions (`openWorldHint=true` when `policy="hosted"` sends table context to the configured LLM provider).
+- `dataforge_revert(txn_id: str)` - verify the hash-chained journal and restore a transaction's original bytes within the configured allowed roots.
 
 ## Client Configuration
 
@@ -84,10 +90,14 @@ SMTVerifier -> transaction-log path. The tool writes the transaction journal and
 source snapshot before mutating the CSV, and `dataforge_revert` restores the
 snapshot only when the current file still matches the recorded post-state hash.
 
-The MCP server does not enable live LLM repair fallback by default. It does not
-send CSV contents to any external model provider. It also rejects CSV and schema
-paths outside the configured allowed roots, and `apply` mode is disabled unless
-the server is started with `--enable-apply` or `DATAFORGE_MCP_ENABLE_APPLY=1`.
+Deterministic tools (`dataforge_profile`, `dataforge_detect_errors`, `dataforge_verify_fix`,
+`dataforge_apply_repairs`, `dataforge_verify_and_apply`, and `dataforge_revert`) run locally
+and do not send table contents to any external model provider. By contrast, `dataforge_review_rank`
+and `dataforge_agent_repair` (with `policy="hosted"`) invoke the configured LLM provider when
+explicitly called and are marked with `openWorldHint=true` in MCP tool annotations. All tools
+reject file, schema, and revert paths outside the configured allowed roots, and mutating calls
+(`mode="apply"` and `dataforge_revert`) are disabled unless the server is started with
+`--enable-apply` or `DATAFORGE_MCP_ENABLE_APPLY=1`.
 
 ## Release
 

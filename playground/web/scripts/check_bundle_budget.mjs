@@ -71,7 +71,11 @@ import { join, resolve } from "node:path";
 /** Chunk roles are matched by filename prefix, because Vite appends a content hash. */
 export const BUDGETS = {
   perChunkBytes: {
-    index: 47_000,
+    // Re-derived from measured 47,848 B gzip (+5% = 50,241 B, rounded up to 50,500 B) after
+    // adding client-side WebCrypto SHA-256 verification of uploaded source files in
+    // AttestationPanel, composite `where`-key preservation and filename-scoped held runs in
+    // GuardrailPage, and extended agent-mode request timeout.
+    index: 50_500,
     // Tightened from 114,000. `motion` moved into its own chunk, so vendor's contents shrank
     // from 106 KiB to 65.9 KiB gzip. Leaving the old ceiling would have let vendor grow 73%
     // unnoticed -- a budget that no longer binds is the unbounded budget again, just quieter.
@@ -80,12 +84,16 @@ export const BUDGETS = {
     // others.
     motion: 47_000,
     // Independent browser in-toto v1 attestation verifier (`src/attestation/verify.ts`), isolated
-    // so the verification kernel's weight is attributable. Measured 4,812 B gzip + 5% (5,053 B),
-    // rounded up to 5,200 B while keeping totalJsBytes unchanged at 161,000 B.
-    attestation: 5_200,
+    // so the verification kernel's weight is attributable. Re-derived from measured 5,239 B gzip
+    // (+5% = 5,501 B, rounded up to 5,600 B) after adding fail-closed signature-stripping
+    // downgrade rejection (`requireSigned` / `publicKeyPem`), witness hardening, and trivial
+    // self-FD rejection in parity with Python and Clean-Room Java.
+    attestation: 5_600,
     "rolldown-runtime": 2_000,
   },
-  totalJsBytes: 161_000,
+  // Re-derived from measured 162,337 B gzip (+5% = 170,454 B, rounded up to 171,000 B); remains
+  // below the sum of per-chunk ceilings (175,100 B).
+  totalJsBytes: 171_000,
   totalCssBytes: 14_000,
 };
 

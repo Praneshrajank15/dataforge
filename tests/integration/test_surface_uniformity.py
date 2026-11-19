@@ -278,6 +278,13 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
         "dataforge:release/doctor.py", "unlink", "metadata", "Release-doctor temp cleanup."
     ),
     WritePrimitive(
+        "dataforge:transactions/gc.py",
+        "unlink",
+        "metadata",
+        "Safe GC removes only reverted transaction snapshots and stale .dataforge/staging/ "
+        "files when explicitly invoked with apply=True; active snapshots and logs are protected.",
+    ),
+    WritePrimitive(
         "dataforge:release/gate.py",
         "shutil_mutate",
         "scratch",

@@ -8,7 +8,7 @@ import type { AttestationVerificationView, CandidateRepair, CausalCluster, Certi
 import { failureKey } from "../ui/helpers";
 import { AlertTriangle, BadgeCheck, CheckCircle2, Download, MinusCircle, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 export function TrustVerdictPanel({ verdict, stale = false }: { verdict: TrustVerdict; stale?: boolean }) {
   if (verdict.level === "pending") {
@@ -154,19 +154,52 @@ export function AttestationPanel({
   attestation,
   sourceSha256,
   sourceName,
+  sourceFile,
   onDownloadAttestation,
 }: {
   attestation: AttestationVerificationView;
   sourceSha256: string;
   sourceName: string;
+  sourceFile?: File | null;
   onDownloadAttestation: () => void;
 }) {
+  // When the user's local File handle is available and WebCrypto is present, compute SHA-256
+  // over the local file bytes directly instead of relying solely on the server-reported digest.
+  const [localSha256, setLocalSha256] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setLocalSha256(null);
+    if (!sourceFile || !globalThis.crypto?.subtle?.digest) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    void sourceFile
+      .arrayBuffer()
+      .then((buf) => globalThis.crypto.subtle.digest("SHA-256", buf))
+      .then((digestBuf) => {
+        if (cancelled) return;
+        const hex = Array.from(new Uint8Array(digestBuf))
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join("");
+        setLocalSha256(hex);
+      })
+      .catch(() => {
+        // Fall back to server-provided sourceSha256 if WebCrypto fails in a restricted context.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceFile]);
+
+  const effectiveSha256 = localSha256 ?? sourceSha256;
+
   // Run the independent TypeScript implementation of SPEC_repair_attestation.md right in
   // the browser against the in-toto v1 Statement and the local source digest, rather than
   // trusting the server's `attestation.ok` boolean.
   const browserResult = useMemo(
-    () => verifyStatement(attestation.statement, { dataSha256: sourceSha256 }),
-    [attestation.statement, sourceSha256],
+    () => verifyStatement(attestation.statement, { dataSha256: effectiveSha256 }),
+    [attestation.statement, effectiveSha256],
   );
   const serverAgreed = browserResult.ok === attestation.ok;
   const overallOk = browserResult.ok && serverAgreed;
@@ -398,7 +431,7 @@ export function FailureList({
   titleId = "failures-title",
 }: {
   failures: RepairFailure[];
-  onSelect: (selection: SelectedEvidence) => void;
+  onSelect?: (selection: SelectedEvidence) => void;
   titleId?: string;
 }) {
   if (failures.length === 0) {
@@ -416,12 +449,21 @@ export function FailureList({
       <p className="proof-asymmetry">{PROOF_ATTRIBUTION_ASYMMETRY}</p>
       {failures.map((failure) => (
         <article className="failure-row" key={failureKey(failure)}>
-          <button type="button" onClick={() => onSelect({ kind: "failure", id: failureKey(failure) })}>
-            <strong>
-              Row {failure.row}, <code>{failure.column}</code>
-            </strong>
-            <span>{failure.issue_type} - {failure.status} - attempts {failure.attempt_count}</span>
-          </button>
+          {onSelect ? (
+            <button type="button" onClick={() => onSelect({ kind: "failure", id: failureKey(failure) })}>
+              <strong>
+                Row {failure.row}, <code>{failure.column}</code>
+              </strong>
+              <span>{failure.issue_type} - {failure.status} - attempts {failure.attempt_count}</span>
+            </button>
+          ) : (
+            <div className="failure-row__header">
+              <strong>
+                Row {failure.row}, <code>{failure.column}</code>
+              </strong>
+              <span>{failure.issue_type} - {failure.status} - attempts {failure.attempt_count}</span>
+            </div>
+          )}
           <p>{failure.reason}</p>
           <ProofAttribution labels={failure.unsat_core} />
         </article>
