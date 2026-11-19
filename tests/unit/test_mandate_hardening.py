@@ -389,3 +389,238 @@ class TestStage2CTransactionsLimitsAndSandbox:
         with pytest.raises(TransactionRevertError, match="outside configured allowed roots"):
             revert_transaction(res.receipt.txn_id, search_root=inside, allowed_roots=[inside])
         assert victim.read_text(encoding="utf-8") == "id,score\n1,20\n"
+
+
+class TestStage3ALosslessPolyglotAndCertificate:
+    """Stage 3A proofs: lossless Parquet/JSONL mutation, conservation, polyglot reverify."""
+
+    def test_parquet_mutation_preserves_arrow_types_nulls_and_reverify(self, tmp_path: Path) -> None:
+        from datetime import date
+
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from dataforge import (
+            ExternalFix,
+            VerifyAndApplyRequest,
+            revert_transaction,
+            verify_and_apply,
+        )
+        from dataforge.certificate import reverify_certificate
+        from dataforge.table import apply_cell_fixes_to_parquet_bytes
+        from dataforge.transactions.txn import CellFix
+        from dataforge.verifier.schema import AcceptedValues, DomainBound
+
+        pq_path = tmp_path / "orders.parquet"
+        orig_schema = pa.schema(
+            [
+                pa.field("id", pa.int64()),
+                pa.field("price", pa.float64()),
+                pa.field("discount", pa.float64()),
+                pa.field("active", pa.bool_()),
+                pa.field("created", pa.date32()),
+                pa.field("note", pa.string()),
+                pa.field("city", pa.string()),
+            ],
+            metadata={b"owner": b"dataforge-test"},
+        )
+        orig_table = pa.table(
+            {
+                "id": pa.array([1, 2, 3], type=pa.int64()),
+                "price": pa.array([10.5, 20.0, 30.25], type=pa.float64()),
+                "discount": pa.array([0.1, None, 0.2], type=pa.float64()),
+                "active": pa.array([True, False, None], type=pa.bool_()),
+                "created": pa.array([date(2026, 1, 1), None, date(2026, 1, 3)], type=pa.date32()),
+                "note": pa.array(["ok", None, "fine"], type=pa.string()),
+                "city": pa.array(["BOS", "B0S", "NYC"], type=pa.string()),
+            },
+            schema=orig_schema,
+        )
+        pq.write_table(orig_table, pq_path)
+        orig_bytes = pq_path.read_bytes()
+
+        df_schema = Schema(
+            columns={"id": "int", "price": "float", "city": "str"},
+            accepted_values=(AcceptedValues(column="city", values=("BOS", "NYC")),),
+            domain_bounds=(DomainBound(column="price", min_value=0.0, max_value=100.0),),
+        )
+        res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=pq_path,
+                fixes=[
+                    ExternalFix(row=1, column="city", new_value="BOS"),
+                    ExternalFix(row=0, column="price", new_value="12.75"),
+                ],
+                mode="apply",
+                schema=df_schema,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert res.receipt.applied is True
+        assert res.receipt.txn_id is not None
+
+        repaired_arrow = pq.read_table(pq_path)
+        # Every Arrow column type, schema metadata, and untouched NULL is preserved!
+        assert repaired_arrow.schema.field("id").type == pa.int64()
+        assert repaired_arrow.schema.field("price").type == pa.float64()
+        assert repaired_arrow.schema.field("discount").type == pa.float64()
+        assert repaired_arrow.schema.field("active").type == pa.bool_()
+        assert repaired_arrow.schema.field("created").type == pa.date32()
+        assert repaired_arrow.schema.metadata == {b"owner": b"dataforge-test"}
+        assert repaired_arrow.column("id").to_pylist() == [1, 2, 3]
+        assert repaired_arrow.column("price").to_pylist() == [12.75, 20.0, 30.25]
+        assert repaired_arrow.column("discount").to_pylist() == [0.1, None, 0.2]
+        assert repaired_arrow.column("active").to_pylist() == [True, False, None]
+        assert repaired_arrow.column("created").to_pylist() == [
+            date(2026, 1, 1),
+            None,
+            date(2026, 1, 3),
+        ]
+        assert repaired_arrow.column("note").to_pylist() == ["ok", None, "fine"]
+        assert repaired_arrow.column("city").to_pylist() == ["BOS", "BOS", "NYC"]
+
+        # Direct mutation on a column containing NULLs also preserves NULLs in sibling rows!
+        patched_discount = apply_cell_fixes_to_parquet_bytes(
+            orig_bytes,
+            [CellFix(row=0, column="discount", old_value="0.1", new_value="0.15", detector_id="t")],
+        )
+        import io as _io
+
+        patched_arrow = pq.read_table(_io.BytesIO(patched_discount))
+        assert patched_arrow.schema.field("discount").type == pa.float64()
+        assert patched_arrow.column("discount").to_pylist() == [0.15, None, 0.2]
+
+        # reverify_certificate must work natively on Parquet bytes!
+        reverify = reverify_certificate(
+            res.receipt.model_dump(mode="json"),
+            data_bytes=pq_path.read_bytes(),
+            schema=df_schema,
+        )
+        assert reverify.ok, [c for c in reverify.checks if not c.ok]
+
+        # Incompatible type coercion fails closed.
+        with pytest.raises(ValueError, match="Cannot coerce"):
+            apply_cell_fixes_to_parquet_bytes(
+                orig_bytes,
+                [CellFix(row=0, column="id", old_value="1", new_value="not-int", detector_id="t")],
+            )
+
+        # Revert restores byte-identical original Parquet.
+        revert_transaction(res.receipt.txn_id, search_root=tmp_path)
+        assert pq_path.read_bytes() == orig_bytes
+
+    def test_jsonl_mutation_preserves_native_types_sparse_keys_and_reverify(
+        self, tmp_path: Path
+    ) -> None:
+        import json
+
+        from dataforge import (
+            ExternalFix,
+            VerifyAndApplyRequest,
+            revert_transaction,
+            verify_and_apply,
+        )
+        from dataforge.certificate import reverify_certificate
+        from dataforge.verifier.schema import AcceptedValues, DomainBound
+
+        jsonl_path = tmp_path / "events.jsonl"
+        orig_lines = [
+            '{"id":1,"score":10,"bonus":null,"flag":true,"meta":{"a":1},"city":"BOS"}',
+            '{"id":2,"score":20,"bonus":null,"city":"B0S"}',
+            '{"id":3,"score":30,"bonus":5,"flag":false,"city":"NYC"}',
+        ]
+        jsonl_path.write_text("\n".join(orig_lines) + "\n", encoding="utf-8")
+        orig_bytes = jsonl_path.read_bytes()
+
+        df_schema = Schema(
+            columns={"id": "int", "score": "int", "city": "str"},
+            accepted_values=(AcceptedValues(column="city", values=("BOS", "NYC")),),
+            domain_bounds=(DomainBound(column="score", min_value=0, max_value=100),),
+        )
+        res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=jsonl_path,
+                fixes=[
+                    ExternalFix(row=1, column="city", new_value="BOS"),
+                    ExternalFix(row=0, column="score", new_value="15"),
+                ],
+                mode="apply",
+                schema=df_schema,
+                confirm_untrusted_write=True,
+            )
+        )
+        assert res.receipt.applied is True
+        assert res.receipt.txn_id is not None
+
+        repaired = [
+            json.loads(line)
+            for line in jsonl_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert repaired[0] == {
+            "id": 1,
+            "score": 15,
+            "bonus": None,
+            "flag": True,
+            "meta": {"a": 1},
+            "city": "BOS",
+        }
+        assert type(repaired[0]["id"]) is int
+        assert type(repaired[0]["score"]) is int
+        assert type(repaired[0]["flag"]) is bool
+        assert repaired[1] == {"id": 2, "score": 20, "bonus": None, "city": "BOS"}
+        assert "flag" not in repaired[1]  # sparse keys preserved!
+        assert "meta" not in repaired[1]
+        assert repaired[2] == {"id": 3, "score": 30, "bonus": 5, "flag": False, "city": "NYC"}
+
+        reverify = reverify_certificate(
+            res.receipt.model_dump(mode="json"),
+            data_bytes=jsonl_path.read_bytes(),
+            schema=df_schema,
+        )
+        assert reverify.ok, [c for c in reverify.checks if not c.ok]
+
+        revert_transaction(res.receipt.txn_id, search_root=tmp_path)
+        assert jsonl_path.read_bytes() == orig_bytes
+
+    def test_reverify_rejects_proven_claim_on_uncovered_column_with_non_none_schema(
+        self, tmp_path: Path
+    ) -> None:
+        from dataforge import ExternalFix, VerifyAndApplyRequest, verify_and_apply
+        from dataforge.certificate import reverify_certificate
+
+        csv_path = tmp_path / "partial.csv"
+        csv_path.write_text("id,notes\n1,old\n2,keep\n", encoding="utf-8")
+        # Schema covers ONLY `id`, NOT `notes`.
+        partial_schema = Schema(columns={"id": "int"})
+        res = verify_and_apply(
+            VerifyAndApplyRequest(
+                source_path=csv_path,
+                fixes=[ExternalFix(row=0, column="notes", new_value="edited")],
+                mode="apply",
+                schema=partial_schema,
+                confirm_untrusted_write=True,
+                allow_unproven_autoapply=True,
+            )
+        )
+        assert res.receipt.applied is True
+        forged = res.receipt.model_dump(mode="json")
+        # Tamper verification_strength on the uncovered column to claim "proven".
+        forged["applied_fixes"][0]["verification_strength"] = "proven"
+
+        check = reverify_certificate(
+            forged, data_bytes=csv_path.read_bytes(), schema=partial_schema
+        )
+        assert not check.ok
+        assert any(
+            c.name == "reverify_recorded_strength_truthful" and not c.ok for c in check.checks
+        )
+
+    def test_enforce_table_conservation_refuses_mass_null_wiping(self) -> None:
+        from dataforge.engine.repair import enforce_table_conservation
+        from dataforge.table import Table
+
+        before = Table(["a", "b"], [{"a": "1", "b": "x"}, {"a": "2", "b": "y"}])
+        wiped = Table(["a", "b"], [{"a": "", "b": ""}, {"a": "", "b": "y"}])
+        with pytest.raises(ValueError, match="null_budget_exceeded"):
+            enforce_table_conservation(before, wiped)

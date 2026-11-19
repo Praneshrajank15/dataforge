@@ -68,6 +68,8 @@ from dataforge.schema_inference import (
 from dataforge.table import (
     Table,
     TableLike,
+    apply_cell_fixes_to_jsonl_bytes,
+    apply_cell_fixes_to_parquet_bytes,
     cell_value,
     column_names,
     copy_table,
@@ -540,13 +542,14 @@ def read_csv(path: Path) -> Table:
 
 
 def enforce_table_conservation(before_df: TableLike, after_df: TableLike) -> None:
-    """Refuse any CSV mutation that alters row count or column schema/order.
+    """Refuse any mutation that alters row count, column schema/order, or mass-erases data.
 
-    Cell repairs must conserve the table's structural shape (rows and columns).
+    Cell repairs must conserve the table's structural shape (rows and columns) and cannot
+    null-flood more than half of the populated cells in one transaction.
     Checked inside :func:`_csv_bytes_after_fixes` before bytes reach disk.
     """
     report = check_table_conservation(
-        before_df, after_df, allow_new_nulls=True, max_new_null_fraction=1.0
+        before_df, after_df, allow_new_nulls=True, max_new_null_fraction=0.5
     )
     if not report.ok:
         raise ValueError(
@@ -556,7 +559,7 @@ def enforce_table_conservation(before_df: TableLike, after_df: TableLike) -> Non
 
 
 def _csv_bytes_after_fixes(path: Path, fixes: list[CellFix]) -> bytes:
-    """Validate fixes against a CSV and return the mutated CSV bytes."""
+    """Validate fixes against a tabular file and return mutated format-preserving bytes."""
     df = read_csv(path)
     before_df = copy_table(df)
     for fix in fixes:
@@ -576,6 +579,11 @@ def _csv_bytes_after_fixes(path: Path, fixes: list[CellFix]) -> bytes:
         set_cell_value(df, fix.row, fix.column, fix.new_value)
 
     enforce_table_conservation(before_df, df)
+    suffix = path.suffix.lower()
+    if suffix == ".parquet":
+        return apply_cell_fixes_to_parquet_bytes(path.read_bytes(), fixes)
+    if suffix in {".jsonl", ".ndjson"}:
+        return apply_cell_fixes_to_jsonl_bytes(path.read_bytes(), fixes)
     return table_to_bytes(df, path)
 
 

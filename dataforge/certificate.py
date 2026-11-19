@@ -265,9 +265,10 @@ def reverify_certificate(
     import tempfile
     from pathlib import Path
 
+    from dataforge.domain.premise import authoritative_columns
     from dataforge.repairers.base import ProposedFix
     from dataforge.schema_inference import infer_verification_schema
-    from dataforge.table import read_csv, table_to_csv_bytes
+    from dataforge.table import cell_value, read_table, table_to_csv_bytes
     from dataforge.transactions.txn import CellFix
     from dataforge.verifier import SMTVerifier, VerificationVerdict
     from dataforge.verifier.differential import differential_verify
@@ -291,18 +292,34 @@ def reverify_certificate(
         checks.append(_check("reverify_applied_fixes", True, "no applied fixes to re-verify"))
         return CertificateVerification(ok=all(c.ok for c in checks), checks=checks)
 
+    raw_source_path = receipt.get("source_path")
+    source_suffix = Path(str(raw_source_path)).suffix.lower() if isinstance(raw_source_path, str) else ""
+    if data_bytes.startswith(b"PAR1") or source_suffix == ".parquet":
+        post_ext = ".parquet"
+    elif source_suffix in {".jsonl", ".ndjson"}:
+        post_ext = source_suffix
+    else:
+        post_ext = ".csv"
+
+    covered_columns = authoritative_columns(cast(Schema | None, schema))
+
     with tempfile.TemporaryDirectory() as temp_dir:
-        post_path = Path(temp_dir) / "post.csv"
+        post_path = Path(temp_dir) / f"post{post_ext}"
         post_path.write_bytes(data_bytes)
-        post_df = read_csv(post_path)
-        # Confirm the loaded table round-trips to the same bytes (parse integrity).
-        checks.append(
-            _check(
-                "reverify_parse_integrity",
-                table_to_csv_bytes(post_df) == data_bytes,
-                "repaired data parses back to identical bytes",
+        post_df = read_table(post_path)
+        if post_ext == ".csv":
+            parse_ok = table_to_csv_bytes(post_df) == data_bytes
+            parse_detail = "repaired CSV parses back to identical bytes"
+        else:
+            parse_ok = all(
+                0 <= int(fix["row"]) < len(post_df.index)  # type: ignore[call-overload]
+                and str(fix["column"]) in set(post_df.columns)
+                and cell_value(post_df, int(fix["row"]), str(fix["column"]))  # type: ignore[call-overload]
+                == str(fix["new_value"])
+                for fix in applied
             )
-        )
+            parse_detail = f"repaired {post_ext} parses cleanly and contains all applied cell values"
+        checks.append(_check("reverify_parse_integrity", parse_ok, parse_detail))
 
         verification_schema = infer_verification_schema(post_df) if schema is None else None
         verifier = SMTVerifier()
@@ -359,11 +376,13 @@ def reverify_certificate(
                 constraints_ok = False
                 detail_parts.append(f"({row},{column}) {verdict.value}: {reason}")
 
-            # Truthfulness: a fix recorded "proven" must be deterministic or backed
-            # by an authoritative schema. "plausibility_only" is always truthful.
-            if strength == "proven" and is_llm and schema is None:
+            # Truthfulness: an untrusted fix recorded "proven" MUST be on a column covered
+            # by an authoritative constraint in ``schema`` (not merely any non-None schema).
+            if strength == "proven" and is_llm and column not in covered_columns:
                 strength_truthful = False
-                detail_parts.append(f"({row},{column}) claims proven but is unverified LLM value")
+                detail_parts.append(
+                    f"({row},{column}) claims proven but is an untrusted value on an uncovered column"
+                )
 
         checks.append(
             _check(

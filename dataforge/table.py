@@ -11,6 +11,8 @@ import csv
 import io
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Protocol, cast, overload
 
@@ -247,6 +249,283 @@ def table_to_parquet_bytes(table: TableLike) -> bytes:
     buffer = io.BytesIO()
     pq.write_table(arrow_table, buffer, compression="snappy", write_statistics=False)
     return buffer.getvalue()
+
+
+def _coerce_string_to_arrow_scalar(
+    raw_value: str,
+    arrow_type: Any,
+    *,
+    nullable: bool,
+    column: str,
+) -> Any:
+    """Coerce a repaired string cell value back to its column's original Arrow type.
+
+    Untouched columns are never passed through this function; only modified cells are coerced,
+    and unsupported or unconvertible types fail closed with ``ValueError`` rather than silently
+    downgrading the column schema to ``string``.
+    """
+    import pyarrow as pa
+
+    if pa.types.is_dictionary(arrow_type):
+        return _coerce_string_to_arrow_scalar(
+            raw_value, arrow_type.value_type, nullable=nullable, column=column
+        )
+    if pa.types.is_string(arrow_type) or pa.types.is_large_string(arrow_type):
+        return raw_value
+    if raw_value == "":
+        if nullable:
+            return None
+        raise ValueError(
+            f"Cannot write empty/null value to non-nullable Parquet column '{column}' ({arrow_type})."
+        )
+    if pa.types.is_boolean(arrow_type):
+        lowered = raw_value.strip().lower()
+        if lowered in {"true", "1"}:
+            return True
+        if lowered in {"false", "0"}:
+            return False
+        raise ValueError(
+            f"Cannot coerce {raw_value!r} to boolean for Parquet column '{column}'."
+        )
+    if pa.types.is_integer(arrow_type):
+        stripped = raw_value.strip()
+        try:
+            return int(stripped)
+        except ValueError as exc:
+            raise ValueError(
+                f"Cannot coerce {raw_value!r} to integer ({arrow_type}) for Parquet column '{column}'."
+            ) from exc
+    if pa.types.is_floating(arrow_type):
+        try:
+            return float(raw_value.strip())
+        except ValueError as exc:
+            raise ValueError(
+                f"Cannot coerce {raw_value!r} to float ({arrow_type}) for Parquet column '{column}'."
+            ) from exc
+    if pa.types.is_decimal(arrow_type):
+        try:
+            return Decimal(raw_value.strip())
+        except InvalidOperation as exc:
+            raise ValueError(
+                f"Cannot coerce {raw_value!r} to decimal ({arrow_type}) for Parquet column '{column}'."
+            ) from exc
+    if pa.types.is_date(arrow_type):
+        text = raw_value.strip()
+        try:
+            return date.fromisoformat(text)
+        except ValueError:
+            try:
+                return datetime.fromisoformat(text).date()
+            except ValueError as exc:
+                raise ValueError(
+                    f"Cannot coerce {raw_value!r} to date ({arrow_type}) for Parquet column '{column}'."
+                ) from exc
+    if pa.types.is_timestamp(arrow_type):
+        try:
+            return datetime.fromisoformat(raw_value.strip())
+        except ValueError as exc:
+            raise ValueError(
+                f"Cannot coerce {raw_value!r} to timestamp ({arrow_type}) for Parquet column '{column}'."
+            ) from exc
+    raise ValueError(
+        f"Unsupported Parquet Arrow type '{arrow_type}' for cell mutation in column '{column}'."
+    )
+
+
+def apply_cell_fixes_to_parquet_bytes(source_bytes: bytes, fixes: Sequence[Any]) -> bytes:
+    """Apply cell fixes in-place onto Parquet bytes while preserving Arrow schema, types, and NULLs.
+
+    Every untouched column retains its exact original Arrow array, type, nullability, and
+    metadata. Only modified columns are rebuilt, coercing each edited cell back into the
+    column's declared Arrow type and failing closed on incompatible values.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    source_buf = io.BytesIO(source_bytes)
+    parquet_file = pq.ParquetFile(source_buf)
+    metadata = parquet_file.metadata
+    compression: str = "snappy"
+    if metadata is not None and metadata.num_row_groups > 0 and metadata.num_columns > 0:
+        raw_codec = str(metadata.row_group(0).column(0).compression).lower()
+        if raw_codec == "uncompressed":
+            compression = "none"
+        elif raw_codec in {"snappy", "gzip", "brotli", "lz4", "zstd"}:
+            compression = raw_codec
+
+    arrow_table = parquet_file.read()
+    fixes_by_col: dict[str, list[Any]] = {}
+    for fix in fixes:
+        fixes_by_col.setdefault(str(fix.column), []).append(fix)
+
+    updated = arrow_table
+    for col, col_fixes in fixes_by_col.items():
+        col_idx = updated.schema.get_field_index(col)
+        if col_idx < 0:
+            raise ValueError(f"Column '{col}' not found in Parquet schema.")
+        field = updated.schema.field(col_idx)
+        py_values = updated.column(col_idx).to_pylist()
+        for fix in col_fixes:
+            row_idx = int(fix.row)
+            if row_idx < 0 or row_idx >= len(py_values):
+                raise ValueError(f"Row {row_idx} is out of bounds for Parquet table.")
+            py_values[row_idx] = _coerce_string_to_arrow_scalar(
+                str(fix.new_value),
+                field.type,
+                nullable=field.nullable,
+                column=col,
+            )
+        try:
+            new_array = pa.array(py_values, type=field.type)
+        except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError, ValueError) as exc:
+            raise ValueError(
+                f"Failed to encode repaired values for Parquet column '{col}' ({field.type}): {exc}"
+            ) from exc
+        updated = updated.set_column(col_idx, field, new_array)
+
+    out_buf = io.BytesIO()
+    pq.write_table(updated, out_buf, compression=compression)
+    return out_buf.getvalue()
+
+
+def _infer_jsonl_column_type(records: list[dict[str, Any]], column: str) -> str:
+    """Return dominant JSON scalar type for ``column`` across non-null cells."""
+    counts: dict[str, int] = {"bool": 0, "int": 0, "float": 0, "str": 0}
+    for rec in records:
+        if column not in rec or rec[column] is None:
+            continue
+        val = rec[column]
+        if isinstance(val, bool):
+            counts["bool"] += 1
+        elif isinstance(val, int):
+            counts["int"] += 1
+        elif isinstance(val, float):
+            counts["float"] += 1
+        elif isinstance(val, str):
+            counts["str"] += 1
+    if counts["str"] > 0 and counts["str"] >= max(counts["bool"], counts["int"], counts["float"]):
+        return "str"
+    if counts["float"] > 0 and counts["float"] + counts["int"] > counts["str"]:
+        return "float"
+    if counts["int"] > 0 and counts["int"] >= counts["bool"]:
+        return "int"
+    if counts["bool"] > 0:
+        return "bool"
+    return "str"
+
+
+def _coerce_jsonl_cell(
+    raw_value: str,
+    *,
+    original_value: Any,
+    has_original: bool,
+    dominant_type: str,
+    column: str,
+) -> Any:
+    """Coerce a repaired string cell back to its JSONL column's native JSON type."""
+    if has_original and isinstance(original_value, (list, dict)):
+        try:
+            parsed = json.loads(raw_value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Refusing to overwrite structured JSON field '{column}' with non-JSON string."
+            ) from exc
+        if type(parsed) is not type(original_value):
+            raise ValueError(
+                f"Refusing to change structured JSON field '{column}' from "
+                f"{type(original_value).__name__} to {type(parsed).__name__}."
+            )
+        return parsed
+
+    if has_original and original_value is not None:
+        if isinstance(original_value, bool):
+            target = "bool"
+        elif isinstance(original_value, int):
+            target = "int"
+        elif isinstance(original_value, float):
+            target = "float"
+        else:
+            target = dominant_type if dominant_type != "str" else "str"
+    else:
+        target = dominant_type
+
+    if raw_value == "":
+        if (has_original and original_value is None) or target in {"bool", "int", "float"}:
+            return None
+        return ""
+    if target == "bool":
+        lowered = raw_value.strip().lower()
+        if lowered in {"true", "1"}:
+            return True
+        if lowered in {"false", "0"}:
+            return False
+        raise ValueError(f"Cannot coerce {raw_value!r} to JSON boolean for column '{column}'.")
+    if target == "int":
+        try:
+            return int(raw_value.strip())
+        except ValueError as exc:
+            raise ValueError(
+                f"Cannot coerce {raw_value!r} to JSON integer for column '{column}'."
+            ) from exc
+    if target == "float":
+        stripped = raw_value.strip()
+        if has_original and isinstance(original_value, int) and not isinstance(original_value, bool):
+            try:
+                return int(stripped)
+            except ValueError:
+                pass
+        try:
+            return float(stripped)
+        except ValueError as exc:
+            raise ValueError(
+                f"Cannot coerce {raw_value!r} to JSON float for column '{column}'."
+            ) from exc
+    return raw_value
+
+
+def apply_cell_fixes_to_jsonl_bytes(source_bytes: bytes, fixes: Sequence[Any]) -> bytes:
+    """Apply cell fixes onto UTF-8 JSONL bytes while preserving native JSON types and sparse keys."""
+    text = source_bytes.decode("utf-8-sig")
+    records: list[dict[str, Any]] = []
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        parsed = json.loads(stripped)
+        if not isinstance(parsed, dict):
+            raise ValueError(
+                f"JSONL line {line_no} must be a JSON object, got {type(parsed).__name__}."
+            )
+        records.append(parsed)
+
+    dominant_types: dict[str, str] = {}
+    for fix in fixes:
+        col = str(fix.column)
+        if col not in dominant_types:
+            dominant_types[col] = _infer_jsonl_column_type(records, col)
+
+    for fix in fixes:
+        row_idx = int(fix.row)
+        col = str(fix.column)
+        if row_idx < 0 or row_idx >= len(records):
+            raise ValueError(f"Row {row_idx} is out of bounds for JSONL table.")
+        rec = records[row_idx]
+        has_original = col in rec
+        original_value = rec.get(col)
+        rec[col] = _coerce_jsonl_cell(
+            str(fix.new_value),
+            original_value=original_value,
+            has_original=has_original,
+            dominant_type=dominant_types[col],
+            column=col,
+        )
+
+    lines = [
+        json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        for record in records
+    ]
+    payload = ("\n".join(lines) + "\n") if lines else ""
+    return payload.encode("utf-8")
 
 
 def read_jsonl(path: Path) -> Table:

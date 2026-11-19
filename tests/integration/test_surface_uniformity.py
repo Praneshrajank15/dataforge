@@ -299,12 +299,25 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
         "Writes context-safe full-issue staging JSON under .dataforge/staging/ when "
         "stage_to_disk=True; never touches user CSVs.",
     ),
+    WritePrimitive(
+        "mcp:tools.py",
+        "unlink",
+        "metadata",
+        "Prunes oldest profile_*.json files inside .dataforge/staging/ beyond the bounded "
+        "retention cap; never touches user CSVs.",
+    ),
     # ---- scratch: temp dirs and packaged fixtures, never user data ----
     WritePrimitive(
         "dataforge:certificate.py",
         "write_bytes",
         "scratch",
         "Re-verification writes the post-state into a TemporaryDirectory to re-read it.",
+    ),
+    WritePrimitive(
+        "dataforge:stores/repair.py",
+        "write_bytes",
+        "scratch",
+        "Table-store dry-run materializes a relation snapshot into a TemporaryDirectory.",
     ),
     WritePrimitive(
         "dataforge:cli/quickstart.py",
