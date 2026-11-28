@@ -26,8 +26,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Praneshrajan137/dataforge"
-Repository = "https://github.com/Praneshrajan137/dataforge"
+Homepage = "https://github.com/Praneshrajank15/DataForge"
+Repository = "https://github.com/Praneshrajank15/DataForge"
 Documentation = "https://dataforge.praneshrajan15.workers.dev/playground"
 
 [project.optional-dependencies]

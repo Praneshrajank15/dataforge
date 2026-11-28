@@ -128,3 +128,10 @@ scripts/automation/TASK.md
 # beside: the quick run is one seed, and a positional anchor into it would address a different
 # record than the same index in agent_comparison.json.
 eval/results/*.quick.json
+
+# Local knowledge base and owner instructions.
+/knowledge base/
+/AGENTS.md
+
+# Private receiver-grader assets and immutable attempt evidence.
+/.dataforge/receiver-grader/

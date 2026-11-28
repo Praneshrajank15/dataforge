@@ -1,6 +1,8 @@
 prune tests
 prune docs
 prune documentation
+# MANIFEST.in splits arguments on whitespace. The wildcard matches the space in knowledge base.
+prune knowledge?base
 prune scripts
 prune training
 prune playground

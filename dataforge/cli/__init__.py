@@ -48,6 +48,7 @@ _LAZY_COMMANDS: Final[dict[str, str]] = {
     "calibrate": "dataforge.cli.calibrate:calibrate",
     "quickstart": "dataforge.cli.quickstart:quickstart",
     "repair": "dataforge.cli.repair:repair",
+    "review-release": "dataforge.cli.review_release:review_release_command",
     "verify-apply": "dataforge.cli.verify_apply:verify_apply",
     "revert": "dataforge.cli.revert:revert",
     "audit": "dataforge.cli.audit:audit",

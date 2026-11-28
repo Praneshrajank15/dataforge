@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
@@ -27,6 +27,24 @@ from dataforge.release.playground_check import (
 )
 
 release_app = typer.Typer(help="Release verification utilities.", no_args_is_help=True)
+
+
+@release_app.command(name="verify-resource")
+def verify_resource_command(
+    descriptor: Path,
+    resource: str,
+    delivered: Path,
+    hash_convention: Annotated[
+        Literal["raw", "git-blob"],
+        typer.Option(help="Use git-blob only for publishers that explicitly use Git object IDs."),
+    ] = "raw",
+) -> None:
+    """Compare a downloaded file with the named resource's published byte count and digest."""
+    from dataforge.release.resource_identity import verify_resource
+
+    report = verify_resource(descriptor, resource, delivered, hash_convention)
+    typer.echo(json.dumps(report, indent=2, sort_keys=True))
+    raise typer.Exit(code={"match": 0, "mismatch": 1, "refer": 2}[report["action"]])
 
 
 @release_app.command(name="doctor")

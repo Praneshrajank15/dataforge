@@ -13,7 +13,7 @@ detector that gains write authority silently is worse than one that loses it noi
 The rest surface issues for review and their repairs are calibration-bound. "May auto-apply" below
 means membership of
 `CONSTRAINT_CHECKABLE_DETECTORS`, which
-[dataforge/domain/vocabulary.py](https://github.com/Praneshrajan137/dataforge/blob/main/dataforge/domain/vocabulary.py)
+[dataforge/domain/vocabulary.py](https://github.com/Praneshrajank15/DataForge/blob/main/dataforge/domain/vocabulary.py)
 treats as an allowlist a detector must earn with a committed measurement.
 
 The count is the size of the closed `IssueTypeLiteral` vocabulary and is checked against it by

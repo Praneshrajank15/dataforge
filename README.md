@@ -128,6 +128,9 @@ Shipped in the current worktree:
 - `dataforge profile`, `dataforge repair`, `dataforge schema init`,
   `dataforge verify-apply`, `dataforge revert`, `dataforge watch`, `dataforge audit`,
   `dataforge bench`, and `dataforge quickstart`
+- `dataforge review-release packet.json --authority-lock trusted-lock.json` checks a downloaded
+  CSV against the generated file and independently pinned issuer records. It reports each
+  disputed field and returns a release, hold or referral decision. [CLI reference](docs/docs/reference.md)
 - Twelve issue families across an additive ensemble — eleven from the default detectors, plus
   `semantic_domain_violation`, which is opt-in because it needs a fetched, hash-verified
   constraint artifact. **Two may auto-apply**:
