@@ -1,0 +1,73 @@
+name: Engineering artifact audit
+
+on:
+  push:
+    paths:
+      - .github/workflows/engineering-audit.yml
+      - scripts/ci/measure_artifacts.py
+      - scripts/ci/summarize_audit_tests.py
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Measure artifacts, or also run the pinned Python test suite
+        type: choice
+        options: [inventory, full]
+        default: inventory
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: base
+            rev: bc1ed3ac9574ade634f9fe780d2fa7d0bb6bb1d8
+          - label: candidate
+            rev: d61cb8b908f0b15c18149b664fcebe80584e4774
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install parsers
+        run: >-
+          python -m pip install 'pyyaml>=6,<7' 'tree-sitter>=0.24,<0.26'
+          tree-sitter-typescript tree-sitter-javascript tree-sitter-java
+          tree-sitter-css tree-sitter-html tree-sitter-bash
+      - name: Measure published revision
+        env:
+          AUDIT_REVISION: ${{ matrix.rev }}
+        run: python scripts/ci/measure_artifacts.py "$AUDIT_REVISION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paths-${{ matrix.label }}
+          path: metrics/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Run Python tests on the screened checkout
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
+        working-directory: project
+        run: |
+          mkdir -p ../checks
+          python -m pip install -e '.[dev]' -e './dataforge-mcp[dev]' -r docs/requirements.txt -r playground/api/requirements.txt
+          set +e
+          timeout 630s python -m pytest tests --tb=no -q --disable-warnings --continue-on-collection-errors --junitxml=../junit.xml
+          code=$?
+          printf '%s\n' "$code" > ../checks/pytest-exit.txt
+          python ../scripts/ci/summarize_audit_tests.py ../junit.xml ../checks/tests.json || exit 1
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
+        with:
+          name: tests-${{ matrix.label }}
+          path: checks/
+          if-no-files-found: ignore
+          retention-days: 3
