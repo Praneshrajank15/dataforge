@@ -27,3 +27,22 @@ def github_repository_path(url: object, repository: str) -> str | None:
     if len(parts) == 3 and "/".join(parts[:2]).lower() == repository.lower():
         return parts[2]
     return None
+
+
+def registry_smoke_matches(
+    log: object, *, index: str, package: str, version: str, wheel_sha256: str
+) -> bool:
+    """Bind current smoke evidence to the installed artifact and retain the archived format."""
+    if not isinstance(log, dict) or log.get("ok") is not True:
+        return False
+    if version == "0.1.0":
+        return True
+    release = log.get("registry_release")
+    return (
+        isinstance(release, dict)
+        and release.get("index") == index
+        and release.get("package") == package
+        and release.get("version") == version
+        and release.get("wheel_sha256") == wheel_sha256
+        and release.get("approved_batch_smoke") is True
+    )

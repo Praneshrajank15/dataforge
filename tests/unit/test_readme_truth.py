@@ -66,8 +66,22 @@ def _publish_package(
     smoke_dir.mkdir(parents=True, exist_ok=True)
     pypi_log = smoke_dir / f"{name}-pypi-smoke.json"
     testpypi_log = smoke_dir / f"{name}-testpypi-smoke.json"
-    pypi_log.write_text('{"ok": true}\n', encoding="utf-8")
-    testpypi_log.write_text('{"ok": true}\n', encoding="utf-8")
+    for index, log in (("pypi", pypi_log), ("testpypi", testpypi_log)):
+        log.write_text(
+            json.dumps(
+                {
+                    "ok": True,
+                    "registry_release": {
+                        "index": index,
+                        "package": name,
+                        "version": version,
+                        "wheel_sha256": "a" * 64,
+                        "approved_batch_smoke": True,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
     return {
         "name": name,
         "version": version,

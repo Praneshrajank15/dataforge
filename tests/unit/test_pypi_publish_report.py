@@ -188,8 +188,25 @@ def test_generate_report_uses_each_packages_checkout_version(
             encoding="utf-8",
         )
         for index in ("pypi", "testpypi"):
-            (smoke_dir / f"{package}-{index}-smoke.json").write_text(
-                '{"ok": true}', encoding="utf-8"
+            relative_log = pypi_publish_report._smoke_path(
+                "pypi", package, index, expected_versions[package]
+            )
+            (evidence_root / relative_log).write_text(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "registry_release": {
+                            "index": index,
+                            "package": package,
+                            "version": expected_versions[package],
+                            "wheel_sha256": hashlib.sha256(
+                                f"{index}:{package}:wheel".encode()
+                            ).hexdigest(),
+                            "approved_batch_smoke": True,
+                        },
+                    }
+                ),
+                encoding="utf-8",
             )
     _install_fakes(monkeypatch, versions=expected_versions)
 
@@ -221,6 +238,24 @@ def test_generate_report_requires_exact_package_version_keys(tmp_path: Path) -> 
             evidence_root=tmp_path,
             smoke_log_dir="pypi",
         )
+
+
+def test_current_registry_smoke_must_match_its_wheel() -> None:
+    evidence = {
+        "ok": True,
+        "registry_release": {
+            "index": "pypi",
+            "package": "dataforge_07",
+            "version": "0.1.1",
+            "wheel_sha256": "a" * 64,
+            "approved_batch_smoke": True,
+        },
+    }
+    matches = pypi_publish_report.registry_smoke_matches
+    expected = {"index": "pypi", "package": "dataforge_07", "version": "0.1.1"}
+    assert matches(evidence, **expected, wheel_sha256="a" * 64)
+    assert not matches(evidence, **expected, wheel_sha256="b" * 64)
+    assert not matches({"ok": True}, **expected, wheel_sha256="a" * 64)
 
 
 def test_generate_publish_report_refuses_missing_smoke_logs(

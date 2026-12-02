@@ -19,7 +19,11 @@ if __package__ in {None, ""}:
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci.publish_trust import github_repository_path, trusted_publish_source
+from scripts.ci.publish_trust import (
+    github_repository_path,
+    registry_smoke_matches,
+    trusted_publish_source,
+)
 
 PACKAGES = (
     "dataforge_07",
@@ -40,12 +44,6 @@ TESTPYPI_JSON = "https://test.pypi.org/pypi"
 PYPI_SIMPLE = "https://pypi.org/simple"
 TESTPYPI_SIMPLE = "https://test.pypi.org/simple"
 PUBLISH_ATTESTATION_PREDICATE = "https://docs.pypi.org/attestations/publish/v1"
-# Historical, not a link -- see the long note at the same constant in
-# dataforge/release/full_vision.py. This is the OIDC publisher identity inside the
-# attestations for the released 0.1.0 artifacts, so it must keep naming the repository as it
-# stood at publication even though the repo has since been renamed and every [project.urls]
-# entry now points at the new owner.
-EXPECTED_PUBLISHER_REPOSITORY = "Aegis15/dataforge"
 EXPECTED_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 PYPI_WORKFLOWS = {
     "dataforge_07": "publish-dataforge.yml",
@@ -522,7 +520,14 @@ def _build_index_evidence(
     )
 
 
-def _require_log(evidence_root: Path, raw_path: str) -> str:
+def _require_log(
+    evidence_root: Path,
+    raw_path: str,
+    *,
+    package: str,
+    version: str,
+    evidence: IndexEvidence,
+) -> str:
     """Require a successful install smoke report."""
     path = Path(raw_path)
     if path.is_absolute():
@@ -537,8 +542,14 @@ def _require_log(evidence_root: Path, raw_path: str) -> str:
         log = json.loads(resolved.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Smoke log is not valid JSON: {resolved}") from exc
-    if not isinstance(log, dict) or log.get("ok") is not True:
-        raise RuntimeError(f"Smoke log does not record a successful run: {resolved}")
+    if not registry_smoke_matches(
+        log,
+        index=evidence.index,
+        package=package,
+        version=version,
+        wheel_sha256=evidence.wheel.sha256,
+    ):
+        raise RuntimeError(f"Smoke log does not record a successful run for this wheel: {resolved}")
     return display.replace("\\", "/")
 
 
@@ -576,8 +587,12 @@ def _build_package_evidence(
         testpypi_fresh_install=True,
         pypi_fresh_install=True,
         workflow_run_url=_require_https(workflow_run_url, field=f"{package} workflow_run_url"),
-        testpypi_smoke_log_path=_require_log(evidence_root, testpypi_log),
-        pypi_smoke_log_path=_require_log(evidence_root, pypi_log),
+        testpypi_smoke_log_path=_require_log(
+            evidence_root, testpypi_log, package=package, version=version, evidence=testpypi
+        ),
+        pypi_smoke_log_path=_require_log(
+            evidence_root, pypi_log, package=package, version=version, evidence=pypi
+        ),
         testpypi=testpypi,
         pypi=pypi,
     )
@@ -654,12 +669,17 @@ def generate_report(
             version=versions[package],
             workflow_run_url=urls[package],
             evidence_root=evidence_root,
-            testpypi_log=f"{smoke_log_dir.rstrip('/')}/{package}-testpypi-smoke.json",
-            pypi_log=f"{smoke_log_dir.rstrip('/')}/{package}-pypi-smoke.json",
+            testpypi_log=_smoke_path(smoke_log_dir, package, "testpypi", versions[package]),
+            pypi_log=_smoke_path(smoke_log_dir, package, "pypi", versions[package]),
         )
         for package in PACKAGES
     ]
     return PublishReport(schema_version="dataforge_pypi_publish_report_v2", packages=entries)
+
+
+def _smoke_path(directory: str, package: str, index: str, version: str) -> str:
+    suffix = "" if version == "0.1.0" else f"-{version}"
+    return f"{directory.rstrip('/')}/{package}-{index}{suffix}-smoke.json"
 
 
 def _parse_workflow_run_urls(values: list[str]) -> tuple[str | None, dict[str, str] | None]:

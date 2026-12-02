@@ -25,7 +25,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.ci.publish_trust import github_repository_path, trusted_publish_source  # noqa: E402
+from scripts.ci.publish_trust import (  # noqa: E402
+    github_repository_path,
+    registry_smoke_matches,
+    trusted_publish_source,
+)
 
 README = PROJECT_ROOT / "README.md"
 CONTRIBUTORS = PROJECT_ROOT / "CONTRIBUTORS.md"
@@ -350,10 +354,12 @@ def _check_smoke_log(
     package: dict[str, object],
     *,
     package_name: str,
-    field: str,
+    package_version: str,
+    index: str,
     display_path: Path,
 ) -> list[str]:
     """Verify a referenced smoke log exists and is valid JSON."""
+    field = f"{index}_smoke_log_path"
     raw_log_path = package.get(field)
     if not isinstance(raw_log_path, str) or not raw_log_path:
         return [f"{display_path} package {package_name} is missing {field}."]
@@ -364,8 +370,13 @@ def _check_smoke_log(
         log = json.loads(log_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         return [f"{raw_log_path} is not valid JSON: {exc}"]
-    if not isinstance(log, dict) or log.get("ok") is not True:
-        return [f"{raw_log_path} does not record a successful smoke run."]
+    index_payload = package.get(index)
+    wheel = index_payload.get("wheel") if isinstance(index_payload, dict) else None
+    digest = wheel.get("sha256") if isinstance(wheel, dict) else None
+    if not isinstance(digest, str) or not registry_smoke_matches(
+        log, index=index, package=package_name, version=package_version, wheel_sha256=digest
+    ):
+        return [f"{raw_log_path} does not record a successful smoke run for the expected wheel."]
     return []
 
 
@@ -619,22 +630,16 @@ def check_pypi_publish_report(path: Path = PUBLISH_REPORT, *, candidate: bool = 
             run_path = github_repository_path(package.get("workflow_run_url"), source[0])
             if not run_path or not re.fullmatch(r"actions/runs/[1-9][0-9]*", run_path):
                 errors.append(f"{display_path} package {name} has invalid workflow_run_url.")
-        errors.extend(
-            _check_smoke_log(
-                package,
-                package_name=name,
-                field="pypi_smoke_log_path",
-                display_path=display_path,
+        for index in ("pypi", "testpypi"):
+            errors.extend(
+                _check_smoke_log(
+                    package,
+                    package_name=name,
+                    package_version=recorded_version,
+                    index=index,
+                    display_path=display_path,
+                )
             )
-        )
-        errors.extend(
-            _check_smoke_log(
-                package,
-                package_name=name,
-                field="testpypi_smoke_log_path",
-                display_path=display_path,
-            )
-        )
     return errors
 
 
