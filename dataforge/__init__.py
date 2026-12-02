@@ -168,7 +168,7 @@ __all__ = [
     "differential_verify",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "CONTRACT_VERSION": ("dataforge.repair_contract", "CONTRACT_VERSION"),

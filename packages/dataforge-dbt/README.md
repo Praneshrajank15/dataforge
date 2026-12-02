@@ -105,6 +105,25 @@ its current state.
 
 ## Python dispatch entrypoint
 
+### Apply an approved DuckDB batch
+
+In the 0.1.1 candidate, the dispatcher can apply a batch that a local operator
+already approved. The active dbt profile's DuckDB path and the requested
+relation must both match the approval. This command uses the supplied batch
+and does not run detection or a dbt build.
+
+```bash
+dataforge-dbt apply-batch <approved-digest> --profiles-path profiles.yml \
+  --profile-name demo --relation main.invoices --state-root ./operator-state
+```
+
+Query the affected rows in a separate connection. To undo, use
+`dataforge undo-batch` with the same digest and state directory. The receipt's
+transaction marker lives in the database. Undo checks that the approved cells
+still contain the values the batch wrote.
+
+### Detect issues from Python
+
 The package also ships a Python command used by tests and automation:
 
 ```bash

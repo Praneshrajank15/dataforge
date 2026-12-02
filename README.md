@@ -27,6 +27,55 @@ The guidance below applies to version 0.1.0 of each installed distribution.
 The following API and CLI examples describe the source checkout. Check the tools
 and commands exposed by an installed release before using them.
 
+## Approve an exact batch in the 0.1.1 candidate
+
+Use this workflow when several edits must land together. The data owner chooses
+what each replacement should be. DataForge checks the approved target and old
+values, then commits the complete set or holds it for review. Existing repair
+commands continue to evaluate independent proposals. The exact workflow uses
+its own approval record and undo command.
+
+Save a plan as JSON. This example changes row 0 in a CSV snapshot. Use the resolved
+absolute target path and the SHA-256 of the file you reviewed. Row numbers start
+at zero after the header.
+
+```json
+{
+  "backend": "csv",
+  "target": "/absolute/path/invoices.csv",
+  "source_sha256": "<64 hex digits from the reviewed file>",
+  "edits": [
+    {"row": 0, "column": "amount", "old_value": "100", "new_value": "90"}
+  ]
+}
+```
+
+```bash
+dataforge approve-batch plan.json --state-root ./operator-state
+dataforge apply-batch <approved-digest> --state-root ./operator-state
+dataforge undo-batch <approved-digest> --state-root ./operator-state
+```
+
+Review the on-screen plan and type its displayed digest to approve. Keep the
+approval directory private to the operator. It contains the reviewed values and
+CSV recovery bytes. This is a local authority boundary. Processes with the same
+filesystem access can change the approval record. Reuse one approval directory
+for a target. Stop external writers while applying or undoing a CSV batch.
+
+When a reviewed value is stale, the command reports the conflict without
+writing any edit. Review the new state before approving again. Use a new
+`review_id` in the plan when approving identical content after undo. Read the
+file or query independently to confirm the result. If a CSV operation is
+reported as unresolved after an interruption, retain the approval record and
+target for reconciliation before proceeding.
+
+For DuckDB, set `backend` to `duckdb`, supply the database file and a relation
+such as `main.invoices`, and replace each edit's row number with a `key_column`
+and `key_value`. Supply the exact DuckDB text representation for old and new
+values. The candidate supports one key column, one relation per batch and
+non-NULL cell values. [MCP use](dataforge-mcp/README.md#execute-an-approved-batch) ·
+[dbt use](packages/dataforge-dbt/README.md#apply-an-approved-duckdb-batch)
+
 The attestation is the part worth reading first. `dataforge attest verify` checks a
 change against the constraints it was proven under, using nothing but the attestation
 and the data -- no solver, no schema passed on the side, and no need to trust the tool

@@ -46,6 +46,24 @@ dataforge-mcp serve --allowed-root /path/to/csv/workspace --enable-apply
 
 ## Tools
 
+### Execute an approved batch
+
+In the 0.1.1 candidate, an operator can start a local stdio server that offers
+only previously approved writes. Keep the approval directory outside the
+client's allowed data roots and use the same directory when approving via
+`dataforge approve-batch`.
+
+```bash
+dataforge-mcp serve --allowed-root /path/to/data --approval-root /path/to/operator-state
+```
+
+Call `dataforge_apply_approved_batch` with the CSV's `path` and the approved
+`digest`. Read the file independently after apply. For undo, the operator uses
+the core CLI with the same approval directory. Use a client that cannot write
+files directly when relying on the operator's approval boundary.
+
+### Tools in the PyPI 0.1.0 server
+
 The PyPI 0.1.0 server exposes these five tools. Use the MCP client's tool list
 to identify the capabilities of the running server.
 
