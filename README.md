@@ -1,16 +1,31 @@
 # DataForge
 
-DataForge is a CLI-first verification layer for changes to tabular data, with a
-deterministic repair engine behind it. It detects common CSV issues, proposes
-deterministic repairs, proves or refuses every proposed change through safety and
-verification gates, and records applied changes in a reversible transaction log.
+DataForge detects potential errors in tables, checks proposed repairs against
+constraints, and journals writes. A value can satisfy a constraint and still be
+wrong for the record. The installed version matters when deciding to enable writes.
 
-What makes it different: **every auto-applied fix is formally verified (SMT),
-constitution-checked, byte-for-byte reversible, and emits a portable attestation a
-third party can verify without running DataForge.** It auto-applies only what it can
-prove correct; everything else it detects and flags for review, never silently
-changing it. Detection and correction are measured separately (see Coverage),
-so the tool's real limits are visible, not hidden behind an aggregate score.
+## Before enabling writes in PyPI 0.1.0
+
+Check the distributions in the environment that runs your CLI, dbt dispatcher, or
+MCP server with `python -m pip show dataforge_07 dataforge_07_dbt dataforge_07_mcp`.
+The guidance below applies to version 0.1.0 of each installed distribution.
+
+- **Core CLI.** Use `dataforge repair file.csv --dry-run` for review. The 0.1.0
+  writer can change valid numeric identifiers when their sizes resemble a decimal
+  error. Keep automatic writes off on the original file. To evaluate a proposed
+  change, use a copy and compare the complete set of keys and changed values with
+  what the data owner approved. [Core distribution](https://pypi.org/project/dataforge-07/0.1.0/)
+- **dbt.** Keep the dispatcher in `dry_run` on live relations. A native DuckDB
+  write can reduce a valid outlier. The export path can produce an issue file
+  while the relation still contains its original values. Read the affected rows
+  and the query that depends on them. [dbt usage](packages/dataforge-dbt/README.md#before-enabling-writes-in-010)
+- **MCP.** Leave writes disabled when reviewing a specific edit. In 0.1.0,
+  `dataforge_verify_fix` evaluates that edit and `dataforge_apply_repairs` runs
+  detection again. The second tool can find zero changes after the first accepted
+  one. [MCP usage](dataforge-mcp/README.md#before-enabling-writes-in-010)
+
+The following API and CLI examples describe the source checkout. Check the tools
+and commands exposed by an installed release before using them.
 
 The attestation is the part worth reading first. `dataforge attest verify` checks a
 change against the constraints it was proven under, using nothing but the attestation
@@ -539,7 +554,9 @@ still passes the same safety constitution and SMT verifier.
 and release evidence must use `dataforge_07` for PyPI distribution identity and
 `dataforge` for the installed CLI/import identity.
 
-To apply repairs, use `--apply`. Applied repairs write a transaction journal and
+In the source checkout, use `--apply` to write repairs. For an installation from
+PyPI, first read [the 0.1.0 guidance](#before-enabling-writes-in-pypi-010).
+Applied repairs write a transaction journal and
 source snapshot before mutating the CSV, so they can be reverted:
 
 ```bash
@@ -748,7 +765,8 @@ python -m pip install -e ".[dev]"
 dataforge-mcp serve
 ```
 
-Eight tools are registered. Read-only: `dataforge_profile`,
+The checkout registers eight tools. The released 0.1.0 server has a
+[different tool list](dataforge-mcp/README.md#tools). Read-only: `dataforge_profile`,
 `dataforge_detect_errors`, `dataforge_verify_fix`, `dataforge_review_rank`.
 Write-capable: `dataforge_apply_repairs`, `dataforge_verify_and_apply` (the
 guardrail entry an external proposer calls), `dataforge_agent_repair`, and

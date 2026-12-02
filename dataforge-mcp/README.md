@@ -8,6 +8,20 @@ python -m pip install dataforge_07_mcp
 dataforge-mcp serve --allowed-root /path/to/csv/workspace
 ```
 
+## Before enabling writes in 0.1.0
+
+Check the server environment with `python -m pip show dataforge_07_mcp dataforge_07`.
+For the PyPI 0.1.0 server, leave `--enable-apply` off and
+`DATAFORGE_MCP_ENABLE_APPLY` unset when reviewing a specific edit.
+
+`dataforge_verify_fix` evaluates the supplied edit. Its acceptance does not
+queue that edit. `dataforge_apply_repairs` accepts a path and mode and runs its
+own detection. It can report `applied: false` even after verification accepted
+an edit. To evaluate detector-driven writes, point a separate server at a
+disposable copy and check the returned applied edits and the resulting CSV.
+The combined `dataforge_verify_and_apply` tool described in the checkout is
+absent from the [0.1.0 distribution](https://pypi.org/project/dataforge-07-mcp/0.1.0/).
+
 For local development from this repository:
 
 ```bash
@@ -31,6 +45,9 @@ dataforge-mcp serve --allowed-root /path/to/csv/workspace --enable-apply
 ```
 
 ## Tools
+
+The PyPI 0.1.0 server exposes these five tools. Use the MCP client's tool list
+to identify the capabilities of the running server.
 
 - `dataforge_profile(path: str)` - summarize CSV shape plus detected issues.
 - `dataforge_detect_errors(path: str)` - return detected issues only.
