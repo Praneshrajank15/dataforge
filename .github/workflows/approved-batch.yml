@@ -74,7 +74,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install registry packages by name
+      - name: Resolve registry 0.1.0 with its declared dependencies
         shell: bash
         run: |
           mkdir -p install-evidence
@@ -83,7 +83,16 @@ jobs:
             'dataforge-07==0.1.0' 'dataforge-07-mcp==0.1.0' 'dataforge-07-dbt==0.1.0'
           .installed-published/bin/python -m pip check
           .installed-published/bin/python -I scripts/ci/installed_approved_batch.py \
-            published install-evidence/published.json
+            published-default install-evidence/published.json
+
+      - name: Replay registry receiver behavior with the compatible MCP SDK
+        shell: bash
+        run: |
+          .installed-published/bin/python -m pip install --report install-evidence/mcp-v1.json \
+            'mcp>=1.27,<2'
+          .installed-published/bin/python -m pip check
+          .installed-published/bin/python -I scripts/ci/installed_approved_batch.py \
+            published-compatibility install-evidence/published.json
 
       - name: Retain registry installation evidence
         if: always()

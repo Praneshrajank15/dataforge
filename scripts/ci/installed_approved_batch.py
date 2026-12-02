@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -92,6 +93,20 @@ def check_core(tmp):
         success=False,
         response="held",
     )
+    plan = csv_plan(target)
+    unapproved = tmp / "unapproved.json"
+    unapproved.write_text(json.dumps(plan), encoding="utf-8")
+    command(
+        "dataforge",
+        "approve-batch",
+        unapproved,
+        "--state-root",
+        state,
+        response="held",
+        success=False,
+        interactive_input="b" * 64 + "\n",
+    )
+    assert not list((state / "approved-batches").glob("*.json"))
     for swap in (False, True):
         target.write_bytes(CSV)
         digest = approve(csv_plan(target, swap=swap), state, tmp)
@@ -109,7 +124,13 @@ def check_core(tmp):
         assert csv_values(target) == {"A": "100", "B": "45", "C": "1000"}
     target.write_bytes(CSV)
     digest = approve(csv_plan(target), state, tmp)
-    command("dataforge", "apply-batch", digest, "--state-root", state, response="applied")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [
+            pool.submit(command, "dataforge", "apply-batch", digest, "--state-root", state)
+            for _ in range(2)
+        ]
+        statuses = {json.loads(call.result().stdout)["status"] for call in calls}
+    assert statuses == {"applied", "already_applied"}
     assert csv_values(target) == {"A": "90", "B": "50", "C": "1000"}
     command("dataforge", "apply-batch", digest, "--state-root", state, response="already_applied")
     edited = target.read_bytes()
@@ -215,9 +236,8 @@ async def check_mcp(tmp):
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
         names = {tool.name for tool in (await session.list_tools()).tools}
-        assert "dataforge_apply_repairs" not in names
-        assert "dataforge_verify_and_apply" not in names
         tool = "dataforge_apply_approved_batch"
+        assert names == {tool}
         wrong = await session.call_tool(tool, {"path": str(other), "digest": digest})
         assert mcp_result(wrong)["status"] == "held" and other.read_bytes() == CSV
         target.write_bytes(CSV.replace(b"B,40", b"B,45"))
@@ -425,6 +445,9 @@ def check_dbt(tmp):
         "--state-root",
         state,
     ]
+    wrong_relation = args.copy()
+    wrong_relation[3] = "other.invoices"
+    command("dataforge-dbt", *wrong_relation, response="held", success=False)
     with duckdb.connect(str(target)) as connection:
         connection.execute("UPDATE invoices SET amount=45 WHERE id='B'")
     held = command("dataforge-dbt", *args, response="held", success=False)
@@ -488,9 +511,18 @@ def verify_install(report, expected_hashes, version, packages):
 
 def main():
     kind, *args = sys.argv[1:]
-    if kind == "published":
+    if kind == "published-default":
         verify_install(args[0], PUBLIC_HASHES, "0.1.0", PACKAGES)
         assert "approve-batch" not in command("dataforge", "--help").stdout
+        result = command("dataforge-mcp", "--help", success=False)
+        assert "mcp.server.fastmcp" in result.stderr
+        print(
+            "Default registry resolution selected incompatible MCP SDK",
+            importlib.metadata.version("mcp"),
+        )
+        return
+    if kind == "published-compatibility":
+        verify_install(args[0], PUBLIC_HASHES, "0.1.0", PACKAGES)
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory).resolve()
             asyncio.run(check_published_mcp(tmp))

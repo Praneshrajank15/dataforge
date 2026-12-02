@@ -22,7 +22,8 @@ The guidance below applies to version 0.1.0 of each installed distribution.
 - **MCP.** Leave writes disabled when reviewing a specific edit. In 0.1.0,
   `dataforge_verify_fix` evaluates that edit and `dataforge_apply_repairs` runs
   detection again. The second tool can find zero changes after the first accepted
-  one. [MCP usage](dataforge-mcp/README.md#before-enabling-writes-in-010)
+  one. An ordinary install can also select MCP 2.x, which the 0.1.0 server
+  cannot start with. [MCP usage](dataforge-mcp/README.md#before-enabling-writes-in-010)
 
 The following API and CLI examples describe the source checkout. Check the tools
 and commands exposed by an installed release before using them.

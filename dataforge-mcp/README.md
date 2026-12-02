@@ -13,6 +13,9 @@ dataforge-mcp serve --allowed-root /path/to/csv/workspace
 Check the server environment with `python -m pip show dataforge_07_mcp dataforge_07`.
 For the PyPI 0.1.0 server, leave `--enable-apply` off and
 `DATAFORGE_MCP_ENABLE_APPLY` unset when reviewing a specific edit.
+The server imports the MCP 1.x API. An ordinary 0.1.0 installation can resolve
+MCP 2.x and fail to start. To inspect that release in a separate environment,
+install `'dataforge_07_mcp==0.1.0' 'mcp>=1.27,<2'` together.
 
 `dataforge_verify_fix` evaluates the supplied edit. Its acceptance does not
 queue that edit. `dataforge_apply_repairs` accepts a path and mode and runs its
