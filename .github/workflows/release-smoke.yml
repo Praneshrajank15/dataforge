@@ -4,6 +4,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publication_evidence:
+        description: Evidence required by the release gate
+        type: choice
+        options:
+          - candidate
+          - published
+        default: candidate
 
 permissions:
   contents: read
@@ -28,8 +36,20 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
+      - name: Check candidate and publication evidence contracts
+        run: >-
+          python -m pytest -o addopts='' tests/unit/test_readme_truth.py
+          tests/unit/test_pypi_publish_report.py tests/unit/test_release_gate.py
+
       - name: Canonical dataforge release gate
-        run: python -m dataforge.release.gate --json
+        env:
+          PUBLICATION_EVIDENCE: ${{ inputs.publication_evidence || 'candidate' }}
+        run: |
+          case "$PUBLICATION_EVIDENCE" in
+            candidate) python -m dataforge.release.gate --candidate --json ;;
+            published) python -m dataforge.release.gate --json ;;
+            *) exit 2 ;;
+          esac
 
       - name: Build MCP smoke wheels
         run: |

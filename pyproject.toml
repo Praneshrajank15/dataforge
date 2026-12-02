@@ -55,6 +55,7 @@ causal = [
     "scipy>=1.13",
 ]
 dev = [
+    "packaging>=24.2",
     "pytest>=9.0.3",
     "pytest-cov>=5.0",
     "pytest-benchmark>=4.0",

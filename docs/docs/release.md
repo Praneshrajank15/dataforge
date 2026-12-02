@@ -12,16 +12,30 @@ usable, dbt-duckdb proof exists, and every published model-quality claim has
 verifier evidence. Design-partner evidence and full model-family evidence are
 separate full-vision gates until their manifests exist.
 
-Required local gate:
+Qualify a candidate on hosted CI using the candidate mode of both gates.
 
 ```bash
-python scripts/ci/backend_gate.py --require-optional
-python -m dataforge.release.gate --json
+python scripts/ci/backend_gate.py --require-optional --candidate
+python -m dataforge.release.gate --candidate --json
 ```
 
 The optional backend-gate checks become mandatory before release: dependency
 audit, SBOM generation, and package builds must succeed. The repository threat
 model must be reviewed before tagging.
+
+Candidate mode still validates the retained publication report, including
+its registry artifacts, Trusted Publisher identities and successful smoke
+logs. It permits the recorded versions to precede the packages under
+qualification. The candidate gate builds, audits and installs the checkout's
+artifacts without uploading them.
+
+After an authorized upload, use the fresh-install proofs from each registry
+to regenerate the publication report. For packages at different versions, use
+the report generator's `--checkout-versions` option to read each project version.
+Run `python scripts/ci/readme_truth.py`
+without candidate mode. This requires each recorded release to match the
+corresponding checkout version. The Release smoke workflow exposes the same
+strict check in its `published` mode. It has no upload step.
 
 ## Public Contracts
 

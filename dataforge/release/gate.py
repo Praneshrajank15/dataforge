@@ -490,7 +490,9 @@ def _append_step(steps: list[ReleaseGateStep], step: ReleaseGateStep) -> bool:
     return step.ok
 
 
-def _preflight_commands() -> list[tuple[str, list[str | os.PathLike[str]], int]]:
+def _preflight_commands(
+    *, candidate: bool = False
+) -> list[tuple[str, list[str | os.PathLike[str]], int]]:
     """Return the truth checks that must pass before anything is built or published.
 
     Module-level and returned as data so the population is testable. It was previously a
@@ -516,7 +518,7 @@ def _preflight_commands() -> list[tuple[str, list[str | os.PathLike[str]], int]]
         ),
         (
             "readme_truth",
-            [sys.executable, "scripts/ci/readme_truth.py"],
+            [sys.executable, "scripts/ci/readme_truth.py", *(["--candidate"] if candidate else [])],
             60,
         ),
         (
@@ -527,7 +529,7 @@ def _preflight_commands() -> list[tuple[str, list[str | os.PathLike[str]], int]]
     ]
 
 
-def run_release_gate(*, keep_artifacts: bool = False) -> ReleaseGateReport:
+def run_release_gate(*, keep_artifacts: bool = False, candidate: bool = False) -> ReleaseGateReport:
     """Run the complete local release gate."""
     project_root = _project_root()
     steps: list[ReleaseGateStep] = []
@@ -543,7 +545,7 @@ def run_release_gate(*, keep_artifacts: bool = False) -> ReleaseGateReport:
         wheelhouse_dir.mkdir()
         smoke_dir.mkdir()
 
-        preflight_commands = _preflight_commands()
+        preflight_commands = _preflight_commands(candidate=candidate)
         for name, command, timeout_seconds in preflight_commands:
             step, _result = _run_command(
                 name,
@@ -875,12 +877,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Print JSON instead of text.")
     parser.add_argument(
+        "--candidate",
+        action="store_true",
+        help="Qualify an unpublished candidate while validating retained publication evidence.",
+    )
+    parser.add_argument(
         "--keep-artifacts",
         action="store_true",
         help="Copy the temporary gate workspace to dist/release-gate-latest.",
     )
     args = parser.parse_args(argv)
-    report = run_release_gate(keep_artifacts=args.keep_artifacts)
+    report = run_release_gate(keep_artifacts=args.keep_artifacts, candidate=args.candidate)
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
     else:

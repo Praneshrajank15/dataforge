@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import re
+import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
@@ -20,6 +21,13 @@ PACKAGES = (
     "dataforge_07_dbt",
     "dataforge_07_agent_patterns",
 )
+PACKAGE_PROJECT_FILES = {
+    "dataforge_07": "pyproject.toml",
+    "dataforge_07_mcp": "dataforge-mcp/pyproject.toml",
+    "dataforge_07_evals": "packages/dataforge-evals/pyproject.toml",
+    "dataforge_07_dbt": "packages/dataforge-dbt/pyproject.toml",
+    "dataforge_07_agent_patterns": "packages/dataforge-agent-patterns/pyproject.toml",
+}
 PYPI_JSON = "https://pypi.org/pypi"
 TESTPYPI_JSON = "https://test.pypi.org/pypi"
 PYPI_SIMPLE = "https://pypi.org/simple"
@@ -496,7 +504,7 @@ def _build_index_evidence(
 
 
 def _require_log(evidence_root: Path, raw_path: str) -> str:
-    """Require a smoke log path under the evidence root."""
+    """Require a successful install smoke report."""
     path = Path(raw_path)
     if path.is_absolute():
         resolved = path
@@ -506,6 +514,12 @@ def _require_log(evidence_root: Path, raw_path: str) -> str:
         display = raw_path
     if not resolved.is_file():
         raise RuntimeError(f"Smoke log does not exist: {resolved}")
+    try:
+        log = json.loads(resolved.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Smoke log is not valid JSON: {resolved}") from exc
+    if not isinstance(log, dict) or log.get("ok") is not True:
+        raise RuntimeError(f"Smoke log does not record a successful run: {resolved}")
     return display.replace("\\", "/")
 
 
@@ -564,15 +578,53 @@ def _workflow_run_urls(
     raise RuntimeError("A workflow run URL is required")
 
 
+def _package_versions(
+    *, version: str | None, package_versions: dict[str, str] | None
+) -> dict[str, str]:
+    """Resolve the shared version or validate a complete package-version mapping."""
+    if package_versions is None:
+        if version is None or not version.strip():
+            raise RuntimeError("A shared version or package versions are required")
+        return dict.fromkeys(PACKAGES, version)
+    if version is not None:
+        raise RuntimeError("Specify a shared version or package versions, not both")
+    missing = sorted(set(PACKAGES) - set(package_versions))
+    extra = sorted(set(package_versions) - set(PACKAGES))
+    if missing or extra:
+        raise RuntimeError(f"Invalid package versions: missing {missing}, unexpected {extra}")
+    for package, package_version in package_versions.items():
+        if not isinstance(package_version, str) or not package_version.strip():
+            raise RuntimeError(f"{package} must specify a version")
+    return package_versions
+
+
+def _checkout_versions(root: Path) -> dict[str, str]:
+    """Read the expected published versions from the five project files."""
+    versions: dict[str, str] = {}
+    for package, relative in PACKAGE_PROJECT_FILES.items():
+        path = root / relative
+        with path.open("rb") as handle:
+            project = tomllib.load(handle).get("project", {})
+        if not isinstance(project, dict) or project.get("name") != package:
+            raise RuntimeError(f"{path} must declare project {package!r}")
+        version = project.get("version")
+        if not isinstance(version, str) or not version.strip():
+            raise RuntimeError(f"{path} must declare a project version")
+        versions[package] = version
+    return versions
+
+
 def generate_report(
     *,
-    version: str,
+    version: str | None = None,
+    package_versions: dict[str, str] | None = None,
     workflow_run_url: str | None = None,
     workflow_run_urls: dict[str, str] | None = None,
     evidence_root: Path,
     smoke_log_dir: str,
 ) -> PublishReport:
     """Generate the complete publication report."""
+    versions = _package_versions(version=version, package_versions=package_versions)
     urls = _workflow_run_urls(
         workflow_run_url=workflow_run_url,
         workflow_run_urls=workflow_run_urls,
@@ -580,7 +632,7 @@ def generate_report(
     entries = [
         _build_package_evidence(
             package=package,
-            version=version,
+            version=versions[package],
             workflow_run_url=urls[package],
             evidence_root=evidence_root,
             testpypi_log=f"{smoke_log_dir.rstrip('/')}/{package}-testpypi-smoke.json",
@@ -612,7 +664,17 @@ def _parse_workflow_run_urls(values: list[str]) -> tuple[str | None, dict[str, s
 def main(argv: list[str] | None = None) -> int:
     """Generate and write a publication report."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.1.0")
+    version_selection = parser.add_mutually_exclusive_group()
+    version_selection.add_argument(
+        "--version",
+        default="0.1.0",
+        help="Shared expected version for all packages (default: 0.1.0).",
+    )
+    version_selection.add_argument(
+        "--checkout-versions",
+        action="store_true",
+        help="Use the version declared in each package's pyproject.toml.",
+    )
     parser.add_argument(
         "--workflow-run-url",
         action="append",
@@ -629,8 +691,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     workflow_run_url, workflow_run_urls = _parse_workflow_run_urls(args.workflow_run_url)
+    package_versions = (
+        _checkout_versions(Path(__file__).resolve().parents[2]) if args.checkout_versions else None
+    )
     report = generate_report(
-        version=args.version,
+        version=None if args.checkout_versions else args.version,
+        package_versions=package_versions,
         workflow_run_url=workflow_run_url,
         workflow_run_urls=workflow_run_urls,
         evidence_root=args.evidence_root,

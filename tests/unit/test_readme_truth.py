@@ -16,13 +16,17 @@ def _publish_artifact(package_name: str, index_name: str, artifact_name: str) ->
     workflow = readme_truth.EXPECTED_PUBLISH_WORKFLOWS[package_name][index_name]
     sha256 = "a" * 64
     host = "pypi.org" if index_name == "pypi" else "test.pypi.org"
+    files_host = "files.pythonhosted.org" if index_name == "pypi" else "test-files.pythonhosted.org"
+    suffix = "-py3-none-any.whl" if artifact_name == "wheel" else ".tar.gz"
+    filename = f"{package_name}-0.1.0{suffix}"
+    slug = package_name.replace("_", "-")
     return {
-        "download_url": f"https://files.pythonhosted.org/{package_name}/{artifact_name}",
-        "filename": f"{package_name}-0.1.0.{artifact_name}",
+        "download_url": f"https://{files_host}/packages/aa/bb/{'0' * 56}/{filename}",
+        "filename": filename,
         "integrity_predicate_type": readme_truth.PUBLISH_ATTESTATION_PREDICATE,
         "integrity_subject_sha256": sha256,
         "package_type": "bdist_wheel" if artifact_name == "wheel" else "sdist",
-        "provenance_url": f"https://{host}/integrity/{package_name}/0.1.0/{artifact_name}",
+        "provenance_url": f"https://{host}/integrity/{slug}/0.1.0/{filename}/provenance",
         "sha256": sha256,
         "trusted_publisher": {
             "identity": (
@@ -50,8 +54,7 @@ def _publish_index(package_name: str, index_name: str) -> dict[str, object]:
 
 def _publish_package(name: str, tmp_path: Path) -> dict[str, object]:
     """Build complete publish-report package evidence."""
-    _ = tmp_path
-    smoke_dir = readme_truth.PROJECT_ROOT / "docs" / "evidence" / "pypi"
+    smoke_dir = tmp_path / "docs" / "evidence" / "pypi"
     smoke_dir.mkdir(parents=True, exist_ok=True)
     pypi_log = smoke_dir / f"{name}-pypi-smoke.json"
     testpypi_log = smoke_dir / f"{name}-testpypi-smoke.json"
@@ -133,12 +136,27 @@ def test_claim_ledger_rejects_unknown_status(tmp_path: Path) -> None:
     assert "unknown status" in errors[0]
 
 
-def test_pypi_publish_report_requires_all_public_packages(
+@pytest.fixture
+def publication_pyproject(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Give all fixture distributions the same explicit local release version."""
+    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
+    monkeypatch.setattr(
+        readme_truth,
+        "PUBLISHED_DIST_PYPROJECTS",
+        dict.fromkeys(readme_truth.PUBLISHED_DISTS, pyproject),
+    )
+    return pyproject
+
+
+def test_pypi_publish_report_requires_all_public_packages(
+    tmp_path: Path, publication_pyproject: Path
 ) -> None:
     """The publication truth gate must prove every public package family member."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     _write_publish_report(
         report,
@@ -146,14 +164,14 @@ def test_pypi_publish_report_requires_all_public_packages(
     )
 
     assert readme_truth.check_pypi_publish_report(report) == []
+    assert readme_truth.check_pypi_publish_report(report, candidate=True) == []
 
 
 def test_pypi_publish_report_rejects_wrong_local_version(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication_pyproject: Path,
 ) -> None:
     """Publication evidence must match the version in each local pyproject."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
     packages[0]["version"] = "9.9.9"
@@ -164,12 +182,79 @@ def test_pypi_publish_report_rejects_wrong_local_version(
     assert any("version does not match local pyproject" in error for error in errors)
 
 
+@pytest.mark.parametrize(("local_version", "candidate_passes"), [("0.1.1", True), ("0.0.9", False)])
+def test_candidate_checks_publication_version_order(
+    tmp_path: Path, publication_pyproject: Path, local_version: str, candidate_passes: bool
+) -> None:
+    """Only the candidate may use evidence from a preceding release."""
+    publication_pyproject.write_text(f'[project]\nversion = "{local_version}"\n', encoding="utf-8")
+    report = tmp_path / "publish_report.json"
+    _write_publish_report(
+        report, [_publish_package(n, tmp_path) for n in readme_truth.PUBLISHED_DISTS]
+    )
+
+    assert readme_truth.check_pypi_publish_report(report)
+    errors = readme_truth.check_pypi_publish_report(report, candidate=True)
+    assert (errors == []) is candidate_passes, errors
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+def test_publication_evidence_cannot_be_relabeled(
+    tmp_path: Path, publication_pyproject: Path, candidate: bool
+) -> None:
+    """Changing both metadata versions cannot promote old artifacts to a new publication."""
+    publication_pyproject.write_text('[project]\nversion = "0.1.1"\n', encoding="utf-8")
+    report = tmp_path / "publish_report.json"
+    packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
+    for package in packages:
+        package["version"] = "0.1.1"
+    _write_publish_report(report, packages)
+
+    errors = readme_truth.check_pypi_publish_report(report, candidate=candidate)
+
+    assert any("filename" in error for error in errors), errors
+    assert any("provenance" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+@pytest.mark.parametrize("index,kind", [("pypi", "wheel"), ("testpypi", "sdist")])
+def test_provenance_url_must_bind_the_artifact(
+    tmp_path: Path, publication_pyproject: Path, candidate: bool, index: str, kind: str
+) -> None:
+    report = tmp_path / "publish_report.json"
+    packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
+    artifact = packages[0][index][kind]  # type: ignore[index]
+    artifact["provenance_url"] = artifact["provenance_url"].replace("/0.1.0/", "/0.0.9/")
+    _write_publish_report(report, packages)
+
+    errors = readme_truth.check_pypi_publish_report(report, candidate=candidate)
+
+    assert any("provenance" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("failure", ["integrity_subject_sha256", "pypi_fresh_install"])
+def test_candidate_keeps_release_integrity_and_smoke_requirements(
+    tmp_path: Path, publication_pyproject: Path, failure: str
+) -> None:
+    publication_pyproject.write_text('[project]\nversion = "0.1.1"\n', encoding="utf-8")
+    report = tmp_path / "publish_report.json"
+    packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
+    if failure == "integrity_subject_sha256":
+        packages[0]["testpypi"]["sdist"][failure] = "b" * 64  # type: ignore[index]
+    else:
+        packages[0][failure] = False
+    _write_publish_report(report, packages)
+
+    errors = readme_truth.check_pypi_publish_report(report, candidate=True)
+
+    assert any(failure in error for error in errors), errors
+
+
 def test_pypi_publish_report_rejects_missing_smoke_log(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication_pyproject: Path,
 ) -> None:
     """Referenced fresh-install smoke logs are part of release evidence."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
     packages[0]["pypi_smoke_log_path"] = "pypi/missing-smoke.json"
@@ -182,10 +267,9 @@ def test_pypi_publish_report_rejects_missing_smoke_log(
 
 def test_pypi_publish_report_rejects_missing_attestation_predicate(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication_pyproject: Path,
 ) -> None:
     """Each wheel and sdist must carry the PyPI publish attestation predicate."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
     packages[0]["pypi"]["wheel"]["integrity_predicate_type"] = "wrong"  # type: ignore[index]

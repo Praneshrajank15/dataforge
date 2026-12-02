@@ -61,7 +61,7 @@ jobs:
       - name: Test
         run: make test
       - name: README truth
-        run: python scripts/ci/readme_truth.py
+        run: python scripts/ci/readme_truth.py --candidate
 
   # Runs uncached and non-incrementally, on a schedule, because mypy's own documentation warns that
   # incremental cache data can drift over a long period and recommends periodic full rebuilds. A
@@ -143,7 +143,7 @@ jobs:
           pip install -r docs/requirements.txt
           pip install -r playground/api/requirements.txt
       - name: Canonical backend gate
-        run: python scripts/ci/backend_gate.py --require-optional
+        run: python scripts/ci/backend_gate.py --require-optional --candidate
 
   test-map-validate:
     runs-on: ubuntu-latest

@@ -37,8 +37,8 @@ jobs:
               raise SystemExit(f"TestPyPI rehearsal requires release-like metadata, found {version!r}.")
           PY
 
-      - name: Canonical release gate
-        run: python -m dataforge.release.gate --json
+      - name: Qualify the release candidate
+        run: python -m dataforge.release.gate --candidate --json
 
       - name: Build package
         run: python -m build

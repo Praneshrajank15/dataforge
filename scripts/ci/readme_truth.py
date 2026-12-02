@@ -10,6 +10,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
@@ -17,6 +18,8 @@ import tomllib
 from pathlib import Path
 
 import yaml
+from packaging.utils import canonicalize_name, parse_sdist_filename, parse_wheel_filename
+from packaging.version import InvalidVersion, Version
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -355,9 +358,11 @@ def _check_smoke_log(
     if not log_path.exists():
         return [f"{display_path} package {package_name} references missing {raw_log_path}."]
     try:
-        json.loads(log_path.read_text(encoding="utf-8"))
+        log = json.loads(log_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         return [f"{raw_log_path} is not valid JSON: {exc}"]
+    if not isinstance(log, dict) or log.get("ok") is not True:
+        return [f"{raw_log_path} does not record a successful smoke run."]
     return []
 
 
@@ -401,6 +406,7 @@ def _check_publish_artifact(
     *,
     artifact: object,
     package_name: str,
+    package_version: str,
     index_name: str,
     artifact_name: str,
     display_path: Path,
@@ -415,6 +421,23 @@ def _check_publish_artifact(
             f"{display_path} package {package_name} {index_name} {artifact_name} "
             "is missing filename."
         )
+    else:
+        try:
+            name, version, *_ = (
+                parse_wheel_filename(filename)
+                if artifact_name == "wheel"
+                else parse_sdist_filename(filename)
+            )
+            matches_release = name == canonicalize_name(package_name) and version == Version(
+                package_version
+            )
+        except ValueError:
+            matches_release = False
+        if not matches_release:
+            errors.append(
+                f"{display_path} package {package_name} {index_name} {artifact_name} "
+                f"filename does not match recorded package and version {package_version!r}."
+            )
     sha256 = artifact.get("sha256")
     if not isinstance(sha256, str) or not SHA256_PATTERN.fullmatch(sha256):
         errors.append(
@@ -437,7 +460,10 @@ def _check_publish_artifact(
         if index_name == "pypi"
         else "https://test.pypi.org/integrity/"
     )
-    if not isinstance(provenance_url, str) or not provenance_url.startswith(expected_host):
+    expected_provenance = (
+        f"{expected_host}{canonicalize_name(package_name)}/{package_version}/{filename}/provenance"
+    )
+    if provenance_url != expected_provenance:
         errors.append(
             f"{display_path} package {package_name} {index_name} {artifact_name} "
             "has invalid provenance_url."
@@ -469,6 +495,7 @@ def _check_publish_index(
     *,
     index_payload: object,
     package_name: str,
+    package_version: str,
     index_name: str,
     display_path: Path,
 ) -> list[str]:
@@ -491,6 +518,7 @@ def _check_publish_index(
             _check_publish_artifact(
                 artifact=index_payload.get(artifact_name),
                 package_name=package_name,
+                package_version=package_version,
                 index_name=index_name,
                 artifact_name=artifact_name,
                 display_path=display_path,
@@ -499,8 +527,8 @@ def _check_publish_index(
     return errors
 
 
-def check_pypi_publish_report(path: Path = PUBLISH_REPORT) -> list[str]:
-    """Verify the generated PyPI/TestPyPI evidence covers every public package."""
+def check_pypi_publish_report(path: Path = PUBLISH_REPORT, *, candidate: bool = False) -> list[str]:
+    """Verify retained publication evidence and, by default, require the checkout versions."""
     errors: list[str] = []
     display_path = _display_path(path)
     if not path.exists():
@@ -532,7 +560,22 @@ def check_pypi_publish_report(path: Path = PUBLISH_REPORT) -> list[str]:
         if not isinstance(package, dict):
             continue
         expected_version = _project_version(PUBLISHED_DIST_PYPROJECTS[name])
-        if package.get("version") != expected_version:
+        recorded_version = package.get("version")
+        if not isinstance(recorded_version, str):
+            errors.append(f"{display_path} package {name} has no recorded version.")
+            continue
+        try:
+            recorded = Version(recorded_version)
+            checkout = Version(expected_version)
+        except InvalidVersion:
+            errors.append(f"{display_path} package {name} has an invalid release version.")
+            continue
+        if candidate and recorded > checkout:
+            errors.append(
+                f"{display_path} package {name} records future version {recorded_version} "
+                f"relative to candidate {expected_version}."
+            )
+        if not candidate and recorded_version != expected_version:
             errors.append(
                 f"{display_path} package {name} version does not match local "
                 f"pyproject version {expected_version}."
@@ -542,6 +585,7 @@ def check_pypi_publish_report(path: Path = PUBLISH_REPORT) -> list[str]:
                 _check_publish_index(
                     index_payload=package.get(field),
                     package_name=name,
+                    package_version=recorded_version,
                     index_name=field,
                     display_path=display_path,
                 )
@@ -1142,8 +1186,15 @@ def check_autoapply_members_are_documented(docs: list[Path]) -> list[str]:
     ]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Run all README truth checks."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--candidate",
+        action="store_true",
+        help="Validate existing publication evidence while qualifying an unpublished candidate.",
+    )
+    args = parser.parse_args(argv)
     readme_text = README.read_text(encoding="utf-8")
     errors: list[str] = []
 
@@ -1207,7 +1258,7 @@ def main() -> None:
     playground_urls = extract_playground_urls(readme_text)
     url_errors = check_playground_urls(playground_urls)
     errors.extend(url_errors)
-    errors.extend(check_pypi_publish_report())
+    errors.extend(check_pypi_publish_report(candidate=args.candidate))
     errors.extend(check_stale_publication_claims(RELEASE_TRUTH_DOCS))
     errors.extend(check_design_partner_claims(DESIGN_PARTNER_TRUTH_DOCS))
     errors.extend(check_public_claim_boundaries(PUBLIC_CLAIM_TRUTH_DOCS))
@@ -1226,8 +1277,9 @@ def main() -> None:
             print(f"  - {error}", file=sys.stderr)
         sys.exit(1)
 
+    phase = "candidate" if args.candidate else "current publication"
     print(
-        f"README truth check passed. "
+        f"README truth check passed ({phase}). "
         f"Claimed commands: {sorted(claimed_commands)}. "
         f"Claimed release commands: {sorted(claimed_release)}. "
         f"Playground URLs checked: {len(playground_urls)}."
