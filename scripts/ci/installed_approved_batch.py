@@ -115,6 +115,9 @@ def check_core(tmp):
     edited = target.read_bytes()
     target.write_bytes(edited.replace(b"C,1000", b"C,1001"))
     command(
+        "dataforge", "apply-batch", digest, "--state-root", state, success=False, response="held"
+    )
+    command(
         "dataforge",
         "undo-batch",
         digest,
@@ -127,6 +130,64 @@ def check_core(tmp):
     target.write_bytes(edited)
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
     assert target.read_bytes() == CSV
+    command("dataforge", "undo-batch", digest, "--state-root", state, response="already_reverted")
+    target.write_bytes(CSV.replace(b"C,1000", b"C,1001"))
+    command(
+        "dataforge", "undo-batch", digest, "--state-root", state, success=False, response="held"
+    )
+
+
+def check_csv_interruption(tmp):
+    target, state = tmp / "interrupted.csv", tmp / "interrupted-state"
+    for position in ("before", "after"):
+        target.write_bytes(CSV)
+        plan = csv_plan(target)
+        plan["review_id"] = position
+        digest = approve(plan, state, tmp)
+        code = """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+from dataforge import approved_batch
+
+digest, directory, target, position = sys.argv[1:]
+write = approved_batch.atomic_write_bytes
+
+def interrupt(path, payload):
+    if path == Path(target):
+        if position == "after":
+            write(path, payload)
+        raise KeyboardInterrupt
+    write(path, payload)
+
+with patch.object(approved_batch, "atomic_write_bytes", interrupt):
+    try:
+        approved_batch.execute_approved_batch(digest, state_root=Path(directory))
+    except KeyboardInterrupt:
+        sys.exit(80)
+"""
+        interrupted = subprocess.run(
+            [sys.executable, "-I", "-c", code, digest, str(state), str(target), position],
+            timeout=45,
+            check=False,
+        )
+        assert interrupted.returncode == 80
+        retained = target.read_bytes()
+        status = command(
+            "dataforge", "batch-status", digest, "--state-root", state, response="unresolved"
+        )
+        expected = "before_sha256" if position == "before" else "intended_after_sha256"
+        assert status["observed_sha256"] == status[expected]
+        command(
+            "dataforge",
+            "apply-batch",
+            digest,
+            "--state-root",
+            state,
+            response="unresolved",
+            success=False,
+        )
+        assert target.read_bytes() == retained
 
 
 def mcp_result(result):
@@ -167,6 +228,160 @@ async def check_mcp(tmp):
         changed = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(changed)["status"] == "applied"
         assert csv_values(target) == {"A": "90", "B": "50", "C": "1000"}
+        target.write_bytes(target.read_bytes().replace(b"C,1000", b"C,1001"))
+        repeat = await session.call_tool(tool, {"path": str(target), "digest": digest})
+        assert mcp_result(repeat)["status"] == "held"
+        assert csv_values(target)["C"] == "1001"
+
+
+async def check_published_mcp(tmp):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    target = tmp / "directions.csv"
+    original = b"id,direction\nA,west\nB,east\n"
+    target.write_bytes(original)
+    schema = tmp / "directions.yaml"
+    schema.write_text(
+        "columns:\n  id: str\n  direction: str\naccepted_values:\n  direction: [east, west]\n",
+        encoding="utf-8",
+    )
+    params = StdioServerParameters(
+        command=str(Path(sys.executable).parent / "dataforge-mcp"),
+        args=["serve", "--enable-apply", "--allowed-root", str(tmp)],
+    )
+    async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+        await session.initialize()
+        tools = {tool.name for tool in (await session.list_tools()).tools}
+        assert "dataforge_verify_and_apply" not in tools
+        result = await session.call_tool(
+            "dataforge_verify_fix",
+            {
+                "fix_spec": {
+                    "path": str(target),
+                    "schema_path": str(schema),
+                    "confirm": True,
+                    "fix": {
+                        "row": 0,
+                        "column": "direction",
+                        "old_value": "west",
+                        "new_value": "east",
+                    },
+                }
+            },
+        )
+        assert mcp_result(result)["accept"] is True
+        result = await session.call_tool(
+            "dataforge_apply_repairs", {"path": str(target), "mode": "apply"}
+        )
+        receipt = mcp_result(result)
+        assert receipt["applied"] is False and receipt["fixes_count"] == 0
+        assert target.read_bytes() == original
+
+
+def check_published_dbt(tmp):
+    import duckdb
+
+    target, profiles = tmp / "published.duckdb", tmp / "profiles.yml"
+    exported = tmp / "export.csv"
+    rows = [(i, str(v)) for i, v in enumerate((100, 102, 98, 101, 99, 1000), 1)]
+    with duckdb.connect(str(target)) as connection:
+        connection.execute("CREATE TABLE invoices (id VARCHAR, amount VARCHAR)")
+        connection.executemany("INSERT INTO invoices VALUES (?, ?)", [(str(i), v) for i, v in rows])
+    with exported.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(("id", "amount"))
+        writer.writerows(rows)
+    profiles.write_text(
+        "fixture:\n  target: dev\n  outputs:\n    dev:\n      type: duckdb\n"
+        f"      path: {json.dumps(str(target))}\n",
+        encoding="utf-8",
+    )
+    args = [
+        "--relation",
+        "main.invoices",
+        "--column",
+        "amount",
+        "--row-id",
+        "id",
+        "--profiles-path",
+        profiles,
+        "--profile-name",
+        "fixture",
+    ]
+
+    def read_queue():
+        with duckdb.connect(str(target), read_only=True) as connection:
+            return connection.execute(
+                "SELECT id FROM invoices WHERE CAST(amount AS INTEGER) >= 1000"
+            ).fetchall()
+
+    assert read_queue() == [("6",)]
+    command(
+        "dataforge-dbt",
+        *args,
+        "--input-csv",
+        exported,
+        "--mode",
+        "apply",
+        "--target-path",
+        tmp / "export-result",
+    )
+    assert list((tmp / "export-result" / "dataforge_txns").glob("*.jsonl"))
+    assert read_queue() == [("6",)]
+    command(
+        "dataforge-dbt",
+        *args,
+        "--project-dir",
+        tmp,
+        "--mode",
+        "apply",
+        "--target-path",
+        tmp / "live-result",
+    )
+    assert read_queue() == []
+
+
+def interrupt_duckdb(digest, state, position):
+    code = """
+import os
+import sys
+from pathlib import Path
+from unittest.mock import patch
+import duckdb
+from dataforge.approved_batch import execute_approved_batch
+
+digest, root, position = sys.argv[1:]
+real_connect = duckdb.connect
+
+class CommitBoundary:
+    def __init__(self, path):
+        self.connection = real_connect(path)
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        self.connection.close()
+    def execute(self, query, parameters=None):
+        if query == "COMMIT":
+            if position == "after":
+                self.connection.execute(query)
+            os._exit(80)
+        if parameters is None:
+            return self.connection.execute(query)
+        return self.connection.execute(query, parameters)
+
+# Exercise the store directly so the process interruption tests DuckDB's
+# transaction rather than the lifetime of DataForge's filesystem lock.
+from dataforge.approved_batch import _read_record, _record_path
+from dataforge.stores.approved_duckdb import apply_approved_duckdb
+batch, _ = _read_record(_record_path(Path(root), digest), digest)
+with patch.object(duckdb, "connect", CommitBoundary):
+    apply_approved_duckdb(batch.target, batch.relation, batch.edits, digest)
+"""
+    interrupted = subprocess.run(
+        [sys.executable, "-I", "-c", code, digest, str(state), position], timeout=45, check=False
+    )
+    assert interrupted.returncode == 80
 
 
 def check_dbt(tmp):
@@ -217,7 +432,15 @@ def check_dbt(tmp):
     with duckdb.connect(str(target)) as connection:
         assert connection.execute("SELECT amount FROM invoices WHERE id='A'").fetchone() == (100,)
         connection.execute("UPDATE invoices SET amount=40 WHERE id='B'")
-    command("dataforge-dbt", *args, response="applied")
+    interrupt_duckdb(digest, state, "before")
+    with duckdb.connect(str(target)) as connection:
+        assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
+            (100,),
+            (40,),
+            (1000,),
+        ]
+    interrupt_duckdb(digest, state, "after")
+    command("dataforge-dbt", *args, response="already_applied")
     with duckdb.connect(str(target), read_only=True) as connection:
         assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
             (90,),
@@ -227,12 +450,20 @@ def check_dbt(tmp):
         assert connection.execute("SELECT id FROM invoices WHERE amount>=1000").fetchall() == [
             ("C",)
         ]
-    command("dataforge-dbt", *args, response="already_applied")
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
     with duckdb.connect(str(target), read_only=True) as connection:
         assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
             (100,),
             (40,),
+            (1000,),
+        ]
+    plan["review_id"] = "fresh review after undo"
+    args[1] = approve(plan, state, tmp)
+    command("dataforge-dbt", *args, response="applied")
+    with duckdb.connect(str(target), read_only=True) as connection:
+        assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
+            (90,),
+            (50,),
             (1000,),
         ]
 
@@ -260,6 +491,10 @@ def main():
     if kind == "published":
         verify_install(args[0], PUBLIC_HASHES, "0.1.0", PACKAGES)
         assert "approve-batch" not in command("dataforge", "--help").stdout
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory).resolve()
+            asyncio.run(check_published_mcp(tmp))
+            check_published_dbt(tmp)
         return
     package, report, sums = args
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
@@ -269,6 +504,7 @@ def main():
         os.chdir(tmp)
         if package == "dataforge-07":
             check_core(tmp)
+            check_csv_interruption(tmp)
         elif package == "dataforge-07-mcp":
             asyncio.run(check_mcp(tmp))
         else:

@@ -66,8 +66,11 @@ When a reviewed value is stale, the command reports the conflict without
 writing any edit. Review the new state before approving again. Use a new
 `review_id` in the plan when approving identical content after undo. Read the
 file or query independently to confirm the result. If a CSV operation is
-reported as unresolved after an interruption, retain the approval record and
-target for reconciliation before proceeding.
+reported as unresolved after an interruption, use `dataforge batch-status` with
+the same digest and state directory to compare the observed file with the
+recorded before and intended after digests. Retain the approval record and
+target for reconciliation before proceeding. The recorded phase stays
+unresolved until a person determines what happened.
 
 For DuckDB, set `backend` to `duckdb`, supply the database file and a relation
 such as `main.invoices`, and replace each edit's row number with a `key_column`

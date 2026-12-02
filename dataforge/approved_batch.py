@@ -192,20 +192,23 @@ def _execute_csv(batch: ApprovedBatch, path: Path, record: dict[str, object], *,
             "the saved approval record for reconciliation before continuing."
         )
     if status == "reverted":
-        if undo:
-            return "already_reverted"
-        raise ValueError("This approval was reverted. Review and approve a fresh batch.")
-    if status not in {"approved", "applied"}:
+        if not undo:
+            raise ValueError("This approval was reverted. Review and approve a fresh batch.")
+    elif status not in {"approved", "applied"}:
         raise ValueError("The approval record has an invalid status.")
-    if status == "applied" and not undo:
-        return "already_applied"
     if status == "approved" and undo:
         raise ValueError("This batch has no recorded write to undo.")
 
     with source_path_lock(target):
         current = target.read_bytes()
+        current_digest = hashlib.sha256(current).hexdigest()
+        if status == "reverted" or (status == "applied" and not undo):
+            expected = batch.source_sha256 if undo else record.get("after_sha256")
+            if current_digest != expected:
+                raise ValueError(f"This batch was {status}, and the CSV has changed since then.")
+            return "already_reverted" if undo else "already_applied"
         if undo:
-            if hashlib.sha256(current).hexdigest() != record.get("after_sha256"):
+            if current_digest != record.get("after_sha256"):
                 raise ValueError(
                     "The CSV changed after apply. Undo would overwrite a later change."
                 )
@@ -267,3 +270,26 @@ def execute_approved_batch(
             return "reverted" if changed else "already_reverted"
         changed = apply_approved_duckdb(batch.target, batch.relation, batch.edits, batch_id)
         return "applied" if changed else "already_applied"
+
+
+def inspect_csv_batch(batch_id: str, *, state_root: Path) -> dict[str, str | None]:
+    """Compare the recorded CSV outcome with the current file without changing it."""
+    path = _record_path(state_root, batch_id)
+    with source_path_lock(path):
+        batch, record = _read_record(path, batch_id)
+        target = Path(batch.target)
+        if batch.backend != "csv" or target.resolve() != target:
+            raise ValueError("Batch status requires the original resolved CSV target.")
+        with source_path_lock(target):
+            observed = hashlib.sha256(target.read_bytes()).hexdigest()
+        recorded_after = record.get("after_sha256")
+        receipt_status = str(record["status"])
+        pending = receipt_status in {"apply_pending", "undo_pending"}
+        return {
+            "status": "unresolved" if pending else receipt_status,
+            "recorded_phase": receipt_status,
+            "digest": batch_id,
+            "observed_sha256": observed,
+            "before_sha256": batch.source_sha256,
+            "intended_after_sha256": recorded_after if isinstance(recorded_after, str) else None,
+        }

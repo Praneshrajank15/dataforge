@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from dataforge.approved_batch import BatchOutcomeUnknownError
 from dataforge.stores.sql import quote_identifier
 
 if TYPE_CHECKING:
@@ -133,7 +134,13 @@ def _change_batch(
                 )
             else:
                 conn.execute(f"INSERT INTO {_JOURNAL} VALUES (?, ?, true)", [batch_id, digest])
-            conn.execute("COMMIT")
+            try:
+                conn.execute("COMMIT")
+            except duckdb.Error as exc:
+                raise BatchOutcomeUnknownError(
+                    "DuckDB did not confirm the commit. Retry this approval to check its "
+                    "transaction marker before making another change."
+                ) from exc
             return True
     except duckdb.Error as exc:
         raise ValueError(f"DuckDB could not commit the approved batch: {exc}") from exc

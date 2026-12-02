@@ -52,6 +52,7 @@ _LAZY_COMMANDS: Final[dict[str, str]] = {
     "approve-batch": "dataforge.cli.approved_batch:approve_batch",
     "apply-batch": "dataforge.cli.approved_batch:apply_batch",
     "undo-batch": "dataforge.cli.approved_batch:undo_batch",
+    "batch-status": "dataforge.cli.approved_batch:batch_status",
     "revert": "dataforge.cli.revert:revert",
     "audit": "dataforge.cli.audit:audit",
     "bench": "dataforge.cli.bench:bench",

@@ -13,6 +13,7 @@ from dataforge.approved_batch import (
     ApprovedBatch,
     BatchOutcomeUnknownError,
     execute_approved_batch,
+    inspect_csv_batch,
     record_approval,
 )
 from dataforge.transactions.files import SourceLockError
@@ -60,3 +61,13 @@ def apply_batch(digest: str, state_root: StateRoot = Path(".dataforge")) -> None
 def undo_batch(digest: str, state_root: StateRoot = Path(".dataforge")) -> None:
     """Undo one committed approval if the affected state still matches."""
     _execute(digest, state_root, undo=True)
+
+
+def batch_status(digest: str, state_root: StateRoot = Path(".dataforge")) -> None:
+    """Compare a saved CSV approval with the observed file after an interruption."""
+    try:
+        status = inspect_csv_batch(digest, state_root=state_root)
+    except (OSError, ValueError, SourceLockError) as exc:
+        _emit("held", digest, str(exc))
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(status))
