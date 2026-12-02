@@ -67,7 +67,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: candidate-installation-python-${{ matrix.python-version }}
-          path: install-evidence/
+          path: |
+            dist/*.whl
+            install-evidence/
           if-no-files-found: ignore
 
   published:

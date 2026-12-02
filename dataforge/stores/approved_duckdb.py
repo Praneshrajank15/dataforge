@@ -71,6 +71,36 @@ def _check_cells(
             )
 
 
+def _write_rows(
+    conn: Any,
+    table: str,
+    edits: tuple[ApprovedEdit, ...],
+    cells: list[tuple[str, str]],
+    *,
+    undo: bool,
+) -> None:
+    # A row-level constraint can require several columns to change in one statement.
+    by_key: dict[str, list[tuple[ApprovedEdit, str, str]]] = {}
+    for edit, (column, predicate) in zip(edits, cells, strict=True):
+        assert edit.key_value is not None
+        by_key.setdefault(edit.key_value, []).append((edit, column, predicate))
+
+    for key, updates in by_key.items():
+        replacements = [edit.old_value if undo else edit.new_value for edit, _, _ in updates]
+        reviewed = [edit.new_value if undo else edit.old_value for edit, _, _ in updates]
+        assignments = ", ".join(f"{column} = ?" for _, column, _ in updates)
+        readback = ", ".join(f"CAST({column} AS VARCHAR)" for _, column, _ in updates)
+        old_match = " AND ".join(f"CAST({column} AS VARCHAR) = ?" for _, column, _ in updates)
+        key_match = updates[0][2]
+        changed = conn.execute(
+            f"UPDATE {table} SET {assignments} WHERE {key_match} AND {old_match} "
+            f"RETURNING {readback}",
+            [*replacements, key, *reviewed],
+        ).fetchall()
+        if changed != [tuple(replacements)]:
+            raise ValueError(f"Could not write exact approved values at key {key!r}.")
+
+
 def _change_batch(
     target: str, relation: str, edits: tuple[ApprovedEdit, ...], batch_id: str, *, undo: bool
 ) -> bool:
@@ -113,20 +143,7 @@ def _change_batch(
                     return False
 
             _check_cells(conn, table, edits, cells, expect_new=undo)
-            for edit, (column, predicate) in zip(edits, cells, strict=True):
-                old, new = (
-                    (edit.new_value, edit.old_value) if undo else (edit.old_value, edit.new_value)
-                )
-                changed = conn.execute(
-                    f"UPDATE {table} SET {column} = ? WHERE {predicate} AND CAST({column} AS VARCHAR) = ? "
-                    f"RETURNING CAST({column} AS VARCHAR)",
-                    [new, edit.key_value, old],
-                ).fetchall()
-                if changed != [(new,)]:
-                    raise ValueError(
-                        f"Could not write exact value {new!r} to {edit.column!r} for "
-                        f"{edit.key_column}={edit.key_value!r}; check duplicate edits or type conversion."
-                    )
+            _write_rows(conn, table, edits, cells, undo=undo)
             _check_cells(conn, table, edits, cells, expect_new=not undo)
             if undo:
                 conn.execute(

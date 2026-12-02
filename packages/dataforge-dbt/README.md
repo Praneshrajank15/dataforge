@@ -119,7 +119,7 @@ dataforge-dbt apply-batch <approved-digest> --profiles-path profiles.yml \
 
 Query the affected rows in a separate connection. To undo, use
 `dataforge undo-batch` with the same digest and state directory. The receipt's
-transaction marker lives in the database. Undo checks that the approved cells
+transaction marker lives in the database's `__dataforge` schema. Undo checks that the approved cells
 still contain the values the batch wrote.
 
 ### Detect issues from Python

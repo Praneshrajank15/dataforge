@@ -491,6 +491,47 @@ def check_dbt(tmp):
             (1000,),
         ]
 
+    with duckdb.connect(str(target)) as connection:
+        connection.execute(
+            "CREATE TABLE allocation (id VARCHAR PRIMARY KEY, available INTEGER, reserve INTEGER, "
+            "CHECK (available + reserve = 100))"
+        )
+        connection.execute("INSERT INTO allocation VALUES ('A', 40, 60)")
+        try:
+            connection.execute("UPDATE allocation SET available = 50 WHERE id = 'A'")
+        except duckdb.ConstraintException:
+            pass
+        else:
+            raise AssertionError("The fixture must reject one side of the paired correction.")
+    coupled = {
+        **plan,
+        "relation": "main.allocation",
+        "edits": [
+            {
+                "key_column": "id",
+                "key_value": "A",
+                "column": "available",
+                "old_value": "40",
+                "new_value": "50",
+            },
+            {
+                "key_column": "id",
+                "key_value": "A",
+                "column": "reserve",
+                "old_value": "60",
+                "new_value": "50",
+            },
+        ],
+    }
+    args[1] = approve(coupled, state, tmp)
+    args[3] = "main.allocation"
+    command("dataforge-dbt", *args, response="applied")
+    with duckdb.connect(str(target), read_only=True) as connection:
+        assert connection.execute("SELECT * FROM allocation").fetchone() == ("A", 50, 50)
+    command("dataforge", "undo-batch", args[1], "--state-root", state, response="reverted")
+    with duckdb.connect(str(target), read_only=True) as connection:
+        assert connection.execute("SELECT * FROM allocation").fetchone() == ("A", 40, 60)
+
 
 def verify_install(report, expected_hashes, version, packages):
     entries = {}
