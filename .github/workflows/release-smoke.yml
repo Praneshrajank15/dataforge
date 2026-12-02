@@ -13,6 +13,7 @@ on:
           - published
           - testpypi-core
           - testpypi-registry
+          - pypi-core
           - pypi-registry
         default: candidate
 
@@ -21,7 +22,7 @@ permissions:
 
 jobs:
   wheel-smoke:
-    if: ${{ !endsWith(inputs.publication_evidence, '-registry') && inputs.publication_evidence != 'testpypi-core' }}
+    if: ${{ !endsWith(inputs.publication_evidence, '-registry') && !endsWith(inputs.publication_evidence, '-core') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -72,7 +73,7 @@ jobs:
           PATH="$PWD/.release-smoke/bin:$PATH" .release-smoke/bin/python scripts/ci/installed_package_smoke.py --package dataforge_07_mcp
 
   registry-smoke:
-    if: ${{ endsWith(inputs.publication_evidence, '-registry') || inputs.publication_evidence == 'testpypi-core' }}
+    if: ${{ endsWith(inputs.publication_evidence, '-registry') || endsWith(inputs.publication_evidence, '-core') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -86,6 +87,7 @@ jobs:
         run: |
           case "$REGISTRY_MODE" in
             testpypi-core) index=testpypi; packages=(dataforge-07) ;;
+            pypi-core) index=pypi; packages=(dataforge-07) ;;
             testpypi-registry) index=testpypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
             pypi-registry) index=pypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
             *) exit 2 ;;
