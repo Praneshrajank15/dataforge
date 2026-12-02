@@ -286,6 +286,7 @@ async def check_published_mcp(tmp):
                         "column": "direction",
                         "old_value": "west",
                         "new_value": "east",
+                        "detector_id": "owner_review",
                     },
                 }
             },

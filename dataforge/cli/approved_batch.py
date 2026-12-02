@@ -34,6 +34,7 @@ def approve_batch(plan: Path, state_root: StateRoot = Path(".dataforge")) -> Non
         typer.echo(batch.model_dump_json(indent=2), err=True)
         typer.echo(f"SHA-256 {batch.sha256()}", err=True)
         confirmation = typer.prompt("Type the full reviewed digest to approve", err=True)
+        typer.echo(err=True)
         digest = record_approval(batch, confirmation, state_root=state_root)
     except (OSError, ValueError, SourceLockError) as exc:
         _emit("held", reason=str(exc))

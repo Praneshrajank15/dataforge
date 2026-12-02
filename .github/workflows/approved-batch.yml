@@ -54,6 +54,12 @@ jobs:
             "$interpreter" -m pip check
             "$interpreter" -I scripts/ci/installed_approved_batch.py candidate "$package" \
               "install-evidence/$package.json" "install-evidence/candidate-sha256.txt"
+            if [[ "$package" != "dataforge-07" ]]; then
+              legacy_package="${package//-/_}"
+              PATH="$PWD/.installed-$package/bin:$PATH" "$interpreter" \
+                scripts/ci/installed_package_smoke.py --package "$legacy_package" \
+                --output "install-evidence/$package-legacy-smoke.json"
+            fi
           done
 
       - name: Retain candidate installation evidence

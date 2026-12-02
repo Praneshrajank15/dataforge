@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -106,7 +107,15 @@ class BatchOutcomeUnknownError(RuntimeError):
 def _record_path(state_root: Path, batch_id: str) -> Path:
     if re.fullmatch(_DIGEST, batch_id) is None:
         raise ValueError("Use the full SHA-256 digest of an approved batch.")
-    return state_root.resolve() / "approved-batches" / f"{batch_id}.json"
+    directory = state_root.resolve() / "approved-batches"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink():
+        raise ValueError("The approval record directory must be a local directory.")
+    if os.name == "posix":
+        metadata = directory.stat()
+        if metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+            raise ValueError("The approval directory must be owned by the operator and private.")
+    return directory / f"{batch_id}.json"
 
 
 def _read_record(path: Path, batch_id: str) -> tuple[ApprovedBatch, dict[str, object]]:
