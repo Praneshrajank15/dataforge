@@ -11,6 +11,9 @@ on:
         options:
           - candidate
           - published
+          - testpypi-core
+          - testpypi-registry
+          - pypi-registry
         default: candidate
 
 permissions:
@@ -18,6 +21,7 @@ permissions:
 
 jobs:
   wheel-smoke:
+    if: ${{ !endsWith(inputs.publication_evidence, '-registry') && inputs.publication_evidence != 'testpypi-core' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -66,3 +70,32 @@ jobs:
           # `dataforge-mcp serve` to crash at import time with `MCPError: Connection closed`.
           timeout 60 .release-smoke/bin/python -m pip install --find-links dist dist/dataforge_07-*.whl dist/dataforge_07_mcp-*.whl
           PATH="$PWD/.release-smoke/bin:$PATH" .release-smoke/bin/python scripts/ci/installed_package_smoke.py --package dataforge_07_mcp
+
+  registry-smoke:
+    if: ${{ endsWith(inputs.publication_evidence, '-registry') || inputs.publication_evidence == 'testpypi-core' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and exercise selected registry wheels
+        env:
+          REGISTRY_MODE: ${{ inputs.publication_evidence }}
+        run: |
+          case "$REGISTRY_MODE" in
+            testpypi-core) index=testpypi; packages=(dataforge-07) ;;
+            testpypi-registry) index=testpypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
+            pypi-registry) index=pypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
+            *) exit 2 ;;
+          esac
+          for package in "${packages[@]}"; do
+            python -m venv ".registry-$package"
+            ".registry-$package/bin/python" scripts/ci/registry_approval_smoke.py \
+              "$index" "$package" --output-dir registry-evidence
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: registry-evidence
+          path: registry-evidence/

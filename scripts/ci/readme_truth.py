@@ -24,6 +24,9 @@ from packaging.version import InvalidVersion, Version
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.ci.publish_trust import github_repository_path, trusted_publish_source  # noqa: E402
+
 README = PROJECT_ROOT / "README.md"
 CONTRIBUTORS = PROJECT_ROOT / "CONTRIBUTORS.md"
 CLAIM_LEDGER = PROJECT_ROOT / "docs" / "claims.yaml"
@@ -370,6 +373,7 @@ def _check_trusted_publisher(
     *,
     publisher: object,
     package_name: str,
+    package_version: str,
     index_name: str,
     artifact_name: str,
     display_path: Path,
@@ -382,15 +386,26 @@ def _check_trusted_publisher(
             f"{display_path} package {package_name} {index_name} {artifact_name} "
             "is missing trusted_publisher."
         ]
-    expected_identity = (
-        f"https://github.com/Aegis15/dataforge/.github/workflows/"
-        f"{expected_workflow}@refs/heads/main"
-    )
+    source = trusted_publish_source(package_name, package_version)
+    if source is None:
+        return [f"{display_path} has no authorized publisher for {package_name} {package_version}."]
+    repository, ref = source
+    reported_repository = publisher.get("repository")
+    if (
+        not isinstance(reported_repository, str)
+        or reported_repository.lower() != repository.lower()
+    ):
+        errors.append(
+            f"{display_path} {package_name} {index_name} {artifact_name} has wrong trusted_publisher.repository."
+        )
+    identity_path = github_repository_path(publisher.get("identity"), repository)
+    if identity_path != f".github/workflows/{expected_workflow}@{ref}":
+        errors.append(
+            f"{display_path} {package_name} {index_name} {artifact_name} has wrong trusted_publisher.identity."
+        )
     expected_values = {
-        "repository": "Aegis15/dataforge",
-        "ref": "refs/heads/main",
+        "ref": ref,
         "workflow": expected_workflow,
-        "identity": expected_identity,
         "oidc_issuer": "https://token.actions.githubusercontent.com",
     }
     for field, expected in expected_values.items():
@@ -483,6 +498,7 @@ def _check_publish_artifact(
         _check_trusted_publisher(
             publisher=artifact.get("trusted_publisher"),
             package_name=package_name,
+            package_version=package_version,
             index_name=index_name,
             artifact_name=artifact_name,
             display_path=display_path,
@@ -598,10 +614,11 @@ def check_pypi_publish_report(path: Path = PUBLISH_REPORT, *, candidate: bool = 
         ):
             if package.get(field) is not True:
                 errors.append(f"{display_path} package {name} has {field} != true.")
-        if not str(package.get("workflow_run_url", "")).startswith(
-            "https://github.com/Aegis15/dataforge/actions/runs/"
-        ):
-            errors.append(f"{display_path} package {name} is missing workflow_run_url.")
+        source = trusted_publish_source(name, recorded_version)
+        if source is not None:
+            run_path = github_repository_path(package.get("workflow_run_url"), source[0])
+            if not run_path or not re.fullmatch(r"actions/runs/[1-9][0-9]*", run_path):
+                errors.append(f"{display_path} package {name} has invalid workflow_run_url.")
         errors.extend(
             _check_smoke_log(
                 package,

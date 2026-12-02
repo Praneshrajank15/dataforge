@@ -72,7 +72,7 @@ jobs:
             python -m pip install \
               --index-url https://test.pypi.org/simple/ \
               --extra-index-url https://pypi.org/simple/ \
-              "dataforge_07==${PACKAGE_VERSION}" && break
+              "dataforge_07[bench]==${PACKAGE_VERSION}" && break
             if [ "$attempt" = "5" ]; then
               exit 1
             fi

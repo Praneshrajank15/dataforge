@@ -14,6 +14,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
+if __package__ in {None, ""}:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.publish_trust import github_repository_path, trusted_publish_source
+
 PACKAGES = (
     "dataforge_07",
     "dataforge_07_mcp",
@@ -340,13 +347,17 @@ def _publisher_from_attestation(
 
 
 def _validate_publisher(
-    publisher: PublisherEvidence, *, package: str, expected_workflow: str
+    publisher: PublisherEvidence, *, package: str, version: str, expected_workflow: str
 ) -> PublisherEvidence:
     """Require the Trusted Publisher identity expected for this package."""
-    if publisher.repository != EXPECTED_PUBLISHER_REPOSITORY:
+    source = trusted_publish_source(package, version)
+    if source is None:
+        raise RuntimeError(f"{package} {version}: no Trusted Publisher policy for this release")
+    repository, ref = source
+    if publisher.repository.casefold() != repository.casefold():
         raise RuntimeError(
             f"{package}: Trusted Publisher repository is {publisher.repository!r}, "
-            f"expected {EXPECTED_PUBLISHER_REPOSITORY!r}"
+            f"expected {repository!r}"
         )
     if publisher.workflow != expected_workflow:
         raise RuntimeError(
@@ -358,10 +369,12 @@ def _validate_publisher(
             f"{package}: Trusted Publisher OIDC issuer is {publisher.oidc_issuer!r}, "
             f"expected {EXPECTED_OIDC_ISSUER!r}"
         )
-    if publisher.identity and expected_workflow not in publisher.identity:
+    if publisher.ref != ref or github_repository_path(publisher.identity, repository) != (
+        f".github/workflows/{expected_workflow}@{ref}"
+    ):
         raise RuntimeError(
             f"{package}: Trusted Publisher identity {publisher.identity!r} does not "
-            f"reference {expected_workflow!r}"
+            f"match {expected_workflow!r} at {ref!r}"
         )
     return publisher
 
@@ -369,6 +382,7 @@ def _validate_publisher(
 def _verify_provenance(
     *,
     package: str,
+    version: str,
     filename: str,
     sha256: str,
     provenance_url: str,
@@ -414,6 +428,7 @@ def _verify_provenance(
                     publisher = _validate_publisher(
                         publisher,
                         package=package,
+                        version=version,
                         expected_workflow=expected_workflow,
                     )
                     return predicate_type, sha256.lower(), publisher
@@ -423,6 +438,7 @@ def _verify_provenance(
 def _build_distribution_evidence(
     *,
     package: str,
+    version: str,
     release_file: dict[str, Any],
     simple_payload: dict[str, Any],
     expected_workflow: str,
@@ -448,6 +464,7 @@ def _build_distribution_evidence(
     provenance_url = _provenance_url(simple_payload, package, filename)
     predicate_type, subject_sha256, publisher = _verify_provenance(
         package=package,
+        version=version,
         filename=filename,
         sha256=sha256,
         provenance_url=provenance_url,
@@ -483,12 +500,14 @@ def _build_index_evidence(
     simple_payload = _simple_json(simple_base_url, package)
     wheel = _build_distribution_evidence(
         package=package,
+        version=version,
         release_file=_release_file(project_payload, package, version, "wheel"),
         simple_payload=simple_payload,
         expected_workflow=expected_workflow,
     )
     sdist = _build_distribution_evidence(
         package=package,
+        version=version,
         release_file=_release_file(project_payload, package, version, "sdist"),
         simple_payload=simple_payload,
         expected_workflow=expected_workflow,

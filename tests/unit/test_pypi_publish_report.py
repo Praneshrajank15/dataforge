@@ -77,16 +77,16 @@ def _provenance_payload(package: str, index: str, filename: str, version: str) -
         if index == "pypi"
         else pypi_publish_report.TESTPYPI_WORKFLOWS[package]
     )
+    source = pypi_publish_report.trusted_publish_source(package, version)
+    assert source is not None
+    repository, ref = source
     sha256 = _hash(index, package, kind)
     return {
         "trusted_publisher": {
-            "repository": pypi_publish_report.EXPECTED_PUBLISHER_REPOSITORY,
+            "repository": repository,
             "workflow": workflow,
-            "ref": f"refs/tags/v{version}",
-            "identity": (
-                "https://github.com/Aegis15/dataforge/.github/workflows/"
-                f"{workflow}@refs/tags/v{version}"
-            ),
+            "ref": ref,
+            "identity": f"https://github.com/{repository}/.github/workflows/{workflow}@{ref}",
             "oidc_issuer": pypi_publish_report.EXPECTED_OIDC_ISSUER,
         },
         "attestation_bundles": [
