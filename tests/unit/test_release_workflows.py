@@ -83,7 +83,9 @@ def test_all_dataforge07_publish_workflows_exist_and_use_oidc() -> None:
         if package == "dataforge_07_dbt":
             for workflow in (testpypi, pypi):
                 assert "python -m venv .registry-dbt" in workflow
-                assert ".registry-dbt/bin/python -I scripts/ci/registry_approval_smoke.py" in workflow
+                assert (
+                    ".registry-dbt/bin/python -I scripts/ci/registry_approval_smoke.py" in workflow
+                )
             assert "testpypi dataforge-07-dbt --wait-for-index" in testpypi
             assert "pypi dataforge-07-dbt --by-name --wait-for-index" in pypi
         else:
