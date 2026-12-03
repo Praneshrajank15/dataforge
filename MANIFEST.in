@@ -1,6 +1,8 @@
 prune tests
 prune docs
 prune documentation
+# A manifest pattern cannot contain a literal space.
+prune knowledge?base
 prune scripts
 prune training
 prune playground
