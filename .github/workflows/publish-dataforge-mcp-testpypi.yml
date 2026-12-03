@@ -63,10 +63,16 @@ jobs:
           print(tomllib.loads(Path("dataforge-mcp/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
           PY
           )"
-          python -m pip install \
-            --index-url https://test.pypi.org/simple/ \
-            --extra-index-url https://pypi.org/simple/ \
-            "dataforge_07_mcp==${PACKAGE_VERSION}"
+          for attempt in 1 2 3 4 5; do
+            python -m pip install --no-cache-dir \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple/ \
+              "dataforge_07_mcp==${PACKAGE_VERSION}" && break
+            if [ "$attempt" = "5" ]; then
+              exit 1
+            fi
+            sleep 30
+          done
           python scripts/ci/installed_package_smoke.py \
             --package dataforge_07_mcp \
             --output dataforge_07_mcp-testpypi-smoke.json

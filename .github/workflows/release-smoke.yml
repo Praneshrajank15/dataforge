@@ -69,11 +69,8 @@ jobs:
       - name: Installed MCP stdio smoke
         run: |
           python -m venv .release-smoke
-          # Install the built wheel files directly rather than resolving `dataforge_07_mcp` by
-          # name: both pyproject.toml files are versioned 0.1.0, and PyPI already hosts the
-          # 2026-06-03 0.1.0 wheels (which predate `dataforge.ui.trust_vocab`). Resolving by
-          # package name lets pip satisfy `dataforge_07>=0.1.0` from PyPI/cache, causing
-          # `dataforge-mcp serve` to crash at import time with `MCPError: Connection closed`.
+          # Install both candidate wheel paths so pip tests the intended build of each package.
+          # The separate registry job exercises resolution by package name after publication.
           timeout 60 .release-smoke/bin/python -m pip install --find-links dist dist/dataforge_07-*.whl dist/dataforge_07_mcp-*.whl
           PATH="$PWD/.release-smoke/bin:$PATH" .release-smoke/bin/python scripts/ci/installed_package_smoke.py --package dataforge_07_mcp
 
