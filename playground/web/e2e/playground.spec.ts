@@ -516,6 +516,30 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
   expect(scan.violations).toEqual([]);
 });
 
+test("guardrail verifies only after new inputs finish loading", async ({ page }) => {
+  let finishScenario!: () => void;
+  const pendingScenario = new Promise<void>((resolve) => { finishScenario = resolve; });
+  await page.route("**/api/verify-scenarios/**", async (route) => {
+    await pendingScenario;
+    await route.fulfill({ json: verifyScenarioPayload() });
+  });
+  await page.goto("/playground/guardrail");
+  await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
+  const load = page.getByRole("button", { name: "Load scripted agent batch" });
+  await page.getByRole("button", { name: "Add fix", exact: true }).click();
+  const verify = page.getByRole("button", { name: "Verify proposed fixes" });
+  await expect(verify).toBeEnabled();
+  await load.click();
+  try {
+    await expect(page.getByRole("button", { name: "Add fix", exact: true })).toBeDisabled();
+    await expect(verify).toBeDisabled();
+  } finally {
+    finishScenario();
+  }
+  await expect(page.getByLabel("New value", { exact: true }).first()).toHaveValue("30");
+  await expect(verify).toBeEnabled();
+});
+
 test("guardrail downloads an exact batch the local CLI can apply and undo", async ({ page }, testInfo) => {
   const source = testInfo.outputPath("local-private-name.csv");
   await mkdir(dirname(source), { recursive: true });
@@ -546,7 +570,9 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   });
 
   await page.goto("/playground/guardrail");
-  const sampled = page.waitForResponse(sampleUrl);
+  const sampled = page.waitForResponse((response) =>
+    response.request().method() === "GET" && new URL(response.url()).pathname === "/api/samples/hospital_10rows"
+  );
   await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
   const sourceBytes = await (await sampled).body();
   await writeFile(source, sourceBytes);
@@ -572,7 +598,9 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   const replacements = page.getByLabel("New value", { exact: true });
   await replacements.nth(1).fill("4.0");
   await page.getByLabel("Evaluate escalated proposals in this dry run").check();
-  const verified = page.waitForResponse(verifyUrl);
+  const verified = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/api/verify-fixes"
+  );
   await page.getByRole("button", { name: "Verify proposed fixes" }).click();
   const verification = await verified;
   expect(verification.ok(), await verification.text()).toBe(true);

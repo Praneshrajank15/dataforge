@@ -49,10 +49,11 @@ export function GuardrailPage({
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
   const [result, setResult] = useState<VerifyFixesResponse | null>(null);
   const [state, setState] = useState<WorkState>("idle");
+  const [loadingInputs, setLoadingInputs] = useState(false);
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
   const guardrailFileInput = useRef<HTMLInputElement | null>(null);
 
-  const busy = state === "loading";
+  const busy = loadingInputs || state === "loading";
   const backendReady = backendState === "ready";
   const canVerify = backendReady && !busy && file !== null && fixes.length > 0;
 
@@ -70,19 +71,23 @@ export function GuardrailPage({
     setFixes([]);
     setAcceptedConstraintIds([]);
     setDeclaredSchema(null);
+    setLoadingInputs(true);
     try {
       const sampleFile = await client.sample(value);
+      const samplePreview = parseCsvPreview(await sampleFile.text());
       setFile(sampleFile);
       setSampleName(value);
-      setPreview(parseCsvPreview(await sampleFile.text()));
+      setPreview(samplePreview);
     } catch (error) {
       setProblem(problemFromUnknown(error));
+    } finally {
+      setLoadingInputs(false);
     }
   }
 
   async function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     const chosen = event.target.files?.[0];
-    if (!chosen) {
+    if (!chosen || busy) {
       return;
     }
     resetOutput();
@@ -95,12 +100,16 @@ export function GuardrailPage({
       setProblem(localProblem(validation.message ?? "The CSV file could not be accepted."));
       return;
     }
+    setLoadingInputs(true);
     try {
+      const uploadPreview = parseCsvPreview(await chosen.text());
       setFile(chosen);
       setSampleName(null);
-      setPreview(parseCsvPreview(await chosen.text()));
+      setPreview(uploadPreview);
     } catch (error) {
       setProblem(problemFromUnknown(error));
+    } finally {
+      setLoadingInputs(false);
     }
   }
 
@@ -109,6 +118,7 @@ export function GuardrailPage({
       return;
     }
     resetOutput();
+    setLoadingInputs(true);
     try {
       const scenario = await client.verifyScenario(sampleName);
       setFixes(scenario.fixes);
@@ -118,6 +128,8 @@ export function GuardrailPage({
       setScenarioNote(scenario.note);
     } catch (error) {
       setProblem(problemFromUnknown(error));
+    } finally {
+      setLoadingInputs(false);
     }
   }
 
@@ -171,7 +183,7 @@ export function GuardrailPage({
   }
 
   async function verify() {
-    if (!file || fixes.length === 0) {
+    if (!file || !canVerify) {
       return;
     }
     setState("loading");
@@ -470,6 +482,7 @@ export function GuardrailPage({
         </div>
       </section>
 
+      {loadingInputs ? <LoadingState label="Loading guardrail inputs" /> : null}
       {state === "loading" ? <LoadingState label="Verifying proposed fixes" /> : null}
 
       {result ? (
