@@ -11,6 +11,7 @@ on:
       - "packages/dataforge-dbt/**"
       - "pyproject.toml"
       - "scripts/ci/installed_approved_batch.py"
+      - "scripts/ci/installed_dbt_binding.py"
       - ".github/workflows/approved-batch.yml"
   workflow_dispatch:
 
@@ -65,6 +66,9 @@ jobs:
             & $interpreter -m pip check
             & $interpreter -I scripts/ci/installed_approved_batch.py candidate $package `
               "install-evidence/$package.json" "install-evidence/candidate-sha256.txt"
+            if ($package -eq 'dataforge-07-dbt') {
+              & $interpreter -I scripts/ci/installed_dbt_binding.py
+            }
             if ($package -ne 'dataforge-07') {
               $legacyPackage = $package.Replace('-', '_')
               $previousPath = $env:PATH

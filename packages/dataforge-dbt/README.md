@@ -95,6 +95,16 @@ run dbt, export the relation through the adapter, run DataForge detectors, and
 write audit artifacts under `target/`. The macro itself remains SQL-only
 because dbt post-hooks do not provide a portable, safe shell execution surface.
 
+In this checkout, native DuckDB dispatch reports where its rules came from.
+With a compiled manifest, a dry run logs the dbt model ID for the physical
+catalog, schema and table, followed by the columns covered by its rules.
+This also works when dbt gives the table an alias. If the manifest identifies
+zero or several models for that address, dry run reports the gap and apply
+stops. Regenerate the manifest for the selected target or pass an explicit
+DataForge schema with `--schema`. The dispatcher logs that file when it uses it.
+An accepted-values rule describes valid values. It does not tell the writer
+which value should replace an outlier.
+
 ### 5. Check the data that the model serves
 
 Open a separate connection to the same database and query the target relation
