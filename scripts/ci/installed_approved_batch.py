@@ -8,6 +8,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,10 +25,14 @@ PUBLIC_HASHES = {
 }
 
 
+def console_script(name):
+    suffix = ".exe" if os.name == "nt" else ""
+    return str(Path(sys.executable).parent / f"{name}{suffix}")
+
+
 def command(name, *args, response=None, success=True, interactive_input=None):
-    binary = Path(sys.executable).parent / name
     result = subprocess.run(
-        [str(binary), *map(str, args)],
+        [console_script(name), *map(str, args)],
         input=interactive_input,
         capture_output=True,
         text=True,
@@ -84,6 +89,11 @@ def csv_values(path):
 def check_core(tmp):
     target, state = tmp / "invoices.csv", tmp / "owner"
     target.write_bytes(CSV)
+    receiver = tmp / "receiver.csv"
+    shutil.copyfile(target, receiver)
+    original = {"A": "100", "B": "40", "C": "1000"}
+    approved = {"A": "90", "B": "50", "C": "1000"}
+    assert csv_values(receiver) == original
     command(
         "dataforge",
         "apply-batch",
@@ -131,7 +141,10 @@ def check_core(tmp):
         ]
         statuses = {json.loads(call.result().stdout)["status"] for call in calls}
     assert statuses == {"applied", "already_applied"}
-    assert csv_values(target) == {"A": "90", "B": "50", "C": "1000"}
+    assert csv_values(target) == approved
+    assert csv_values(receiver) == original
+    shutil.copyfile(target, receiver)
+    assert csv_values(receiver) == approved
     command("dataforge", "apply-batch", digest, "--state-root", state, response="already_applied")
     edited = target.read_bytes()
     target.write_bytes(edited.replace(b"C,1000", b"C,1001"))
@@ -151,6 +164,10 @@ def check_core(tmp):
     target.write_bytes(edited)
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
     assert target.read_bytes() == CSV
+    assert csv_values(receiver) == approved
+    shutil.copyfile(target, receiver)
+    assert csv_values(receiver) == original
+    assert receiver.read_bytes() == CSV
     command("dataforge", "undo-batch", digest, "--state-root", state, response="already_reverted")
     target.write_bytes(CSV.replace(b"C,1000", b"C,1001"))
     command(
@@ -230,7 +247,7 @@ async def check_mcp(tmp):
     other = tables / "other.csv"
     other.write_bytes(CSV)
     params = StdioServerParameters(
-        command=str(Path(sys.executable).parent / "dataforge-mcp"),
+        command=console_script("dataforge-mcp"),
         args=["serve", "--approval-root", str(state), "--allowed-root", str(tables)],
     )
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
@@ -248,10 +265,20 @@ async def check_mcp(tmp):
         changed = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(changed)["status"] == "applied"
         assert csv_values(target) == {"A": "90", "B": "50", "C": "1000"}
-        target.write_bytes(target.read_bytes().replace(b"C,1000", b"C,1001"))
+        edited = target.read_bytes()
+        clean_retry = await session.call_tool(tool, {"path": str(target), "digest": digest})
+        assert mcp_result(clean_retry)["status"] == "already_applied"
+        assert target.read_bytes() == edited
+        target.write_bytes(edited.replace(b"C,1000", b"C,1001"))
         repeat = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(repeat)["status"] == "held"
-        assert csv_values(target)["C"] == "1001"
+        assert csv_values(target) == {"A": "90", "B": "50", "C": "1001"}
+
+    command("dataforge", "undo-batch", digest, "--state-root", state, success=False, response="held")
+    assert csv_values(target) == {"A": "90", "B": "50", "C": "1001"}
+    target.write_bytes(edited)
+    command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
+    assert target.read_bytes() == CSV
 
 
 async def check_published_mcp(tmp):
@@ -267,7 +294,7 @@ async def check_published_mcp(tmp):
         encoding="utf-8",
     )
     params = StdioServerParameters(
-        command=str(Path(sys.executable).parent / "dataforge-mcp"),
+        command=console_script("dataforge-mcp"),
         args=["serve", "--enable-apply", "--allowed-root", str(tmp)],
     )
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
@@ -434,6 +461,7 @@ def check_dbt(tmp):
         ],
     }
     digest = approve(plan, state, tmp)
+    reversed_digest = approve({**plan, "edits": list(reversed(plan["edits"]))}, state, tmp)
     args = [
         "apply-batch",
         digest,
@@ -451,10 +479,16 @@ def check_dbt(tmp):
     command("dataforge-dbt", *wrong_relation, response="held", success=False)
     with duckdb.connect(str(target)) as connection:
         connection.execute("UPDATE invoices SET amount=45 WHERE id='B'")
-    held = command("dataforge-dbt", *args, response="held", success=False)
-    assert "40" in held["reason"] and "45" in held["reason"], held
+    for approval in (digest, reversed_digest):
+        held = command("dataforge-dbt", args[0], approval, *args[2:], response="held", success=False)
+        assert "40" in held["reason"] and "45" in held["reason"], held
+        with duckdb.connect(str(target), read_only=True) as connection:
+            assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
+                (100,),
+                (45,),
+                (1000,),
+            ]
     with duckdb.connect(str(target)) as connection:
-        assert connection.execute("SELECT amount FROM invoices WHERE id='A'").fetchone() == (100,)
         connection.execute("UPDATE invoices SET amount=40 WHERE id='B'")
     interrupt_duckdb(digest, state, "before")
     with duckdb.connect(str(target)) as connection:
@@ -474,12 +508,26 @@ def check_dbt(tmp):
         assert connection.execute("SELECT id FROM invoices WHERE amount>=1000").fetchall() == [
             ("C",)
         ]
+    with duckdb.connect(str(target)) as connection:
+        connection.execute("UPDATE invoices SET amount=55 WHERE id='B'")
+        connection.execute("UPDATE invoices SET amount=1001 WHERE id='C'")
+    held = command(
+        "dataforge", "undo-batch", digest, "--state-root", state, response="held", success=False
+    )
+    assert "50" in held["reason"] and "55" in held["reason"], held
+    with duckdb.connect(str(target)) as connection:
+        assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
+            (90,),
+            (55,),
+            (1001,),
+        ]
+        connection.execute("UPDATE invoices SET amount=50 WHERE id='B'")
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
     with duckdb.connect(str(target), read_only=True) as connection:
         assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
             (100,),
             (40,),
-            (1000,),
+            (1001,),
         ]
     plan["review_id"] = "fresh review after undo"
     args[1] = approve(plan, state, tmp)
@@ -488,7 +536,7 @@ def check_dbt(tmp):
         assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
             (90,),
             (50,),
-            (1000,),
+            (1001,),
         ]
 
     with duckdb.connect(str(target)) as connection:
@@ -573,17 +621,20 @@ def main():
     package, report, sums = args
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
     verify_install(report, hashes, "0.1.1", {package, "dataforge-07"})
+    original_directory = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory).resolve()
         os.chdir(tmp)
-        if package == "dataforge-07":
-            check_core(tmp)
-            check_csv_interruption(tmp)
-        elif package == "dataforge-07-mcp":
-            asyncio.run(check_mcp(tmp))
-        else:
-            check_dbt(tmp)
-        os.chdir(Path(directory).parent)
+        try:
+            if package == "dataforge-07":
+                check_core(tmp)
+                check_csv_interruption(tmp)
+            elif package == "dataforge-07-mcp":
+                asyncio.run(check_mcp(tmp))
+            else:
+                check_dbt(tmp)
+        finally:
+            os.chdir(original_directory)
 
 
 if __name__ == "__main__":

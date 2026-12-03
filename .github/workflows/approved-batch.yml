@@ -19,12 +19,13 @@ permissions:
 
 jobs:
   candidate:
-    name: Candidate wheels / Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    name: Candidate wheels / ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
@@ -33,40 +34,49 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Build and stage candidate wheels and dependencies
-        shell: bash
+        shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install build
           python -m build --wheel --outdir dist
           python -m build dataforge-mcp --wheel --outdir dist
           python -m build packages/dataforge-dbt --wheel --outdir dist
-          python -m pip wheel --wheel-dir wheelhouse dist/*.whl
-          mkdir -p install-evidence
-          sha256sum dist/*.whl > install-evidence/candidate-sha256.txt
+          $wheels = @(Get-ChildItem -File dist -Filter '*.whl')
+          if ($wheels.Count -ne 3) { throw 'Expected exactly three candidate wheels' }
+          $paths = @($wheels.FullName)
+          python -m pip wheel --wheel-dir wheelhouse @paths
+          New-Item -ItemType Directory -Path install-evidence
+          $wheels | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding utf8 install-evidence/candidate-sha256.txt
 
       - name: Resolve candidate packages by name and check receivers
-        shell: bash
+        shell: pwsh
         run: |
-          for package in dataforge-07 dataforge-07-mcp dataforge-07-dbt; do
-            python -m venv ".installed-$package"
-            interpreter=".installed-$package/bin/python"
-            "$interpreter" -m pip install --no-index --find-links wheelhouse \
-              --report "install-evidence/$package.json" "$package"
-            "$interpreter" -m pip check
-            "$interpreter" -I scripts/ci/installed_approved_batch.py candidate "$package" \
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Avoid Windows path-length pressure from nesting another Python under the checkout.
+          foreach ($package in 'dataforge-07', 'dataforge-07-mcp', 'dataforge-07-dbt') {
+            $installation = Join-Path $env:RUNNER_TEMP "installed-$package"
+            python -m venv $installation
+            $interpreter = Join-Path $installation ($IsWindows ? 'Scripts/python.exe' : 'bin/python')
+            & $interpreter -m pip install --no-index --find-links wheelhouse `
+              --report "install-evidence/$package.json" $package
+            & $interpreter -m pip check
+            & $interpreter -I scripts/ci/installed_approved_batch.py candidate $package `
               "install-evidence/$package.json" "install-evidence/candidate-sha256.txt"
-            if [[ "$package" != "dataforge-07" ]]; then
-              legacy_package="${package//-/_}"
-              PATH="$PWD/.installed-$package/bin:$PATH" "$interpreter" \
-                scripts/ci/installed_package_smoke.py --package "$legacy_package" \
+            if ($package -ne 'dataforge-07') {
+              $legacyPackage = $package.Replace('-', '_')
+              & $interpreter scripts/ci/installed_package_smoke.py --package $legacyPackage `
                 --output "install-evidence/$package-legacy-smoke.json"
-            fi
-          done
+            }
+          }
 
       - name: Retain candidate installation evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: candidate-installation-python-${{ matrix.python-version }}
+          name: candidate-installation-${{ matrix.os }}-python-${{ matrix.python-version }}
           path: |
             dist/*.whl
             install-evidence/
