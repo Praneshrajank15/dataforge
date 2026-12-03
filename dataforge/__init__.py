@@ -67,6 +67,7 @@ if TYPE_CHECKING:
         store_from_uri,
     )
     from dataforge.table import read_csv
+    from dataforge.transactions.files import SourceLockError
     from dataforge.transactions.log import (
         TransactionAuditReport,
         TransactionAuditVerdict,
@@ -125,6 +126,7 @@ __all__ = [
     "Schema",
     "SchemaInferenceResult",
     "Severity",
+    "SourceLockError",
     "TransactionAuditReport",
     "TransactionAuditVerdict",
     "TransactionLogError",
@@ -171,6 +173,7 @@ __all__ = [
 __version__ = "0.1.1"
 
 _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
+    "SourceLockError": ("dataforge.transactions.files", "SourceLockError"),
     "CONTRACT_VERSION": ("dataforge.repair_contract", "CONTRACT_VERSION"),
     "CandidateFix": ("dataforge.engine.repair", "CandidateFix"),
     "CandidateRepair": ("dataforge.engine.repair", "CandidateRepair"),

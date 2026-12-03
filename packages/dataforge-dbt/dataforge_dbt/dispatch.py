@@ -181,8 +181,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _apply_approved_batch(argv: list[str]) -> int:
+    from dataforge import SourceLockError
     from dataforge.approved_batch import BatchOutcomeUnknownError, execute_approved_batch
-    from dataforge.transactions.files import SourceLockError
 
     parser = argparse.ArgumentParser(prog="dataforge-dbt apply-batch")
     parser.add_argument("digest")

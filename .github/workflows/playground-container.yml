@@ -59,7 +59,7 @@ jobs:
             --env DATAFORGE_PLAYGROUND_ORIGINS=http://127.0.0.1:7860 \
             --env DATAFORGE_BUILD_SHA="$GITHUB_SHA" \
             "$PLAYGROUND_IMAGE:$GITHUB_SHA"
-          curl --fail --silent --show-error --retry 15 --retry-connrefused \
+          curl --fail --silent --show-error --retry 15 --retry-all-errors \
             --retry-delay 2 http://127.0.0.1:7860/api/health | \
             jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .build_sha == $sha'
           curl --fail --silent --show-error http://127.0.0.1:7860/ | \

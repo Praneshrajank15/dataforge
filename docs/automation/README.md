@@ -817,9 +817,9 @@ Two things a fire must get right when it does:
   aborts the session, so everything after the abort goes untested. See the gate note below.
 
 
-**Six** scripts under `scripts/ci/` import only the standard library, derived by AST on
-2026-09-01 and enforced by `tests/unit/test_sandbox_measurement_floor.py` so the set cannot
-rot unnoticed. Of those, exactly **two** are read-only reporters worth running unattended:
+**Nine** scripts under `scripts/ci/` import only the standard library. The inventory is derived
+by `tests/unit/test_sandbox_measurement_floor.py`. The following check runs unattended without
+installing dependencies:
 
 | Zero-install command | Reports |
 | --- | --- |
@@ -832,9 +832,9 @@ purely environmental reasons. Verified 2026-09-01 against the extracted snapshot
 four exit 0, this one exits 1 with `CONFORMANCE FAILED: ['typescript']`. Handing it to a fire
 would manufacture another false finding, exactly as the `eval/results` omission did.
 
-The other four stdlib-only scripts are `installed_cli_smoke.py` and the three
-`mutate_*.py`, which rewrite corpora or need an installed console script. Do not run them
-unattended.
+The installed and registry smoke scripts require a prepared environment or network installs.
+The mutation scripts rewrite their fixtures or source, `publish_trust.py` is imported by the
+release checks, and `summarize_audit_tests.py` writes a report from JUnit XML.
 
 > **This list previously named five commands and claimed ten were stdlib-only. Both figures
 > were wrong, and the error is instructive.** `docs_truth.py` imports `yaml` (PyYAML),

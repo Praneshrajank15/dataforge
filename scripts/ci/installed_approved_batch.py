@@ -274,7 +274,9 @@ async def check_mcp(tmp):
         assert mcp_result(repeat)["status"] == "held"
         assert csv_values(target) == {"A": "90", "B": "50", "C": "1001"}
 
-    command("dataforge", "undo-batch", digest, "--state-root", state, success=False, response="held")
+    command(
+        "dataforge", "undo-batch", digest, "--state-root", state, success=False, response="held"
+    )
     assert csv_values(target) == {"A": "90", "B": "50", "C": "1001"}
     target.write_bytes(edited)
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
@@ -480,7 +482,9 @@ def check_dbt(tmp):
     with duckdb.connect(str(target)) as connection:
         connection.execute("UPDATE invoices SET amount=45 WHERE id='B'")
     for approval in (digest, reversed_digest):
-        held = command("dataforge-dbt", args[0], approval, *args[2:], response="held", success=False)
+        held = command(
+            "dataforge-dbt", args[0], approval, *args[2:], response="held", success=False
+        )
         assert "40" in held["reason"] and "45" in held["reason"], held
         with duckdb.connect(str(target), read_only=True) as connection:
             assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
