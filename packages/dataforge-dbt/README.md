@@ -107,7 +107,7 @@ its current state.
 
 ### Apply an approved DuckDB batch
 
-In the 0.1.1 candidate, the dispatcher can apply a batch that a local operator
+In 0.1.1, the dispatcher can apply a batch that a local operator
 already approved. The active dbt profile's DuckDB path and the requested
 relation must both match the approval. This command uses the supplied batch
 and does not run detection or a dbt build.

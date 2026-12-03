@@ -335,8 +335,10 @@ def _check_package_index(index_name: str, base_url: str) -> FullVisionCheck:
 
 
 def _check_publish_evidence(evidence_root: Path) -> FullVisionCheck:
-    """Verify local evidence for trusted publishing and attestations."""
-    path = evidence_root / "pypi" / "publish_report.json"
+    """Verify the publication evidence for the original full-vision release."""
+    directory = evidence_root / "pypi"
+    archive = directory / f"publish_report-{EXPECTED_VERSION}.json"
+    path = archive if archive.is_file() else directory / "publish_report.json"
     payload, error = _load_json_file(path)
     if payload is None:
         return FullVisionCheck("pypi_publish_evidence", False, error, {"path": str(path)})

@@ -32,16 +32,31 @@ def _wheel(index: str, name: str) -> tuple[str, str]:
     return files[0]["url"], files[0]["digests"]["sha256"]
 
 
-def _verify(index: str, package: str, evidence: Path) -> None:
+def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
     python = Path(sys.executable)
     scripts = Path(__file__).resolve().parent
     evidence.mkdir(parents=True, exist_ok=True)
     names = (CORE,) if package == CORE else (CORE, package)
     wheels = {name: _wheel(index, name) for name in names}
     report = evidence / f"{package}-{index}-install.json"
-    requirements = [f"{name} @ {url}#sha256={digest}" for name, (url, digest) in wheels.items()]
+    if by_name:
+        requirements = [f"{name}=={VERSION}" for name in names]
+    else:
+        requirements = [f"{name} @ {url}#sha256={digest}" for name, (url, digest) in wheels.items()]
     subprocess.run(
-        [str(python), "-m", "pip", "install", "--report", str(report), *requirements],
+        [
+            str(python),
+            "-m",
+            "pip",
+            "--isolated",
+            "install",
+            "--no-cache-dir",
+            "--index-url",
+            "https://pypi.org/simple/",
+            "--report",
+            str(report),
+            *requirements,
+        ],
         check=True,
     )
     subprocess.run([str(python), "-m", "pip", "check"], check=True)
@@ -106,6 +121,7 @@ def _verify(index: str, package: str, evidence: Path) -> None:
         "wheel_sha256": installed[package],
         "core_wheel_sha256": installed[CORE],
         "approved_batch_smoke": True,
+        "install_method": "by_name" if by_name else "exact_registry_url",
     }
     log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
@@ -115,8 +131,11 @@ def main() -> None:
     parser.add_argument("index", choices=REGISTRIES)
     parser.add_argument("package", choices=PACKAGES)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--by-name", action="store_true", help="Exercise ordinary PyPI resolution.")
     args = parser.parse_args()
-    _verify(args.index, args.package, args.output_dir.resolve())
+    if args.by_name and args.index != "pypi":
+        parser.error("--by-name requires the production PyPI index.")
+    _verify(args.index, args.package, args.output_dir.resolve(), by_name=args.by_name)
 
 
 if __name__ == "__main__":

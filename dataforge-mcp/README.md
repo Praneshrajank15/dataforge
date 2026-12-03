@@ -51,7 +51,7 @@ dataforge-mcp serve --allowed-root /path/to/csv/workspace --enable-apply
 
 ### Execute an approved batch
 
-In the 0.1.1 candidate, an operator can start a local stdio server that offers
+In 0.1.1, an operator can start a local stdio server that offers
 only previously approved writes. Keep the approval directory outside the
 client's allowed data roots and use the same directory when approving via
 `dataforge approve-batch`.

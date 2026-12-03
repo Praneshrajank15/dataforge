@@ -28,7 +28,7 @@ The guidance below applies to version 0.1.0 of each installed distribution.
 The following API and CLI examples describe the source checkout. Check the tools
 and commands exposed by an installed release before using them.
 
-## Approve an exact batch in the 0.1.1 candidate
+## Approve an exact batch in 0.1.1
 
 Use this workflow when several edits must land together. The data owner chooses
 what each replacement should be. DataForge checks the approved target and old
@@ -76,7 +76,7 @@ unresolved until a person determines what happened.
 For DuckDB, set `backend` to `duckdb`, supply the database file and a relation
 such as `main.invoices`, and replace each edit's row number with a `key_column`
 and `key_value`. Supply the exact DuckDB text representation for old and new
-values. The candidate supports one key column, one relation per batch and
+values. This release supports one key column, one relation per batch and
 non-NULL cell values. [MCP use](dataforge-mcp/README.md#execute-an-approved-batch) ·
 [dbt use](packages/dataforge-dbt/README.md#apply-an-approved-duckdb-batch)
 

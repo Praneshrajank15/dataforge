@@ -59,6 +59,19 @@ def _index(package: str, index: str, workflow: str) -> dict[str, Any]:
     }
 
 
+def test_full_vision_publication_evidence_uses_the_archived_release(tmp_path: Path) -> None:
+    directory = tmp_path / "pypi"
+    current = directory / "publish_report.json"
+    archive = directory / "publish_report-0.1.0.json"
+    _write_json(current, {"packages": [{"version": "0.1.1"}]})
+    _write_json(archive, {"packages": []})
+
+    check = full_vision._check_publish_evidence(tmp_path)
+
+    assert check.ok is False
+    assert check.metadata["path"] == str(archive)
+
+
 def test_full_vision_gate_can_pass_with_external_evidence(tmp_path: Path, monkeypatch: Any) -> None:
     """A fully evidenced external state satisfies every full-vision check."""
     for name in full_vision.EXPECTED_PACKAGES:
