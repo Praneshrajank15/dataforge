@@ -24,7 +24,11 @@ from dataforge.release.model_family import (
     license_matches,
     load_model_family_manifest,
 )
-from dataforge.release.playground_check import resolve_declared_backend_url
+from dataforge.release.playground_check import (
+    DEFAULT_BACKEND_URL,
+    DEFAULT_FRONTEND_URL,
+    resolve_declared_backend_url,
+)
 
 SCHEMA_VERSION = "dataforge_full_vision_gate_v1"
 EXPECTED_VERSION = "0.1.0"
@@ -38,12 +42,6 @@ EXPECTED_PACKAGES = (
 EXPECTED_MODEL_SIZES = MODEL_FAMILY_SIZES
 EXPECTED_MODEL_STAGES = MODEL_FAMILY_STAGES
 EXPECTED_DESIGN_PERSONAS = ("marcus", "priya", "shreya", "agent")
-# Single origin: see dataforge/release/playground_check.py for why the frontend URL is derived
-# rather than declared independently.
-DEFAULT_BACKEND_URL = (
-    "https://dataforge-playground.grayflower-1f6e0578.eastus2.azurecontainerapps.io"
-)
-DEFAULT_FRONTEND_URL = f"{DEFAULT_BACKEND_URL}/playground"
 DEFAULT_HF_OWNER = "Praneshrajan15"
 REQUIRED_PACKAGE_EVIDENCE_FIELDS = (
     "version",

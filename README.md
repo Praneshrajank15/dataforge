@@ -853,16 +853,14 @@ for `dataforge_07_evals`, `dataforge_07_dbt`, and
 
 - `playground/api/` is the API backend for the CSV playground. Public Space
   deployments use `dataforge-playground`.
-- `playground/web/` is the static browser UI deployed through Cloudflare
-  Workers Static Assets. Its primary workflow is `POST /api/analyze`: upload a
+- `playground/web/` is the browser UI served with the API on Azure Container
+  Apps. Its primary workflow is `POST /api/analyze`: upload a
   CSV, review categorical risk and pending inferred constraints, inspect
   verified dry-run repairs and non-repairs, then export a receipt with the
   local CLI apply/audit/revert command shape.
-- The current verified public playground URL is
-  `https://dataforge.praneshrajan15.workers.dev/playground`, backed by
-  `https://Praneshrajan15-dataforge-playground.hf.space`.
-- That Workers URL is the production playground surface for the full original
-  vision; this is the release URL.
+- The [public Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+  serves the browser and API from one origin. The Guardrail can download a complete
+  positional CSV batch for local approval with the DataForge CLI.
 - `playground-model/` is a separate Gradio Space demo for the published
   `DataForge-0.5B-SFT` smoke checkpoint. It accepts small CSV snippets and is
   intentionally limited to demo use.

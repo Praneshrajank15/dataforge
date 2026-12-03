@@ -2,11 +2,8 @@ name: Playground monitor
 
 on:
   workflow_dispatch:
-  # NOTE: Schedule disabled — the playground at
-  # dataforge-playground.grayflower-1f6e0578.eastus2.azurecontainerapps.io
-  # is not deployed. Re-enable when the playground is live again.
-  # schedule:
-  #   - cron: "*/15 * * * *"
+  schedule:
+    - cron: "17,47 * * * *"
 
 concurrency:
   group: playground-monitor

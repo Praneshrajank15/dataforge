@@ -193,7 +193,8 @@ class TestReferenceGazetteer:
         clean row and overwrite 'BIRMINGHAM' -> 'BIRMINGHHAM'. Instead it must leave the
         clean row intact and repair the 2 dirty rows via the coupled pass."""
         from dataforge import RepairPipelineRequest, run_repair_pipeline
-        from dataforge.detectors.base import FunctionalDependency, Schema
+        from dataforge.detectors.base import FunctionalDependency, Issue, Schema, Severity
+        from dataforge.repairers.fd_violation import FDViolationRepairer
 
         ref_csv = tmp_path / "gazetteer.csv"
         ref_csv.write_text("zip,city\n35233,BIRMINGHAM\n", encoding="utf-8")
@@ -207,6 +208,17 @@ class TestReferenceGazetteer:
             columns={"id": "str", "zip": "str", "city": "str"},
             functional_dependencies=(FunctionalDependency(determinant=("zip",), dependent="city"),),
         )
+        clean_minority = Issue(
+            row=2,
+            column="city",
+            issue_type="fd_violation",
+            severity=Severity.REVIEW,
+            confidence=1.0,
+            actual="BIRMINGHAM",
+            reason="The clean reference disagrees with the table majority.",
+        )
+        repairer = FDViolationRepairer(cache_dir=None, gazetteer=gaz)
+        assert repairer.propose(clean_minority, read_csv(dirty_csv), schema) is None
         res = run_repair_pipeline(
             RepairPipelineRequest(
                 source_path=dirty_csv,
