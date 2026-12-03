@@ -67,8 +67,15 @@ jobs:
               "install-evidence/$package.json" "install-evidence/candidate-sha256.txt"
             if ($package -ne 'dataforge-07') {
               $legacyPackage = $package.Replace('-', '_')
-              & $interpreter scripts/ci/installed_package_smoke.py --package $legacyPackage `
-                --output "install-evidence/$package-legacy-smoke.json"
+              $previousPath = $env:PATH
+              try {
+                $scripts = Split-Path -Parent $interpreter
+                $env:PATH = "$scripts$([IO.Path]::PathSeparator)$previousPath"
+                & $interpreter scripts/ci/installed_package_smoke.py --package $legacyPackage `
+                  --output "install-evidence/$package-legacy-smoke.json"
+              } finally {
+                $env:PATH = $previousPath
+              }
             }
           }
 
