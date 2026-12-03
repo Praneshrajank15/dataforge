@@ -73,12 +73,19 @@ def test_all_dataforge07_publish_workflows_exist_and_use_oidc() -> None:
         assert "repository-url: https://test.pypi.org/legacy/" in testpypi
         assert package in testpypi
         assert "workflow_dispatch:" in testpypi
-        assert "PACKAGE_VERSION" in testpypi
 
         assert "environment: pypi" in pypi
         assert "id-token: write" in pypi
         assert "repository-url: https://test.pypi.org/legacy/" not in pypi
         assert package in pypi
         assert tag_glob in pypi
-        assert "PACKAGE_VERSION" in pypi
         assert "==0.1.0" not in pypi
+        if package == "dataforge_07_dbt":
+            for workflow in (testpypi, pypi):
+                assert "python -m venv .registry-dbt" in workflow
+                assert ".registry-dbt/bin/python -I scripts/ci/registry_approval_smoke.py" in workflow
+            assert "testpypi dataforge-07-dbt --wait-for-index" in testpypi
+            assert "pypi dataforge-07-dbt --by-name --wait-for-index" in pypi
+        else:
+            assert "PACKAGE_VERSION" in testpypi
+            assert "PACKAGE_VERSION" in pypi
