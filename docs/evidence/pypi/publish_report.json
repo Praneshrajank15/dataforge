@@ -268,85 +268,85 @@
         "index": "pypi",
         "project_url": "https://pypi.org/project/dataforge-07-dbt/",
         "sdist": {
-          "download_url": "https://files.pythonhosted.org/packages/e3/63/9e48aa11e24da947ef814393537b25af49c20b8cf1651bfc430b11ce6d72/dataforge_07_dbt-0.1.1.tar.gz",
-          "filename": "dataforge_07_dbt-0.1.1.tar.gz",
+          "download_url": "https://files.pythonhosted.org/packages/9b/5e/a299f769540431858cc5fed313e7537b914fafbc76e3d2e7e6f621018e94/dataforge_07_dbt-0.1.2.tar.gz",
+          "filename": "dataforge_07_dbt-0.1.2.tar.gz",
           "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
-          "integrity_subject_sha256": "6f0b33dae48f05379a354d0edb17d26123f27303e0994ce3bc7d263e8804ee38",
+          "integrity_subject_sha256": "039ccb8b87ef1ef51d16bcdddc2d4db6bd3052a6c7bfbd904f2be713e672da9b",
           "package_type": "sdist",
-          "provenance_url": "https://pypi.org/integrity/dataforge-07-dbt/0.1.1/dataforge_07_dbt-0.1.1.tar.gz/provenance",
-          "sha256": "6f0b33dae48f05379a354d0edb17d26123f27303e0994ce3bc7d263e8804ee38",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2.tar.gz/provenance",
+          "sha256": "039ccb8b87ef1ef51d16bcdddc2d4db6bd3052a6c7bfbd904f2be713e672da9b",
           "trusted_publisher": {
-            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt.yml@refs/heads/codex/dataforge-write-safety",
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt.yml@refs/heads/main",
             "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "ref": "refs/heads/codex/dataforge-write-safety",
+            "ref": "refs/heads/main",
             "repository": "praneshrajan15/dataforge",
             "workflow": "publish-dataforge-dbt.yml"
           },
-          "upload_time_iso_8601": "2026-12-02T17:35:44.177956Z"
+          "upload_time_iso_8601": "2026-12-03T17:52:10.950341Z"
         },
         "wheel": {
-          "download_url": "https://files.pythonhosted.org/packages/75/56/e51076e8bd2c2115657712b772cc72a0d5fcf12327e29adc29d3b02be3d0/dataforge_07_dbt-0.1.1-py3-none-any.whl",
-          "filename": "dataforge_07_dbt-0.1.1-py3-none-any.whl",
+          "download_url": "https://files.pythonhosted.org/packages/65/0d/4a3ca2ffa0a4850eae661e6cea2dcb25b4c567da76b680fc90add7eed19e/dataforge_07_dbt-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07_dbt-0.1.2-py3-none-any.whl",
           "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
-          "integrity_subject_sha256": "748884b61047bf7a2c9018ad5f893b331e4aeea1bd80a1e86dde43f456bee7f0",
+          "integrity_subject_sha256": "8cf67804ea25116957c431e35126b919e663796b4ca895a4f8fed300b9ae27b1",
           "package_type": "bdist_wheel",
-          "provenance_url": "https://pypi.org/integrity/dataforge-07-dbt/0.1.1/dataforge_07_dbt-0.1.1-py3-none-any.whl/provenance",
-          "sha256": "748884b61047bf7a2c9018ad5f893b331e4aeea1bd80a1e86dde43f456bee7f0",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "8cf67804ea25116957c431e35126b919e663796b4ca895a4f8fed300b9ae27b1",
           "trusted_publisher": {
-            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt.yml@refs/heads/codex/dataforge-write-safety",
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt.yml@refs/heads/main",
             "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "ref": "refs/heads/codex/dataforge-write-safety",
+            "ref": "refs/heads/main",
             "repository": "praneshrajan15/dataforge",
             "workflow": "publish-dataforge-dbt.yml"
           },
-          "upload_time_iso_8601": "2026-12-02T17:35:43.125288Z"
+          "upload_time_iso_8601": "2026-12-03T17:52:09.916471Z"
         }
       },
       "pypi_fresh_install": true,
-      "pypi_smoke_log_path": "pypi/dataforge_07_dbt-pypi-0.1.1-smoke.json",
+      "pypi_smoke_log_path": "pypi/dataforge_07_dbt-pypi-0.1.2-smoke.json",
       "testpypi": {
         "index": "testpypi",
         "project_url": "https://test.pypi.org/project/dataforge-07-dbt/",
         "sdist": {
-          "download_url": "https://test-files.pythonhosted.org/packages/c7/2d/2beee23ba04b2e6f159b98ca361325c2abed8d698f4baab53fbf0a450f10/dataforge_07_dbt-0.1.1.tar.gz",
-          "filename": "dataforge_07_dbt-0.1.1.tar.gz",
+          "download_url": "https://test-files.pythonhosted.org/packages/e5/ab/4bd442d987dc406dbea1477b19b527c82073b70fbfd5e932f3cd44f01bcc/dataforge_07_dbt-0.1.2.tar.gz",
+          "filename": "dataforge_07_dbt-0.1.2.tar.gz",
           "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
-          "integrity_subject_sha256": "7c5d287ac567127a1619b69a26ba345743aecc9d9bf6b76f1689f38de5d58ccf",
+          "integrity_subject_sha256": "45239a158c602a84e8dc171a2f04f7018e94ab0a5c79f29c4e6eaf1ae26cfc55",
           "package_type": "sdist",
-          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-dbt/0.1.1/dataforge_07_dbt-0.1.1.tar.gz/provenance",
-          "sha256": "7c5d287ac567127a1619b69a26ba345743aecc9d9bf6b76f1689f38de5d58ccf",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2.tar.gz/provenance",
+          "sha256": "45239a158c602a84e8dc171a2f04f7018e94ab0a5c79f29c4e6eaf1ae26cfc55",
           "trusted_publisher": {
-            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt-testpypi.yml@refs/heads/codex/dataforge-write-safety",
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt-testpypi.yml@refs/heads/main",
             "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "ref": "refs/heads/codex/dataforge-write-safety",
+            "ref": "refs/heads/main",
             "repository": "praneshrajan15/dataforge",
             "workflow": "publish-dataforge-dbt-testpypi.yml"
           },
-          "upload_time_iso_8601": "2026-12-02T17:23:33.317342Z"
+          "upload_time_iso_8601": "2026-12-03T17:49:59.116137Z"
         },
         "wheel": {
-          "download_url": "https://test-files.pythonhosted.org/packages/78/28/65fa02d83067d8097e6b20f91c9b1d768856f751b265dcee98f463690c65/dataforge_07_dbt-0.1.1-py3-none-any.whl",
-          "filename": "dataforge_07_dbt-0.1.1-py3-none-any.whl",
+          "download_url": "https://test-files.pythonhosted.org/packages/3c/01/133d3b5d87b8206e56c856ed3001df54276bcaeb600e92ffec49f433559d/dataforge_07_dbt-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07_dbt-0.1.2-py3-none-any.whl",
           "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
-          "integrity_subject_sha256": "fdb18e4d7190c810e47378af550e0cbf9ab803d738d62758ac7758b03fd69756",
+          "integrity_subject_sha256": "be261e8a1a3448c0bfb67edc6d7881aced0daf9f2b173bae1c582096801c7ed9",
           "package_type": "bdist_wheel",
-          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-dbt/0.1.1/dataforge_07_dbt-0.1.1-py3-none-any.whl/provenance",
-          "sha256": "fdb18e4d7190c810e47378af550e0cbf9ab803d738d62758ac7758b03fd69756",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "be261e8a1a3448c0bfb67edc6d7881aced0daf9f2b173bae1c582096801c7ed9",
           "trusted_publisher": {
-            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt-testpypi.yml@refs/heads/codex/dataforge-write-safety",
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt-testpypi.yml@refs/heads/main",
             "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "ref": "refs/heads/codex/dataforge-write-safety",
+            "ref": "refs/heads/main",
             "repository": "praneshrajan15/dataforge",
             "workflow": "publish-dataforge-dbt-testpypi.yml"
           },
-          "upload_time_iso_8601": "2026-12-02T17:23:32.109451Z"
+          "upload_time_iso_8601": "2026-12-03T17:49:58.013399Z"
         }
       },
       "testpypi_fresh_install": true,
-      "testpypi_smoke_log_path": "pypi/dataforge_07_dbt-testpypi-0.1.1-smoke.json",
+      "testpypi_smoke_log_path": "pypi/dataforge_07_dbt-testpypi-0.1.2-smoke.json",
       "trusted_publishing": true,
-      "version": "0.1.1",
-      "workflow_run_url": "https://github.com/praneshrajan15/dataforge/actions/runs/46933878590"
+      "version": "0.1.2",
+      "workflow_run_url": "https://github.com/praneshrajan15/dataforge/actions/runs/47167212412"
     },
     {
       "attestations": true,
