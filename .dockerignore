@@ -46,6 +46,7 @@ training/
 tests/
 docs/
 documentation/
+knowledge base/
 .agents/
 llms.txt
 notebooks/
