@@ -2964,6 +2964,7 @@ textarea {
 .guardrail-intake,
 .guardrail-proposals {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   border: 1px solid var(--df-line);
   border-radius: var(--df-radius);
@@ -3039,7 +3040,7 @@ textarea {
 
 .fix-editor__row {
   display: grid;
-  grid-template-columns: 70px 1fr 1fr 1fr auto;
+  grid-template-columns: 70px repeat(3, minmax(0, 1fr)) auto;
   gap: 8px;
   align-items: end;
   border: 1px solid var(--df-line-subtle);
@@ -3050,7 +3051,7 @@ textarea {
 
 @media (max-width: 720px) {
   .fix-editor__row {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -3083,6 +3084,13 @@ textarea {
   padding: 6px 8px;
   font-size: 0.82rem;
   font-family: inherit;
+}
+
+.fix-editor__row input:not([type="checkbox"]),
+.guardrail-field input,
+.guardrail-upload input {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .fix-editor__remove {
@@ -3134,6 +3142,10 @@ textarea {
   min-height: 24px;
   font-size: 0.78rem;
   color: var(--df-text-1);
+}
+
+.guardrail-toggle input {
+  flex: none;
 }
 
 .guardrail-upload input[type="file"] {

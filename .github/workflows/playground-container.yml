@@ -65,7 +65,7 @@ jobs:
             jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .build_sha == $sha'
           curl --fail --silent --show-error http://127.0.0.1:7860/ | \
             jq -e '.status == "ok" and .frontend_hosting == "azure_container_app_same_origin"'
-      - name: Verify the container through Chromium and the published CLI
+      - name: Verify the container through desktop and mobile Chromium and the published CLI
         working-directory: playground/web
         env:
           DATAFORGE_PLAYGROUND_TEST_URL: http://127.0.0.1:7860
@@ -75,7 +75,7 @@ jobs:
           export DATAFORGE_HANDOFF_CLI="$RUNNER_TEMP/playground-cli/bin/dataforge"
           npm ci
           npx playwright install chromium
-          npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
+          npx playwright test e2e/playground.spec.ts --project chromium --project mobile --workers 1 \
             -g 'guardrail downloads an exact batch'
       - name: Sign in to Azure with the main branch workload identity
         if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
@@ -137,7 +137,7 @@ jobs:
           export DATAFORGE_HANDOFF_CLI="$RUNNER_TEMP/playground-cli/bin/dataforge"
           npm ci
           npx playwright install chromium
-          npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
+          npx playwright test e2e/playground.spec.ts --project chromium --project mobile --workers 1 \
             -g 'guardrail downloads an exact batch'
       - uses: actions/upload-artifact@v4
         if: always()
