@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3349,
-    "node_ids_sha256": "b306c3966a44ac4a0d582aa058cfe6e8d3236281f8b2b1c44f0bf7c8e5c8bb88",
+    "node_id_count": 3350,
+    "node_ids_sha256": "755cdeae999c3e2062a94a5a3094cb97839ca8544786a79263f171c4fc22e484",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2471,6 +2471,7 @@
       "tests/unit/test_publish_model.py::test_render_model_card_refuses_missing_required_fields",
       "tests/unit/test_publish_model.py::test_resolve_repo_id_uses_hf_whoami_for_auto",
       "tests/unit/test_pypi_publish_report.py::test_current_registry_smoke_must_match_its_wheel",
+      "tests/unit/test_pypi_publish_report.py::test_dbt_012_evidence_requires_main_and_relation_binding",
       "tests/unit/test_pypi_publish_report.py::test_generate_publish_report_refuses_missing_smoke_logs",
       "tests/unit/test_pypi_publish_report.py::test_generate_publish_report_refuses_wrong_publisher_workflow",
       "tests/unit/test_pypi_publish_report.py::test_generate_publish_report_uses_public_metadata_and_smoke_logs",

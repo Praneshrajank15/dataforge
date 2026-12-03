@@ -258,6 +258,20 @@ def test_current_registry_smoke_must_match_its_wheel() -> None:
     assert not matches({"ok": True}, **expected, wheel_sha256="a" * 64)
 
 
+def test_dbt_012_evidence_requires_main_and_relation_binding() -> None:
+    package, version = "dataforge_07_dbt", "0.1.2"
+    assert pypi_publish_report.trusted_publish_source(package, version) == (
+        "praneshrajan15/dataforge",
+        "refs/heads/main",
+    )
+    expected = {"index": "pypi", "package": package, "version": version, "wheel_sha256": "a" * 64}
+    release = {**expected, "approved_batch_smoke": True}
+    evidence = {"ok": True, "registry_release": release}
+    assert not pypi_publish_report.registry_smoke_matches(evidence, **expected)
+    release["relation_binding_and_revert_smoke"] = True
+    assert pypi_publish_report.registry_smoke_matches(evidence, **expected)
+
+
 def test_generate_publish_report_refuses_missing_smoke_logs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

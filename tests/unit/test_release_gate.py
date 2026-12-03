@@ -21,6 +21,7 @@ from dataforge.release.gate import (
     _audit_sdist_contents,
     _audit_wheel_contents,
 )
+from tests.support.docs_truth_sandbox import build_docs_truth_sandbox
 
 
 def _write_wheel(path: Path, members: set[str]) -> None:
@@ -326,25 +327,23 @@ class TestReleasePreflightVerifiesDocumentTruth:
         must not pretend it does.
         """
         root = Path(release_gate.__file__).resolve().parents[2]
-        target = root / "docs" / "trust" / "premise-quality-result.md"
+        sandbox = build_docs_truth_sandbox(tmp_path / "docs-check")
+        target = sandbox / "docs" / "trust" / "premise-quality-result.md"
         original = target.read_text(encoding="utf-8")
         assert "0.8655" in original, "the planted-claim anchor is stale"
         planted = original.replace("0.8655", "0.9999")
 
-        try:
-            target.write_text(planted, encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, "scripts/ci/docs_truth.py", "--check"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-        finally:
-            target.write_text(original, encoding="utf-8")
+        target.write_text(planted, encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "scripts/ci/docs_truth.py", "--check", "--root", str(sandbox)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
 
         assert result.returncode != 0, (
             "prose contradicting its ledger entry must fail the gate; "
             f"stdout={result.stdout[-2000:]}"
         )
-        assert target.read_text(encoding="utf-8") == original, "the test must restore the doc"
+        assert "premise_hospital_fd_set_precision:" in result.stderr

@@ -1,6 +1,6 @@
 [project]
 name = "dataforge_07_dbt"
-version = "0.1.1"
+version = "0.1.2"
 description = "dbt relation-export wrapper for DataForge data-quality repair audits."
 readme = "README.md"
 license = "Apache-2.0"

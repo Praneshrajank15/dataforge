@@ -8,8 +8,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urldefrag
 from urllib.request import urlopen
 
@@ -37,7 +39,21 @@ def _wheel(index: str, name: str, version: str) -> tuple[str, str]:
     return files[0]["url"], files[0]["digests"]["sha256"]
 
 
-def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
+def _await_wheel(index: str, name: str, version: str, attempts: int) -> tuple[str, str]:
+    for attempt in range(1, attempts):
+        try:
+            return _wheel(index, name, version)
+        except HTTPError as exc:
+            if exc.code != 404:
+                raise
+            print(
+                f"Awaiting {index} metadata for {name} {version} ({attempt}/{attempts})", flush=True
+            )
+            time.sleep(10)
+    return _wheel(index, name, version)
+
+
+def _verify(index: str, package: str, evidence: Path, *, by_name: bool, wait: bool = False) -> None:
     python = Path(sys.executable)
     scripts = Path(__file__).resolve().parent
     evidence.mkdir(parents=True, exist_ok=True)
@@ -49,7 +65,10 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
         ]
         for name in names
     }
-    wheels = {name: _wheel(index, name, versions[name]) for name in names}
+    wheels = {
+        name: _await_wheel(index, name, versions[name], 12 if wait and name == package else 1)
+        for name in names
+    }
     report = evidence / f"{package}-{index}-install.json"
     if by_name:
         requirements = [f"{package}=={versions[package]}"]
@@ -102,6 +121,12 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
             cwd=cwd,
             check=True,
         )
+        if package == "dataforge-07-dbt":
+            subprocess.run(
+                [str(python), "-I", str(scripts / "installed_dbt_binding.py")],
+                cwd=cwd,
+                check=True,
+            )
         log = evidence / f"{package.replace('-', '_')}-{index}-{versions[package]}-smoke.json"
         if package == CORE:
             url, digest = wheels[CORE]
@@ -136,6 +161,8 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
         "approved_batch_smoke": True,
         "install_method": "by_name" if by_name else "exact_registry_url",
     }
+    if package == "dataforge-07-dbt":
+        payload["registry_release"]["relation_binding_and_revert_smoke"] = True
     log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -145,10 +172,19 @@ def main() -> None:
     parser.add_argument("package", choices=PACKAGES)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--by-name", action="store_true", help="Exercise ordinary PyPI resolution.")
+    parser.add_argument(
+        "--wait-for-index", action="store_true", help="Wait for a new release's metadata."
+    )
     args = parser.parse_args()
     if args.by_name and args.index != "pypi":
         parser.error("--by-name requires the production PyPI index.")
-    _verify(args.index, args.package, args.output_dir.resolve(), by_name=args.by_name)
+    _verify(
+        args.index,
+        args.package,
+        args.output_dir.resolve(),
+        by_name=args.by_name,
+        wait=args.wait_for_index,
+    )
 
 
 if __name__ == "__main__":
