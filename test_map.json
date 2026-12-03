@@ -8,7 +8,6 @@
     "dataforge/agent/controller.py",
     "dataforge/agent/executor.py",
     "dataforge/agent/policy.py",
-    "dataforge/approved_batch.py",
     "dataforge/bench/abstention.py",
     "dataforge/bench/agent_gate.py",
     "dataforge/bench/calibration_artifact.py",
@@ -63,7 +62,6 @@
     "dataforge/repairers/induce.py",
     "dataforge/repairers/missing_value.py",
     "dataforge/review/ranker.py",
-    "dataforge/stores/approved_duckdb.py",
     "dataforge/stores/base.py",
     "dataforge/stores/cloud.py",
     "dataforge/stores/csv.py",
@@ -79,6 +77,16 @@
     "dataforge/verifier/constraint_ir.py",
     "dataforge/verifier/inferred.py"
   ],
+  "dataforge/approved_batch.py": {
+    "direct_tests": [
+      "tests/integration/test_approved_batch.py"
+    ]
+  },
+  "dataforge/stores/approved_duckdb.py": {
+    "direct_tests": [
+      "tests/integration/test_approved_batch.py"
+    ]
+  },
   "dataforge/detectors/base.py": {
     "direct_tests": [
       "tests/unit/test_base.py"

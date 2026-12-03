@@ -14,6 +14,6 @@ def test_distribution_name_dependency_and_cli_aliases() -> None:
     project = pyproject["project"]
 
     assert project["name"] == "dataforge_07_dbt"
-    assert "dataforge_07>=0.1.0,<0.2" in project["dependencies"]
+    assert "dataforge_07>=0.1.1,<0.2" in project["dependencies"]
     assert project["scripts"]["dataforge-dbt"] == "dataforge_dbt.dispatch:main"
     assert project["scripts"]["dataforge15-dbt"] == "dataforge_dbt.dispatch:main"
