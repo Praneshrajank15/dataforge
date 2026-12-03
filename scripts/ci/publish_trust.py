@@ -18,6 +18,8 @@ def trusted_publish_source(package_name: str, version: str) -> tuple[str, str] |
         return "praneshrajan15/dataforge", "refs/heads/codex/dataforge-write-safety"
     if version == "0.1.2" and package_name in {"dataforge_07", "dataforge_07_mcp"}:
         return "praneshrajan15/dataforge", "refs/heads/codex/release-0.1.2"
+    if version == "0.1.2" and package_name == "dataforge_07_dbt":
+        return "praneshrajan15/dataforge", "refs/heads/main"
     return None
 
 
@@ -47,4 +49,8 @@ def registry_smoke_matches(
         and release.get("version") == version
         and release.get("wheel_sha256") == wheel_sha256
         and release.get("approved_batch_smoke") is True
+        and (
+            (package, version) != ("dataforge_07_dbt", "0.1.2")
+            or release.get("relation_binding_and_revert_smoke") is True
+        )
     )
