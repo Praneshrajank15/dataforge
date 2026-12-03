@@ -95,7 +95,7 @@ run dbt, export the relation through the adapter, run DataForge detectors, and
 write audit artifacts under `target/`. The macro itself remains SQL-only
 because dbt post-hooks do not provide a portable, safe shell execution surface.
 
-In this checkout, native DuckDB dispatch reports where its rules came from.
+Starting with 0.1.2, native DuckDB dispatch reports where its rules came from.
 With a compiled manifest, a dry run logs the dbt model ID for the physical
 catalog, schema and table, followed by the columns covered by its rules.
 This also works when dbt gives the table an alias. If the manifest identifies

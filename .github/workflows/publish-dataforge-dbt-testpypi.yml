@@ -28,7 +28,7 @@ jobs:
       - name: Smoke built package
         run: |
           python -m build --wheel --outdir dist
-          python -m pip install --find-links dist --find-links packages/dataforge-dbt/dist dataforge_07_dbt
+          python -m pip install dist/dataforge_07-*.whl packages/dataforge-dbt/dist/dataforge_07_dbt-*.whl
           python scripts/ci/installed_package_smoke.py \
             --package dataforge_07_dbt \
             --output dataforge_07_dbt-built-smoke.json
@@ -51,23 +51,11 @@ jobs:
 
       - name: Fresh install from TestPyPI
         run: |
-          python -m pip install --upgrade pip
-          PACKAGE_VERSION="$(python - <<'PY'
-          import tomllib
-          from pathlib import Path
-
-          print(tomllib.loads(Path("packages/dataforge-dbt/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
-          PY
-          )"
-          python -m pip install \
-            --index-url https://test.pypi.org/simple/ \
-            --extra-index-url https://pypi.org/simple/ \
-            "dataforge_07_dbt==${PACKAGE_VERSION}"
-          python scripts/ci/installed_package_smoke.py \
-            --package dataforge_07_dbt \
-            --output dataforge_07_dbt-testpypi-smoke.json
+          python -m venv .registry-dbt
+          .registry-dbt/bin/python -I scripts/ci/registry_approval_smoke.py \
+            testpypi dataforge-07-dbt --wait-for-index --output-dir registry-evidence
 
       - uses: actions/upload-artifact@v4
         with:
           name: dataforge-07-dbt-testpypi-smoke
-          path: dataforge_07_dbt-testpypi-smoke.json
+          path: registry-evidence/
