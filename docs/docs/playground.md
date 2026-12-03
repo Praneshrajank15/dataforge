@@ -98,10 +98,9 @@ evidence, and should not be cited as the authoritative product workflow.
 
 ## Deployment Checks
 
-Follow `playground/web/DEPLOY.md` for Cloudflare deployment and
-`playground/api/SPACE_SETUP.md` for the Hugging Face backend. A release is not
-ready until verification confirms that
-`https://dataforge.praneshrajan15.workers.dev/playground` serves the React app,
-the Hugging Face root serves API metadata, `/api/health`
-matches the capability contract, `/api/analyze` returns proof-loop evidence,
-and CORS allows only the intended frontend origin.
+Follow `playground/web/DEPLOY.md` for Azure deployment and rollback. The
+[public Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+serves the React app and API from one origin. The release checks verify the
+deployed source revision, the exact browser-to-CLI handoff, and the allowed
+origin. The public service handles dry runs. Applying or undoing a batch runs
+in the operator's local CLI.

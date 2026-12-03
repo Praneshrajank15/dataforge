@@ -6,8 +6,8 @@ DataForge is release-ready only when the local source tree, public contracts,
 and external evidence tell the same story: CLI-first CSV/DuckDB repair,
 `pip install dataforge_07` works from PyPI and installs the `dataforge`
 CLI/import namespace,
-`https://dataforge.praneshrajan15.workers.dev/playground` serves the production
-playground, MCP tools keep apply disabled by default, OpenEnv/eval support is
+the [public Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+serves the browser and API from one origin, MCP tools keep apply disabled by default, OpenEnv/eval support is
 usable, dbt-duckdb proof exists, and every published model-quality claim has
 verifier evidence. Design-partner evidence and full model-family evidence are
 separate full-vision gates until their manifests exist.

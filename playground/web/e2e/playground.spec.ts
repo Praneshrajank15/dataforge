@@ -359,7 +359,7 @@ test("sample path analyzes, accepts constraints, exports evidence, and passes ac
 
   await activateAnalyze(page);
   await expect(page.getByRole("heading", { name: "1 issue group(s)" })).toBeVisible();
-  await expect(page.getByText("decimal shift")).toBeVisible();
+  await expect(page.getByText("decimal shift", { exact: true })).toBeVisible();
   await expect(primaryRepairMoment(page)).toBeVisible();
   await expect(page.getByText("All proposed fixes passed the SMT verifier.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "1 proven fix ready to apply" })).toBeVisible();
