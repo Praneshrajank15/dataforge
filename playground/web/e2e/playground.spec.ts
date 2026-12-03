@@ -553,6 +553,12 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   const verifyUrl = "**/api/verify-fixes";
   const sampleUrl = "**/api/samples/hospital_10rows";
   const backend = process.env.DATAFORGE_HANDOFF_API;
+  const sourceBytes = backend
+    ? await readFile(new URL("../../api/samples/hospital_10rows.csv", import.meta.url))
+    : Buffer.from(sampleCsv);
+  await writeFile(source, sourceBytes);
+  const sourceText = sourceBytes.toString("utf8");
+  const sourceDigest = createHash("sha256").update(sourceBytes).digest("hex");
   if (backend) {
     await page.route("**/playground/config.js", async (route) => {
       await route.fulfill({
@@ -572,14 +578,7 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   });
 
   await page.goto("/playground/guardrail");
-  const sampled = page.waitForResponse((response) =>
-    response.request().method() === "GET" && new URL(response.url()).pathname === "/api/samples/hospital_10rows"
-  );
   await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
-  const sourceBytes = await (await sampled).body();
-  await writeFile(source, sourceBytes);
-  const sourceText = sourceBytes.toString("utf8");
-  const sourceDigest = createHash("sha256").update(sourceBytes).digest("hex");
   if (!backend) {
     await page.route(verifyUrl, async (route) => {
       const response = verifyFixesPayload();
