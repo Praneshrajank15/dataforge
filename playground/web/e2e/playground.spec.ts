@@ -553,7 +553,8 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   const verifyUrl = "**/api/verify-fixes";
   const sampleUrl = "**/api/samples/hospital_10rows";
   const backend = process.env.DATAFORGE_HANDOFF_API;
-  const sourceBytes = backend
+  const realApi = backend || process.env.DATAFORGE_PLAYGROUND_TEST_URL;
+  const sourceBytes = realApi
     ? await readFile(new URL("../../api/samples/hospital_10rows.csv", import.meta.url))
     : Buffer.from(sampleCsv);
   await writeFile(source, sourceBytes);
@@ -566,6 +567,8 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
         body: `window.__DATAFORGE_CONFIG__ = ${JSON.stringify({ BACKEND_URL: backend })};`,
       });
     });
+  }
+  if (realApi) {
     for (const url of ["**/api/health", sampleUrl, "**/api/verify-scenarios/**", verifyUrl]) {
       await page.unroute(url);
     }
@@ -579,7 +582,7 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
 
   await page.goto("/playground/guardrail");
   await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
-  if (!backend) {
+  if (!realApi) {
     await page.route(verifyUrl, async (route) => {
       const response = verifyFixesPayload();
       await route.fulfill({
