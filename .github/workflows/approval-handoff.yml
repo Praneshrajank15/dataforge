@@ -42,6 +42,15 @@ jobs:
         run: |
           npm ci
           npx playwright install chromium
+          export DATAFORGE_HANDOFF_API=http://127.0.0.1:8099
+          (cd ../.. && python -m uvicorn playground.api.app:app --host 127.0.0.1 --port 8099) &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null
           npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
             -g 'guardrail (downloads|verifies)'
       - uses: actions/upload-artifact@v4

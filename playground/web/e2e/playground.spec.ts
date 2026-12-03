@@ -523,8 +523,20 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   const sourceDigest = createHash("sha256").update(sampleCsv).digest("hex");
   const edit = { row: 0, column: "er_wait_time", old_value: "28", new_value: "30" };
   const verifies: (string | null)[] = [];
+  const backend = process.env.DATAFORGE_HANDOFF_API;
+  if (backend) {
+    await page.route("**/api/verify-scenarios/**", async (route) => {
+      await route.fulfill({ json: { ...verifyScenarioPayload(), accepted_constraint_ids: [] } });
+    });
+  }
   await page.route("**/api/verify-fixes", async (route) => {
     verifies.push(route.request().postData());
+    if (backend) {
+      const response = await route.fetch({ url: `${backend}/api/verify-fixes` });
+      expect(response.ok(), await response.text()).toBe(true);
+      await route.fulfill({ response });
+      return;
+    }
     const response = verifyFixesPayload();
     await route.fulfill({
       json: {
@@ -569,10 +581,20 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
     const approve = spawnSync(cli, approval, { encoding: "utf8", input: `${confirmation}\n` });
     expect(approve.status, approve.stderr).toBe(0);
     const digest = JSON.parse(approve.stdout).digest;
+    const staleBytes = sampleCsv.replace(",0.145,28", ",0.145,29");
+    await writeFile(source, staleBytes);
+    const stale = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(stale.status).toBe(1);
+    expect(JSON.parse(stale.stderr)).toMatchObject({ status: "held", reason: expect.stringContaining("current '29'") });
+    expect(await readFile(source, "utf8")).toBe(staleBytes);
+    await writeFile(source, sampleCsv);
     const apply = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(apply.status, apply.stderr).toBe(0);
     const changed = (await readFile(source, "utf8")).replace(/\r\n/g, "\n").trimEnd();
     expect(changed).toBe(sampleCsv.replace(",0.145,28", ",0.145,30"));
+    const replay = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(replay.status, replay.stderr).toBe(0);
+    expect(JSON.parse(replay.stdout).status).toBe("already_applied");
     const undo = spawnSync(cli, ["undo-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(undo.status, undo.stderr).toBe(0);
     expect(await readFile(source, "utf8")).toBe(sampleCsv);
