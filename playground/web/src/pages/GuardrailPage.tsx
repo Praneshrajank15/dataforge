@@ -201,10 +201,9 @@ export function GuardrailPage({
         <p className="eyebrow">Agent guardrail</p>
         <h1>Verify an untrusted actor&apos;s proposed fixes</h1>
         <p>
-          Propose cell edits as an agent, tool, or human would. DataForge proves the correct ones
-          against an authoritative schema, holds or rejects the rest with an honest reason, and
-          emits a certificate you can re-verify. Nothing is applied &mdash; this is a stateless dry
-          run.
+          Check proposed cell edits against the declared schema and safety rules. Review the
+          result and download its verification certificate. The operator decides which values
+          belong in the record. The playground runs every check without writing to your CSV.
         </p>
       </header>
 

@@ -467,7 +467,7 @@ describe("guardrail verdict", () => {
     expect(verdict.authoritative).toBe(true);
     expect(verdict.independentVerification).toBe("agreed");
     expect(verdict.certificate).toEqual({ ok: true, passed: 3, total: 3 });
-    expect(verdict.guaranteeLine).toContain("zero corruptions");
+    expect(verdict.guaranteeLine).toContain("verify the declared constraints");
   });
 
   it("reports the honest held-only state when no authoritative schema is present", () => {

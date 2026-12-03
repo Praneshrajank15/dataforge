@@ -80,6 +80,12 @@ values. This release supports one key column, one relation per batch and
 non-NULL cell values. [MCP use](dataforge-mcp/README.md#execute-an-approved-batch) ·
 [dbt use](packages/dataforge-dbt/README.md#apply-an-approved-duckdb-batch)
 
+The playground source includes a handoff for a complete, verified batch of
+positional CSV edits. It downloads the local plan without sending the
+destination path to the server. The local CLI still previews the plan and
+requires the operator's approval. The file's digest must match the bytes the
+playground checked.
+
 The attestation is the part worth reading first. `dataforge attest verify` checks a
 change against the constraints it was proven under, using nothing but the attestation
 and the data -- no solver, no schema passed on the side, and no need to trust the tool

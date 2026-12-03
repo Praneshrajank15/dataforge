@@ -715,9 +715,7 @@ export function buildTrustVerdict(analysis: AnalyzeResponse | null): TrustVerdic
 }
 
 // --- Guardrail verdict (verify_and_apply external fixes) ---------------------
-// The agent-guardrail wedge: an untrusted actor proposes edits, DataForge proves
-// the correct ones and blocks the rest. This view model makes "zero corruptions"
-// the primary, honest object.
+// Report the result of checking proposed values against the supplied constraints.
 
 const REJECTED_REVIEW_REASONS = new Set([
   "verifier_rejected",
@@ -794,8 +792,8 @@ export function buildGuardrailVerdict(response: VerifyFixesResponse | null): Gua
       : `${held + rejected} of ${proposed} blocked, 0 written`;
 
   const guaranteeLine = response.authoritative_schema
-    ? "Only schema-proven edits would apply. Everything unproven is held or rejected — zero corruptions."
-    : "No authoritative schema was provided, so no external value is proven — all proposals are held (correctly).";
+    ? "Schema checks verify the declared constraints. Review which value belongs in each record before approving a write."
+    : "No authoritative schema was supplied. Review the held proposals.";
 
   return {
     level,

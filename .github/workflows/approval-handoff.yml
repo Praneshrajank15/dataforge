@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: approval-handoff-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   handoff:
     runs-on: ubuntu-24.04
@@ -41,6 +45,7 @@ jobs:
         working-directory: playground/web
         run: |
           npm ci
+          npm run test:unit -- src/observatory.test.ts
           npx playwright install chromium
           export DATAFORGE_HANDOFF_API=http://127.0.0.1:8099
           (cd ../.. && python -m uvicorn playground.api.app:app --host 127.0.0.1 --port 8099) &

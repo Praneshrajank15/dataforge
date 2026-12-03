@@ -493,7 +493,7 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
   // 3. The guardrail verdict shows the proven/blocked split and a re-verifying certificate.
   await expect(page.getByRole("heading", { name: "1 proven, 3 blocked" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download batch plan" })).toHaveCount(0);
-  await expect(page.getByText("zero corruptions", { exact: false })).toBeVisible();
+  await expect(page.getByText("Schema checks verify the declared constraints", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Verified external fixes" })).toBeVisible();
   await expect(
     page.locator(".would-apply-row").getByText("proven", { exact: true }),
