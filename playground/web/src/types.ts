@@ -508,11 +508,18 @@ export interface VerifyFixesResponse {
   certificate: Certificate;
   attestation?: AttestationVerificationView;
   apply_handoff: ApplyHandoff;
+  exact_batch?: ExactCsvBatch | null;
   limitations: string[];
   meta: {
     api_version: string;
     contract_version: string;
   };
+}
+
+export interface ExactCsvBatch {
+  backend: "csv";
+  source_sha256: string;
+  edits: { row: number; column: string; old_value: string; new_value: string }[];
 }
 
 export interface VerifyFixesOptions {

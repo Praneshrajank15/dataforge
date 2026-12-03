@@ -1,5 +1,9 @@
 ﻿import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
 import { analyzePayload, sampleCsv, sourceHash } from "./fixtures";
 
@@ -478,6 +482,7 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
   // since C4 those prove nothing, so the chip was claiming an authority it did not have while the
   // split assertion below was unsatisfiable.
   await expect(page.getByText(/Declared schema/)).toBeVisible();
+  await page.getByLabel("Evaluate escalated proposals in this dry run").check();
 
   // 2. Verify the proposals (keyboard-activate to stay robust across viewports).
   const verifyButton = page.getByRole("button", { name: "Verify proposed fixes" });
@@ -487,6 +492,7 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
 
   // 3. The guardrail verdict shows the proven/blocked split and a re-verifying certificate.
   await expect(page.getByRole("heading", { name: "1 proven, 3 blocked" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download batch plan" })).toHaveCount(0);
   await expect(page.getByText("zero corruptions", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Verified external fixes" })).toBeVisible();
   await expect(
@@ -508,6 +514,71 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
 
   const scan = await new AxeBuilder({ page }).analyze();
   expect(scan.violations).toEqual([]);
+});
+
+test("guardrail downloads an exact batch the local CLI can apply and undo", async ({ page }, testInfo) => {
+  const source = testInfo.outputPath("local-private-name.csv");
+  await mkdir(dirname(source), { recursive: true });
+  await writeFile(source, sampleCsv);
+  const sourceDigest = createHash("sha256").update(sampleCsv).digest("hex");
+  const edit = { row: 0, column: "er_wait_time", old_value: "28", new_value: "30" };
+  const verifies: (string | null)[] = [];
+  await page.route("**/api/verify-fixes", async (route) => {
+    verifies.push(route.request().postData());
+    const response = verifyFixesPayload();
+    await route.fulfill({
+      json: {
+        ...response,
+        source: { ...response.source, sha256: sourceDigest },
+        proposed_count: 1,
+        exact_batch: { backend: "csv", source_sha256: sourceDigest, edits: [edit] },
+      },
+    });
+  });
+
+  await page.goto("/playground/guardrail");
+  await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
+  await page.getByRole("button", { name: "Load scripted agent batch" }).click();
+  for (const index of [4, 3, 2]) {
+    await page.getByRole("button", { name: `Remove fix ${index}` }).click();
+  }
+  await page.getByLabel("Evaluate escalated proposals in this dry run").check();
+  await page.getByRole("button", { name: "Verify proposed fixes" }).click();
+  const download = page.getByRole("button", { name: "Download batch plan" });
+  await expect(download).toBeDisabled();
+  await page.getByLabel("Resolved absolute CSV path").fill(source);
+  const downloaded = page.waitForEvent("download");
+  await download.click();
+  const file = await downloaded;
+  const plan = testInfo.outputPath("dataforge-batch.json");
+  await file.saveAs(plan);
+  expect(JSON.parse(await readFile(plan, "utf8"))).toEqual({
+    backend: "csv", target: source, source_sha256: sourceDigest, edits: [edit],
+  });
+  expect(verifies).toHaveLength(1);
+  expect(verifies[0]).not.toContain("local-private-name");
+
+  const cli = process.env.DATAFORGE_HANDOFF_CLI;
+  if (cli) {
+    const stateRoot = testInfo.outputPath("approvals");
+    const approval = ["approve-batch", plan, "--state-root", stateRoot];
+    const preview = spawnSync(cli, approval, { encoding: "utf8", input: "" });
+    const confirmation = /SHA-256 ([a-f0-9]{64})/.exec(preview.stderr)?.[1];
+    expect(preview.status).not.toBe(0);
+    expect(confirmation).toBeTruthy();
+    const approve = spawnSync(cli, approval, { encoding: "utf8", input: `${confirmation}\n` });
+    expect(approve.status, approve.stderr).toBe(0);
+    const digest = JSON.parse(approve.stdout).digest;
+    const apply = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(apply.status, apply.stderr).toBe(0);
+    const changed = (await readFile(source, "utf8")).replace(/\r\n/g, "\n").trimEnd();
+    expect(changed).toBe(sampleCsv.replace(",0.145,28", ",0.145,30"));
+    const undo = spawnSync(cli, ["undo-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(undo.status, undo.stderr).toBe(0);
+    expect(await readFile(source, "utf8")).toBe(sampleCsv);
+  }
+  await page.getByLabel("New value").fill("31");
+  await expect(download).toHaveCount(0);
 });
 
 test("uploaded CSV path validates and analyzes without samples", async ({ page }) => {
