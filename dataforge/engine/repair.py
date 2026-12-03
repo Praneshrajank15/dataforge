@@ -1940,17 +1940,17 @@ def run_repair_pipeline(
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
     declared_repair_schema = request.repair_schema
-    if request.gazetteer is not None and callable(getattr(request.gazetteer, "to_schema", None)):
-        declared_repair_schema = request.gazetteer.to_schema(declared_repair_schema)
+    to_schema = getattr(request.gazetteer, "to_schema", None)
+    if callable(to_schema):
+        declared_repair_schema = to_schema(declared_repair_schema)
     effective_schema, accepted_constraint_ids = merge_schema_with_reviewed_constraints(
         declared_repair_schema,
         request.constraints,
         source_sha256=source_sha256,
     )
-    if request.gazetteer is not None and callable(
-        getattr(request.gazetteer, "to_verification_schema", None)
-    ):
-        effective_schema = request.gazetteer.to_verification_schema(effective_schema)
+    to_verification_schema = getattr(request.gazetteer, "to_verification_schema", None)
+    if callable(to_verification_schema):
+        effective_schema = to_verification_schema(effective_schema)
     df = read_csv(source_path)
     # Narrow which FDs may raise issues BEFORE detection. This is the only place the
     # queue-volume cost of an inferred FD can be controlled; the auto-apply guard below
@@ -2486,17 +2486,17 @@ def verify_and_apply(request: VerifyAndApplyRequest) -> RepairPipelineResult:
     source_bytes = source_path.read_bytes()
     source_sha256 = sha256_bytes(source_bytes)
     declared_repair_schema = request.repair_schema
-    if request.gazetteer is not None and callable(getattr(request.gazetteer, "to_schema", None)):
-        declared_repair_schema = request.gazetteer.to_schema(declared_repair_schema)
+    to_schema = getattr(request.gazetteer, "to_schema", None)
+    if callable(to_schema):
+        declared_repair_schema = to_schema(declared_repair_schema)
     effective_schema, accepted_constraint_ids = merge_schema_with_reviewed_constraints(
         declared_repair_schema,
         request.constraints,
         source_sha256=source_sha256,
     )
-    if request.gazetteer is not None and callable(
-        getattr(request.gazetteer, "to_verification_schema", None)
-    ):
-        effective_schema = request.gazetteer.to_verification_schema(effective_schema)
+    to_verification_schema = getattr(request.gazetteer, "to_verification_schema", None)
+    if callable(to_verification_schema):
+        effective_schema = to_verification_schema(effective_schema)
     df = read_csv(source_path)
     working_df = copy_table(df)
     columns = set(column_names(df))

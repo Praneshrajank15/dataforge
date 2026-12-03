@@ -57,6 +57,7 @@ class ApprovedBatch(BaseModel):
         key_columns: set[str] = set()
         edited_columns: set[str] = set()
         for edit in self.edits:
+            cell: tuple[int | str, str]
             if edit.old_value == edit.new_value:
                 raise ValueError("Each approved edit must change its reviewed value.")
             if self.backend == "csv":
