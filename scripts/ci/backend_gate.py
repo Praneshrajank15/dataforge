@@ -1005,6 +1005,7 @@ def main() -> int:
         help="Seconds before optional npm audit is skipped or required audit fails.",
     )
     args = parser.parse_args()
+    publication_args = ["--candidate"] if args.candidate else []
 
     checks: list[bool] = [
         _coverage_policy_check(),
@@ -1193,7 +1194,7 @@ def main() -> int:
                     [
                         PYTHON,
                         "scripts/ci/readme_truth.py",
-                        *(["--candidate"] if args.candidate else []),
+                        *publication_args,
                     ],
                 ),
                 GateCommand(
@@ -1447,7 +1448,7 @@ def main() -> int:
     checks.append(
         _run(
             "dataforge release gate",
-            [PYTHON, "-m", "dataforge.release.gate"],
+            [PYTHON, "-m", "dataforge.release.gate", *publication_args],
             timeout_seconds=360,
         )
     )
