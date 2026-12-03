@@ -9,6 +9,8 @@ wrong for the record. The installed version matters when deciding to enable writ
 Check the distributions in the environment that runs your CLI, dbt dispatcher, or
 MCP server with `python -m pip show dataforge_07 dataforge_07_dbt dataforge_07_mcp`.
 The guidance below applies to version 0.1.0 of each installed distribution.
+See the [0.1.0 write-safety notice](docs/trust/write-safety-notice-0.1.0.md)
+for recovery steps.
 
 - **Core CLI.** Use `dataforge repair file.csv --dry-run` for review. The 0.1.0
   writer can change valid numeric identifiers when their sizes resemble a decimal
