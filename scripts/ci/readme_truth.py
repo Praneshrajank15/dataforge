@@ -721,7 +721,10 @@ def get_registered_release_commands() -> set[str]:
 
 def extract_playground_urls(text: str) -> list[str]:
     """Find live playground URLs in the README."""
-    pattern = re.compile(r"https?://[^\s)`]+(?:workers\.dev|pages\.dev|hf\.space)[^\s)`]*")
+    pattern = re.compile(
+        r"https?://[A-Za-z0-9.-]+\.(?:workers\.dev|pages\.dev|hf\.space|azurecontainerapps\.io)"
+        r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])(?:/[^\s)`]*)?"
+    )
     return [match.rstrip(".,;:") for match in pattern.findall(text)]
 
 
@@ -751,9 +754,7 @@ def check_playground_urls(urls: list[str]) -> list[str]:
         # host change -- and the live-surface claim is now unchecked.
         return [
             "No playground URLs found in the README, so the live-surface claim is "
-            "unverified. extract_playground_urls only matches workers.dev, pages.dev and "
-            "hf.space; if the playground moved hosts, widen that pattern rather than "
-            "letting this check pass on an empty list."
+            "unverified. Check that its documented host matches a supported Playground domain."
         ]
 
     errors: list[str] = []

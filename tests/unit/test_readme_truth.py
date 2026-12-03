@@ -467,12 +467,17 @@ def test_workers_dev_playground_url_is_checked() -> None:
     text = (
         "Try https://dataforge.praneshrajan15.workers.dev/playground now.\n"
         "Backend: https://Praneshrajan15-dataforge-playground.hf.space.\n"
+        "[Azure](https://dataforge-playground.region.eastus2.azurecontainerapps.io/playground/)\n"
+        "Ignored: https://example.com/path/workers.dev and https://test.hf.space.invalid/\n"
     )
 
     urls = readme_truth.extract_playground_urls(text)
 
-    assert "https://dataforge.praneshrajan15.workers.dev/playground" in urls
-    assert "https://Praneshrajan15-dataforge-playground.hf.space" in urls
+    assert urls == [
+        "https://dataforge.praneshrajan15.workers.dev/playground",
+        "https://Praneshrajan15-dataforge-playground.hf.space",
+        "https://dataforge-playground.region.eastus2.azurecontainerapps.io/playground/",
+    ]
 
 
 def test_removed_domain_claim_fails(tmp_path: Path) -> None:
