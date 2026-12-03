@@ -519,43 +519,63 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
 test("guardrail downloads an exact batch the local CLI can apply and undo", async ({ page }, testInfo) => {
   const source = testInfo.outputPath("local-private-name.csv");
   await mkdir(dirname(source), { recursive: true });
-  await writeFile(source, sampleCsv);
-  const sourceDigest = createHash("sha256").update(sampleCsv).digest("hex");
-  const edit = { row: 0, column: "er_wait_time", old_value: "28", new_value: "30" };
+  const edits = [
+    { row: 0, column: "er_wait_time", old_value: "28", new_value: "30" },
+    { row: 1, column: "rating", old_value: "3.8", new_value: "4.0" },
+  ];
+  const updateWait = (csv: string, value: string) => csv.replace(",0.145,28", `,0.145,${value}`);
   const verifies: (string | null)[] = [];
+  const verifyUrl = "**/api/verify-fixes";
+  const sampleUrl = "**/api/samples/hospital_10rows";
   const backend = process.env.DATAFORGE_HANDOFF_API;
   if (backend) {
-    await page.route("**/api/verify-scenarios/**", async (route) => {
-      await route.fulfill({ json: { ...verifyScenarioPayload(), accepted_constraint_ids: [] } });
+    await page.route("**/playground/config.js", async (route) => {
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: `window.__DATAFORGE_CONFIG__ = ${JSON.stringify({ BACKEND_URL: backend })};`,
+      });
     });
-  }
-  await page.route("**/api/verify-fixes", async (route) => {
-    verifies.push(route.request().postData());
-    if (backend) {
-      const response = await route.fetch({ url: `${backend}/api/verify-fixes` });
-      expect(response.ok(), await response.text()).toBe(true);
-      await route.fulfill({ response });
-      return;
+    for (const url of ["**/api/health", sampleUrl, "**/api/verify-scenarios/**", verifyUrl]) {
+      await page.unroute(url);
     }
-    const response = verifyFixesPayload();
-    await route.fulfill({
-      json: {
-        ...response,
-        source: { ...response.source, sha256: sourceDigest },
-        proposed_count: 1,
-        exact_batch: { backend: "csv", source_sha256: sourceDigest, edits: [edit] },
-      },
-    });
+  }
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/verify-fixes") {
+      verifies.push(request.postData());
+    }
   });
 
   await page.goto("/playground/guardrail");
+  const sampled = page.waitForResponse(sampleUrl);
   await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
+  const sourceBytes = await (await sampled).body();
+  await writeFile(source, sourceBytes);
+  const sourceText = sourceBytes.toString("utf8");
+  const sourceDigest = createHash("sha256").update(sourceBytes).digest("hex");
+  if (!backend) {
+    await page.route(verifyUrl, async (route) => {
+      const response = verifyFixesPayload();
+      await route.fulfill({
+        json: {
+          ...response,
+          source: { ...response.source, sha256: sourceDigest },
+          proposed_count: edits.length,
+          exact_batch: { backend: "csv", source_sha256: sourceDigest, edits },
+        },
+      });
+    });
+  }
   await page.getByRole("button", { name: "Load scripted agent batch" }).click();
-  for (const index of [4, 3, 2]) {
+  for (const index of [4, 3]) {
     await page.getByRole("button", { name: `Remove fix ${index}` }).click();
   }
+  const replacements = page.getByLabel("New value", { exact: true });
+  await replacements.nth(1).fill("4.0");
   await page.getByLabel("Evaluate escalated proposals in this dry run").check();
+  const verified = page.waitForResponse(verifyUrl);
   await page.getByRole("button", { name: "Verify proposed fixes" }).click();
+  const verification = await verified;
+  expect(verification.ok(), await verification.text()).toBe(true);
   const download = page.getByRole("button", { name: "Download batch plan" });
   await expect(download).toBeDisabled();
   await page.getByLabel("Resolved absolute CSV path").fill(source);
@@ -565,7 +585,7 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   const plan = testInfo.outputPath("dataforge-batch.json");
   await file.saveAs(plan);
   expect(JSON.parse(await readFile(plan, "utf8"))).toEqual({
-    backend: "csv", target: source, source_sha256: sourceDigest, edits: [edit],
+    backend: "csv", target: source, source_sha256: sourceDigest, edits,
   });
   expect(verifies).toHaveLength(1);
   expect(verifies[0]).not.toContain("local-private-name");
@@ -581,25 +601,26 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
     const approve = spawnSync(cli, approval, { encoding: "utf8", input: `${confirmation}\n` });
     expect(approve.status, approve.stderr).toBe(0);
     const digest = JSON.parse(approve.stdout).digest;
-    const staleBytes = sampleCsv.replace(",0.145,28", ",0.145,29");
+    const staleBytes = updateWait(sourceText, "29");
     await writeFile(source, staleBytes);
     const stale = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(stale.status).toBe(1);
     expect(JSON.parse(stale.stderr)).toMatchObject({ status: "held", reason: expect.stringContaining("current '29'") });
     expect(await readFile(source, "utf8")).toBe(staleBytes);
-    await writeFile(source, sampleCsv);
+    await writeFile(source, sourceBytes);
     const apply = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(apply.status, apply.stderr).toBe(0);
     const changed = (await readFile(source, "utf8")).replace(/\r\n/g, "\n").trimEnd();
-    expect(changed).toBe(sampleCsv.replace(",0.145,28", ",0.145,30"));
+    const expected = updateWait(sourceText, "30").replace(",3.8,0.031,", ",4.0,0.031,");
+    expect(changed).toBe(expected.replace(/\r\n/g, "\n").trimEnd());
     const replay = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(replay.status, replay.stderr).toBe(0);
     expect(JSON.parse(replay.stdout).status).toBe("already_applied");
     const undo = spawnSync(cli, ["undo-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(undo.status, undo.stderr).toBe(0);
-    expect(await readFile(source, "utf8")).toBe(sampleCsv);
+    expect(await readFile(source)).toEqual(sourceBytes);
   }
-  await page.getByLabel("New value").fill("31");
+  await replacements.first().fill("31");
   await expect(download).toHaveCount(0);
 });
 

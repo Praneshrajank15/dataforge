@@ -43,11 +43,13 @@ jobs:
             -k 'verify_fixes or verify_scenario'
       - name: Build and test the browser download with the published CLI
         working-directory: playground/web
+        env:
+          DATAFORGE_HANDOFF_API: http://127.0.0.1:8099
+          DATAFORGE_PLAYGROUND_ORIGINS: http://127.0.0.1:4173
         run: |
           npm ci
           npm run test:unit -- src/observatory.test.ts
           npx playwright install chromium
-          export DATAFORGE_HANDOFF_API=http://127.0.0.1:8099
           (cd ../.. && python -m uvicorn playground.api.app:app --host 127.0.0.1 --port 8099) &
           api_pid=$!
           trap 'kill "$api_pid" 2>/dev/null || true' EXIT
