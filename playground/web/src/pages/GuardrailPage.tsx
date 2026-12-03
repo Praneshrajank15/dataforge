@@ -1,5 +1,6 @@
 import { DataForgeClient } from "../api";
 import { GuardrailVerdictPanel, WouldApplyList } from "../components/agent";
+import { ExactBatchHandoff } from "../components/ExactBatchHandoff";
 import { BackendStatus } from "../components/mission";
 import { CommandRow, EvidenceNote, LoadingState, ProblemBanner } from "../components/primitives";
 import { AttestationPanel, CertificatePanel, FailureList, HeldForReviewList, TriageClusterList } from "../components/trust";
@@ -43,15 +44,16 @@ export function GuardrailPage({
   // Only a DECLARED premise confers write authority since C4; an accepted mined constraint does
   // not. Carried separately so the surface can prove something instead of only ever refusing.
   const [declaredSchema, setDeclaredSchema] = useState<string | null>(null);
-  const [confirmEscalations, setConfirmEscalations] = useState(true);
+  const [confirmEscalations, setConfirmEscalations] = useState(false);
   const [allowUnproven, setAllowUnproven] = useState(false);
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
   const [result, setResult] = useState<VerifyFixesResponse | null>(null);
   const [state, setState] = useState<WorkState>("idle");
+  const [loadingInputs, setLoadingInputs] = useState(false);
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
   const guardrailFileInput = useRef<HTMLInputElement | null>(null);
 
-  const busy = state === "loading";
+  const busy = loadingInputs || state === "loading";
   const backendReady = backendState === "ready";
   const canVerify = backendReady && !busy && file !== null && fixes.length > 0;
 
@@ -69,19 +71,23 @@ export function GuardrailPage({
     setFixes([]);
     setAcceptedConstraintIds([]);
     setDeclaredSchema(null);
+    setLoadingInputs(true);
     try {
       const sampleFile = await client.sample(value);
+      const samplePreview = parseCsvPreview(await sampleFile.text());
       setFile(sampleFile);
       setSampleName(value);
-      setPreview(parseCsvPreview(await sampleFile.text()));
+      setPreview(samplePreview);
     } catch (error) {
       setProblem(problemFromUnknown(error));
+    } finally {
+      setLoadingInputs(false);
     }
   }
 
   async function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     const chosen = event.target.files?.[0];
-    if (!chosen) {
+    if (!chosen || busy) {
       return;
     }
     resetOutput();
@@ -94,12 +100,16 @@ export function GuardrailPage({
       setProblem(localProblem(validation.message ?? "The CSV file could not be accepted."));
       return;
     }
+    setLoadingInputs(true);
     try {
+      const uploadPreview = parseCsvPreview(await chosen.text());
       setFile(chosen);
       setSampleName(null);
-      setPreview(parseCsvPreview(await chosen.text()));
+      setPreview(uploadPreview);
     } catch (error) {
       setProblem(problemFromUnknown(error));
+    } finally {
+      setLoadingInputs(false);
     }
   }
 
@@ -108,6 +118,7 @@ export function GuardrailPage({
       return;
     }
     resetOutput();
+    setLoadingInputs(true);
     try {
       const scenario = await client.verifyScenario(sampleName);
       setFixes(scenario.fixes);
@@ -117,6 +128,8 @@ export function GuardrailPage({
       setScenarioNote(scenario.note);
     } catch (error) {
       setProblem(problemFromUnknown(error));
+    } finally {
+      setLoadingInputs(false);
     }
   }
 
@@ -132,7 +145,7 @@ export function GuardrailPage({
         row: item.row,
         column: item.column,
         new_value: item.new_value,
-        expected_old_value: item.old_value || null,
+        expected_old_value: item.old_value ?? null,
       })),
     );
     setAcceptedConstraintIds(latestAnalysis?.receipt.accepted_constraint_ids ?? []);
@@ -146,14 +159,17 @@ export function GuardrailPage({
   }
 
   function updateFix(index: number, patch: Partial<ExternalFix>) {
+    resetOutput();
     setFixes((current) => current.map((fix, i) => (i === index ? { ...fix, ...patch } : fix)));
   }
 
   function addFix() {
+    resetOutput();
     setFixes((current) => [...current, { row: 0, column: "", new_value: "" }]);
   }
 
   function addKeyAddressedFix() {
+    resetOutput();
     const defaultKey = preview?.columns[0] ?? "provider_number";
     setFixes((current) => [
       ...current,
@@ -162,15 +178,16 @@ export function GuardrailPage({
   }
 
   function removeFix(index: number) {
+    resetOutput();
     setFixes((current) => current.filter((_, i) => i !== index));
   }
 
   async function verify() {
-    if (!file || fixes.length === 0) {
+    if (!file || !canVerify) {
       return;
     }
     setState("loading");
-    setProblem(null);
+    resetOutput();
     try {
       const response = await client.verifyFixes(file, fixes, {
         acceptedConstraintIds,
@@ -196,10 +213,9 @@ export function GuardrailPage({
         <p className="eyebrow">Agent guardrail</p>
         <h1>Verify an untrusted actor&apos;s proposed fixes</h1>
         <p>
-          Propose cell edits as an agent, tool, or human would. DataForge proves the correct ones
-          against an authoritative schema, holds or rejects the rest with an honest reason, and
-          emits a certificate you can re-verify. Nothing is applied &mdash; this is a stateless dry
-          run.
+          Check proposed cell edits against the declared schema and safety rules. Review the
+          result and download its verification certificate. The operator decides which values
+          belong in the record. The playground runs every check without writing to your CSV.
         </p>
       </header>
 
@@ -298,7 +314,8 @@ export function GuardrailPage({
           )}
 
           {fixes.length > 0 ? (
-            <ul className="fix-editor" aria-label="Proposed fixes">
+            <fieldset className="fix-editor-lock" disabled={busy} aria-label="Proposed fixes">
+              <ul className="fix-editor">
               {fixes.map((fix, index) => {
                 const whereEntries = fix.where ? Object.entries(fix.where) : null;
                 const whereKey = whereEntries?.[0]?.[0] ?? "";
@@ -361,16 +378,29 @@ export function GuardrailPage({
                         onChange={(event) => updateFix(index, { new_value: event.target.value })}
                       />
                     </label>
-                    <label>
-                      <span>Expected old (optional)</span>
-                      <input
-                        type="text"
-                        value={fix.expected_old_value ?? ""}
-                        onChange={(event) =>
-                          updateFix(index, { expected_old_value: event.target.value || null })
-                        }
-                      />
-                    </label>
+                    <div className="fix-editor__expected">
+                      <label className="fix-editor__match">
+                        <input
+                          type="checkbox"
+                          checked={fix.expected_old_value != null}
+                          onChange={(event) =>
+                            updateFix(index, { expected_old_value: event.target.checked ? "" : null })
+                          }
+                        />
+                        <span>Match old value</span>
+                      </label>
+                      <label>
+                        <span>Expected old value</span>
+                        <input
+                          type="text"
+                          value={fix.expected_old_value ?? ""}
+                          disabled={fix.expected_old_value == null}
+                          onChange={(event) =>
+                            updateFix(index, { expected_old_value: event.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
                     <button
                       type="button"
                       className="fix-editor__remove"
@@ -382,7 +412,8 @@ export function GuardrailPage({
                   </li>
                 );
               })}
-            </ul>
+              </ul>
+            </fieldset>
           ) : (
             <EvidenceNote
               title="No proposals yet"
@@ -407,22 +438,34 @@ export function GuardrailPage({
               <input
                 type="text"
                 value={proposer}
-                onChange={(event) => setProposer(event.target.value)}
+                disabled={busy}
+                onChange={(event) => {
+                  resetOutput();
+                  setProposer(event.target.value);
+                }}
               />
             </label>
             <label className="guardrail-toggle">
               <input
                 type="checkbox"
                 checked={confirmEscalations}
-                onChange={(event) => setConfirmEscalations(event.target.checked)}
+                disabled={busy}
+                onChange={(event) => {
+                  resetOutput();
+                  setConfirmEscalations(event.target.checked);
+                }}
               />
-              <span>Confirm escalations (dry run)</span>
+              <span>Evaluate escalated proposals in this dry run</span>
             </label>
             <label className="guardrail-toggle">
               <input
                 type="checkbox"
                 checked={allowUnproven}
-                onChange={(event) => setAllowUnproven(event.target.checked)}
+                disabled={busy}
+                onChange={(event) => {
+                  resetOutput();
+                  setAllowUnproven(event.target.checked);
+                }}
               />
               <span>Allow unproven</span>
             </label>
@@ -439,6 +482,7 @@ export function GuardrailPage({
         </div>
       </section>
 
+      {loadingInputs ? <LoadingState label="Loading guardrail inputs" /> : null}
       {state === "loading" ? <LoadingState label="Verifying proposed fixes" /> : null}
 
       {result ? (
@@ -470,19 +514,25 @@ export function GuardrailPage({
               }
             />
           ) : null}
-          <section className="handoff-panel" aria-labelledby="guardrail-handoff-title">
-            <div>
-              <p className="eyebrow">Handoff Capsule</p>
-              <h2 id="guardrail-handoff-title">Local verify-apply CLI commands</h2>
-            </div>
+          {result.exact_batch ? (
+            <ExactBatchHandoff batch={result.exact_batch} />
+          ) : (
+            <EvidenceNote
+              title="Exact batch unavailable"
+              body="Verify a complete batch of positional edits before downloading a plan."
+            />
+          )}
+          <details className="handoff-panel">
+            <summary>CLI commands for independent proposals</summary>
+            <p>These commands can apply a subset of the submitted edits.</p>
             <div className="command-list">
               <CommandRow label="Dry run" command={result.apply_handoff.dry_run_command} delay={0.04} />
-              <CommandRow label="Apply" command={result.apply_handoff.apply_command} delay={0.08} />
+              <CommandRow label="Apply eligible proposals" command={result.apply_handoff.apply_command} delay={0.08} />
               <CommandRow label="Audit" command={result.apply_handoff.audit_command} delay={0.12} />
               <CommandRow label="Revert" command={result.apply_handoff.revert_command} delay={0.16} />
             </div>
             <p>{result.apply_handoff.note}</p>
-          </section>
+          </details>
           <section className="route-actions" aria-label="Next pages">
             <button type="button" onClick={() => onNavigate("run")}>
               Back to the repair loop

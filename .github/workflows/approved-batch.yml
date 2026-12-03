@@ -1,0 +1,128 @@
+name: Installed approval checks
+
+on:
+  push:
+    branches: ["codex/dataforge-write-safety"]
+  pull_request:
+    branches: [main]
+    paths:
+      - "dataforge/**"
+      - "dataforge-mcp/**"
+      - "packages/dataforge-dbt/**"
+      - "pyproject.toml"
+      - "scripts/ci/installed_approved_batch.py"
+      - ".github/workflows/approved-batch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    name: Candidate wheels / ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Build and stage candidate wheels and dependencies
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install build
+          python -m build --wheel --outdir dist
+          python -m build dataforge-mcp --wheel --outdir dist
+          python -m build packages/dataforge-dbt --wheel --outdir dist
+          $wheels = @(Get-ChildItem -File dist -Filter '*.whl')
+          if ($wheels.Count -ne 3) { throw 'Expected exactly three candidate wheels' }
+          $paths = @($wheels.FullName)
+          python -m pip wheel --wheel-dir wheelhouse @paths
+          New-Item -ItemType Directory -Path install-evidence
+          $wheels | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding utf8 install-evidence/candidate-sha256.txt
+
+      - name: Resolve candidate packages by name and check receivers
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Avoid Windows path-length pressure from nesting another Python under the checkout.
+          foreach ($package in 'dataforge-07', 'dataforge-07-mcp', 'dataforge-07-dbt') {
+            $installation = Join-Path $env:RUNNER_TEMP "installed-$package"
+            python -m venv $installation
+            $interpreter = Join-Path $installation ($IsWindows ? 'Scripts/python.exe' : 'bin/python')
+            & $interpreter -m pip install --no-index --find-links wheelhouse `
+              --report "install-evidence/$package.json" $package
+            & $interpreter -m pip check
+            & $interpreter -I scripts/ci/installed_approved_batch.py candidate $package `
+              "install-evidence/$package.json" "install-evidence/candidate-sha256.txt"
+            if ($package -ne 'dataforge-07') {
+              $legacyPackage = $package.Replace('-', '_')
+              $previousPath = $env:PATH
+              try {
+                $scripts = Split-Path -Parent $interpreter
+                $env:PATH = "$scripts$([IO.Path]::PathSeparator)$previousPath"
+                & $interpreter scripts/ci/installed_package_smoke.py --package $legacyPackage `
+                  --output "install-evidence/$package-legacy-smoke.json"
+              } finally {
+                $env:PATH = $previousPath
+              }
+            }
+          }
+
+      - name: Retain candidate installation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-installation-${{ matrix.os }}-python-${{ matrix.python-version }}
+          path: |
+            dist/*.whl
+            install-evidence/
+          if-no-files-found: ignore
+
+  published:
+    name: Registry 0.1.0 receiver controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve registry 0.1.0 with its declared dependencies
+        shell: bash
+        run: |
+          mkdir -p install-evidence
+          python -m venv .installed-published
+          .installed-published/bin/python -m pip install --report install-evidence/published.json \
+            'dataforge-07==0.1.0' 'dataforge-07-mcp==0.1.0' 'dataforge-07-dbt==0.1.0'
+          .installed-published/bin/python -m pip check
+          .installed-published/bin/python -I scripts/ci/installed_approved_batch.py \
+            published-default install-evidence/published.json
+
+      - name: Replay registry receiver behavior with the compatible MCP SDK
+        shell: bash
+        run: |
+          .installed-published/bin/python -m pip install --report install-evidence/mcp-v1.json \
+            'mcp>=1.27,<2'
+          .installed-published/bin/python -m pip check
+          .installed-published/bin/python -I scripts/ci/installed_approved_batch.py \
+            published-compatibility install-evidence/published.json
+
+      - name: Retain registry installation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: published-installation
+          path: install-evidence/
+          if-no-files-found: ignore

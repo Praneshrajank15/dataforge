@@ -40,8 +40,8 @@ jobs:
               raise SystemExit(f"Refusing to publish prerelease version {version!r} to PyPI.")
           PY
 
-      - name: Canonical release gate
-        run: python -m dataforge.release.gate --json
+      - name: Qualify the release candidate
+        run: python -m dataforge.release.gate --candidate --json
 
       - name: Build package
         run: |
@@ -71,7 +71,7 @@ jobs:
           PY
           )"
           for attempt in 1 2 3 4 5; do
-            python -m pip install "dataforge_07==${PACKAGE_VERSION}" && break
+            python -m pip install "dataforge_07[bench]==${PACKAGE_VERSION}" && break
             if [ "$attempt" = "5" ]; then
               exit 1
             fi

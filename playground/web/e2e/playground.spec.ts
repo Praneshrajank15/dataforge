@@ -1,5 +1,9 @@
 ﻿import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
 import { analyzePayload, sampleCsv, sourceHash } from "./fixtures";
 
@@ -355,7 +359,7 @@ test("sample path analyzes, accepts constraints, exports evidence, and passes ac
 
   await activateAnalyze(page);
   await expect(page.getByRole("heading", { name: "1 issue group(s)" })).toBeVisible();
-  await expect(page.getByText("decimal shift")).toBeVisible();
+  await expect(page.getByText("decimal shift", { exact: true })).toBeVisible();
   await expect(primaryRepairMoment(page)).toBeVisible();
   await expect(page.getByText("All proposed fixes passed the SMT verifier.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "1 proven fix ready to apply" })).toBeVisible();
@@ -478,6 +482,7 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
   // since C4 those prove nothing, so the chip was claiming an authority it did not have while the
   // split assertion below was unsatisfiable.
   await expect(page.getByText(/Declared schema/)).toBeVisible();
+  await page.getByLabel("Evaluate escalated proposals in this dry run").check();
 
   // 2. Verify the proposals (keyboard-activate to stay robust across viewports).
   const verifyButton = page.getByRole("button", { name: "Verify proposed fixes" });
@@ -487,7 +492,8 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
 
   // 3. The guardrail verdict shows the proven/blocked split and a re-verifying certificate.
   await expect(page.getByRole("heading", { name: "1 proven, 3 blocked" })).toBeVisible();
-  await expect(page.getByText("zero corruptions", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download batch plan" })).toHaveCount(0);
+  await expect(page.getByText("Schema checks verify the declared constraints", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Verified external fixes" })).toBeVisible();
   await expect(
     page.locator(".would-apply-row").getByText("proven", { exact: true }),
@@ -508,6 +514,152 @@ test("guardrail verifies an untrusted agent batch and passes accessibility", asy
 
   const scan = await new AxeBuilder({ page }).analyze();
   expect(scan.violations).toEqual([]);
+});
+
+test("guardrail verifies only after new inputs finish loading", async ({ page }) => {
+  let finishScenario!: () => void;
+  const pendingScenario = new Promise<void>((resolve) => { finishScenario = resolve; });
+  await page.route("**/api/verify-scenarios/**", async (route) => {
+    await pendingScenario;
+    await route.fulfill({ json: verifyScenarioPayload() });
+  });
+  await page.goto("/playground/guardrail");
+  await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
+  const load = page.getByRole("button", { name: "Load scripted agent batch" });
+  await page.getByRole("button", { name: "Add fix", exact: true }).click();
+  const verify = page.getByRole("button", { name: "Verify proposed fixes" });
+  await expect(verify).toBeEnabled();
+  await load.click();
+  try {
+    await expect(page.getByRole("button", { name: "Add fix", exact: true })).toBeDisabled();
+    await expect(verify).toBeDisabled();
+  } finally {
+    finishScenario();
+  }
+  await expect(page.getByLabel("New value", { exact: true }).first()).toHaveValue("30");
+  await expect(verify).toBeEnabled();
+});
+
+test("guardrail downloads an exact batch the local CLI can apply and undo", async ({ page }, testInfo) => {
+  const source = testInfo.outputPath("local-private-name.csv");
+  await mkdir(dirname(source), { recursive: true });
+  const edits = [
+    { row: 0, column: "er_wait_time", old_value: "28", new_value: "30" },
+    { row: 1, column: "rating", old_value: "3.8", new_value: "4.0" },
+  ];
+  const updateWait = (csv: string, value: string) => csv.replace(",0.145,28", `,0.145,${value}`);
+  let verificationRequests = 0;
+  const requests: string[] = [];
+  const verifyUrl = "**/api/verify-fixes";
+  const sampleUrl = "**/api/samples/hospital_10rows";
+  const backend = process.env.DATAFORGE_HANDOFF_API;
+  const realApi = backend || process.env.DATAFORGE_PLAYGROUND_TEST_URL;
+  const sourceBytes = realApi
+    ? await readFile(new URL("../../api/samples/hospital_10rows.csv", import.meta.url))
+    : Buffer.from(sampleCsv);
+  await writeFile(source, sourceBytes);
+  const sourceText = sourceBytes.toString("utf8");
+  const sourceDigest = createHash("sha256").update(sourceBytes).digest("hex");
+  if (backend) {
+    await page.route("**/playground/config.js", async (route) => {
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: `window.__DATAFORGE_CONFIG__ = ${JSON.stringify({ BACKEND_URL: backend })};`,
+      });
+    });
+  }
+  if (realApi) {
+    for (const url of ["**/api/health", sampleUrl, "**/api/verify-scenarios/**", verifyUrl]) {
+      await page.unroute(url);
+    }
+  }
+  page.on("request", (request) => {
+    requests.push(`${request.url()} ${request.postData() ?? ""}`);
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/verify-fixes") {
+      verificationRequests += 1;
+    }
+  });
+
+  await page.goto("/playground/guardrail");
+  await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
+  if (!realApi) {
+    await page.route(verifyUrl, async (route) => {
+      const response = verifyFixesPayload();
+      await route.fulfill({
+        json: {
+          ...response,
+          source: { ...response.source, sha256: sourceDigest },
+          proposed_count: edits.length,
+          exact_batch: { backend: "csv", source_sha256: sourceDigest, edits },
+        },
+      });
+    });
+  }
+  await page.getByRole("button", { name: "Load scripted agent batch" }).click();
+  for (const index of [4, 3]) {
+    await page.getByRole("button", { name: `Remove fix ${index}` }).click();
+  }
+  const replacements = page.getByLabel("New value", { exact: true });
+  await replacements.nth(1).fill("4.0");
+  await page.getByLabel("Evaluate escalated proposals in this dry run").check();
+  const verified = page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/api/verify-fixes"
+  );
+  await page.getByRole("button", { name: "Verify proposed fixes" }).click();
+  const verification = await verified;
+  expect(verification.ok(), await verification.text()).toBe(true);
+  const download = page.getByRole("button", { name: "Download batch plan" });
+  await expect(download).toBeDisabled();
+  await page.getByLabel("Resolved absolute CSV path").fill(source);
+  const downloaded = page.waitForEvent("download");
+  await download.click();
+  const earlierName = (await downloaded).suggestedFilename();
+  const downloadedAgain = page.waitForEvent("download");
+  await download.click();
+  const file = await downloadedAgain;
+  const filename = file.suggestedFilename();
+  expect(filename).not.toBe(earlierName);
+  await expect(page.getByText(`dataforge approve-batch ${filename}`, { exact: true })).toBeVisible();
+  const plan = testInfo.outputPath(filename);
+  await file.saveAs(plan);
+  expect(JSON.parse(await readFile(plan, "utf8"))).toEqual({
+    backend: "csv", target: source, source_sha256: sourceDigest, edits,
+  });
+  expect(verificationRequests).toBe(1);
+
+  const cli = process.env.DATAFORGE_HANDOFF_CLI;
+  if (cli) {
+    const stateRoot = testInfo.outputPath("approvals");
+    const approval = ["approve-batch", plan, "--state-root", stateRoot];
+    const preview = spawnSync(cli, approval, { encoding: "utf8", input: "" });
+    const confirmation = /SHA-256 ([a-f0-9]{64})/.exec(preview.stderr)?.[1];
+    expect(preview.status).not.toBe(0);
+    expect(confirmation).toBeTruthy();
+    const approve = spawnSync(cli, approval, { encoding: "utf8", input: `${confirmation}\n` });
+    expect(approve.status, approve.stderr).toBe(0);
+    const digest = JSON.parse(approve.stdout).digest;
+    const staleBytes = updateWait(sourceText, "29");
+    await writeFile(source, staleBytes);
+    const stale = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(stale.status).toBe(1);
+    expect(JSON.parse(stale.stderr)).toMatchObject({ status: "held", reason: expect.stringContaining("current '29'") });
+    expect(await readFile(source, "utf8")).toBe(staleBytes);
+    await writeFile(source, sourceBytes);
+    const apply = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(apply.status, apply.stderr).toBe(0);
+    const changed = (await readFile(source, "utf8")).replace(/\r\n/g, "\n").trimEnd();
+    const expected = updateWait(sourceText, "30").replace(",3.8,0.031,", ",4.0,0.031,");
+    expect(changed).toBe(expected.replace(/\r\n/g, "\n").trimEnd());
+    const replay = spawnSync(cli, ["apply-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(replay.status, replay.stderr).toBe(0);
+    expect(JSON.parse(replay.stdout).status).toBe("already_applied");
+    const undo = spawnSync(cli, ["undo-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
+    expect(undo.status, undo.stderr).toBe(0);
+    expect(await readFile(source)).toEqual(sourceBytes);
+  }
+  await replacements.first().fill("31");
+  await expect(download).toHaveCount(0);
+  expect(requests.some((request) => request.includes("local-private-name"))).toBe(false);
 });
 
 test("uploaded CSV path validates and analyzes without samples", async ({ page }) => {

@@ -31,7 +31,7 @@ def test_testpypi_workflow_uses_trusted_publishing_and_installed_smoke() -> None
     assert "repository-url: https://test.pypi.org/legacy/" in workflow
     assert "--extra-index-url https://pypi.org/simple/" in workflow
     assert 'Path("pyproject.toml")' in workflow
-    assert '"dataforge_07==${PACKAGE_VERSION}"' in workflow
+    assert '"dataforge_07[bench]==${PACKAGE_VERSION}"' in workflow
     assert "dataforge_07==0.1.0" not in workflow
     assert "scripts/ci/installed_cli_smoke.py" in workflow
     assert "dataforge-testpypi-installed-cli-smoke" in workflow

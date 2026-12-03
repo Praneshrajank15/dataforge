@@ -7,6 +7,8 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: true,
+    minify: "terser",
+    terserOptions: { compress: { passes: 2 }, maxWorkers: 2 },
     rollupOptions: {
       output: {
         // Third-party code is split from application code so the bundle budget is

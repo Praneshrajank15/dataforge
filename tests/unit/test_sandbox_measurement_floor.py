@@ -42,6 +42,9 @@ _UNSAFE_UNATTENDED = {
     "mutate_autoapply_guards.py": "mutates product source in place",
     "mutate_domain_vocabulary.py": "rewrites the generated vocabulary",
     "installed_cli_smoke.py": "requires an installed console script, not just the source",
+    "publish_trust.py": "is a library module with no standalone check",
+    "registry_approval_smoke.py": "creates an environment and installs artifacts from a registry",
+    "summarize_audit_tests.py": "writes a report from an existing JUnit XML file",
     "attestation_conformance.py": (
         "shells out to `npx vitest`, and the sandbox has neither node nor node_modules "
         "(the latter is excluded from the snapshot), so it always fails there for "

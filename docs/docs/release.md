@@ -6,22 +6,36 @@ DataForge is release-ready only when the local source tree, public contracts,
 and external evidence tell the same story: CLI-first CSV/DuckDB repair,
 `pip install dataforge_07` works from PyPI and installs the `dataforge`
 CLI/import namespace,
-`https://dataforge.praneshrajan15.workers.dev/playground` serves the production
-playground, MCP tools keep apply disabled by default, OpenEnv/eval support is
+the [public Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+serves the browser and API from one origin, MCP tools keep apply disabled by default, OpenEnv/eval support is
 usable, dbt-duckdb proof exists, and every published model-quality claim has
 verifier evidence. Design-partner evidence and full model-family evidence are
 separate full-vision gates until their manifests exist.
 
-Required local gate:
+Qualify a candidate on hosted CI using the candidate mode of both gates.
 
 ```bash
-python scripts/ci/backend_gate.py --require-optional
-python -m dataforge.release.gate --json
+python scripts/ci/backend_gate.py --require-optional --candidate
+python -m dataforge.release.gate --candidate --json
 ```
 
 The optional backend-gate checks become mandatory before release: dependency
 audit, SBOM generation, and package builds must succeed. The repository threat
 model must be reviewed before tagging.
+
+Candidate mode still validates the retained publication report, including
+its registry artifacts, Trusted Publisher identities and successful smoke
+logs. It permits the recorded versions to precede the packages under
+qualification. The candidate gate builds, audits and installs the checkout's
+artifacts without uploading them.
+
+After an authorized upload, use the fresh-install proofs from each registry
+to regenerate the publication report. For packages at different versions, use
+the report generator's `--checkout-versions` option to read each project version.
+Run `python scripts/ci/readme_truth.py`
+without candidate mode. This requires each recorded release to match the
+corresponding checkout version. The Release smoke workflow exposes the same
+strict check in its `published` mode. It has no upload step.
 
 ## Public Contracts
 
@@ -41,12 +55,16 @@ snapshots, and the changelog in the same change.
 
 ## PyPI And TestPyPI Evidence
 
-Status: complete for `0.1.0`.
+The release report records core, MCP and dbt at `0.1.1`. The evals and agent
+patterns packages remain at `0.1.0`.
 
 `docs/evidence/pypi/publish_report.json` records the generated
 `dataforge_pypi_publish_report_v2` for `dataforge_07`,
 `dataforge_07_mcp`, `dataforge_07_evals`, `dataforge_07_agent_patterns`, and
 `dataforge_07_dbt`.
+
+The original full-vision gate uses the archived `publish_report-0.1.0.json`
+for its edition-specific publication proof.
 
 Required evidence for each package:
 
@@ -56,6 +74,7 @@ Required evidence for each package:
   API publish predicate, and GitHub Trusted Publisher identity for every wheel
   and sdist.
 - Stored TestPyPI and PyPI fresh-install smoke logs under `docs/evidence/pypi/`.
+  The 0.1.1 logs bind each exact wheel hash to an installed receiver check.
 
 DataForge targets SLSA v1.2-style provenance verification for released
 artifacts. The project does not claim a SLSA level unless a separate verifier
@@ -93,10 +112,11 @@ Do not write
 design-partner or model-family evidence exists and every manifest path points
 at a stored artifact.
 
-The PyPI report must be generated, not hand-filled. It verifies public registry
-metadata, downloaded artifact hashes, PyPI Integrity API provenance for wheel
-and sdist files, and the expected `Aegis15/dataforge` GitHub Trusted Publisher
-workflow identity.
+Generate the PyPI report from public registry metadata, downloaded artifact
+hashes and PyPI Integrity API provenance for the wheel and source distribution.
+Verify each edition against its pinned GitHub repository, workflow and ref.
+The 0.1.0 attestations identify `Aegis15/dataforge`. Core, MCP and dbt 0.1.1
+identify `praneshrajan15/dataforge`.
 
 Design-partner manifests must point at sanitized evidence notes and separate
 consent JSON records. The evidence note records task outcome, timing, trust

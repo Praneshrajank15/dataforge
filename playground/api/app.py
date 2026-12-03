@@ -10,6 +10,7 @@ directory and is discarded before the request completes.
 """
 
 import asyncio
+import csv
 import hashlib
 import io
 import json
@@ -774,6 +775,23 @@ class VerifyScenarioView(BaseModel):
     """
 
 
+class ExactCsvEdit(BaseModel):
+    """A verified edit with the old value read from the uploaded CSV."""
+
+    row: int = Field(ge=0)
+    column: str
+    old_value: str
+    new_value: str
+
+
+class ExactCsvBatch(BaseModel):
+    """A complete CSV proposal for review by the operator on their own machine."""
+
+    backend: Literal["csv"]
+    source_sha256: str
+    edits: list[ExactCsvEdit]
+
+
 class VerifyFixesResponse(BaseModel):
     """Guardrail verdict for externally-proposed fixes (dry-run only).
 
@@ -790,6 +808,7 @@ class VerifyFixesResponse(BaseModel):
     proposed_count: int
     authoritative_schema: bool
     would_apply: list[VerifiedFixView]
+    exact_batch: ExactCsvBatch | None = None
     receipt: RepairReceiptView
     verification: VerificationSummary
     certificate: CertificateView
@@ -1753,7 +1772,12 @@ def _parse_external_fixes(raw: str | None) -> list[ExternalFix]:
                 ),
             }
             if has_row:
-                fix_kwargs["row"] = int(spec["row"])
+                row = spec["row"]
+                if isinstance(row, str) and re.fullmatch(r"[0-9]+", row):
+                    row = int(row)
+                if not isinstance(row, int) or isinstance(row, bool):
+                    raise ValueError("'row' must identify an integer row without rounding.")
+                fix_kwargs["row"] = row
             if where_dict is not None:
                 fix_kwargs["where"] = where_dict
             fixes.append(ExternalFix(**fix_kwargs))
@@ -1915,17 +1939,18 @@ def _apply_handoff(source_name: str, receipt: RepairReceiptView) -> ApplyHandoff
     )
 
 
-def _verify_apply_handoff(source_name: str, receipt: RepairReceiptView) -> ApplyHandoff:
+def _verify_apply_handoff(
+    source_name: str, receipt: RepairReceiptView, *, confirm_escalations: bool
+) -> ApplyHandoff:
     """Build the local ``verify-apply`` CLI handoff for externally-proposed fixes."""
     source_ref = f"path/to/{source_name}"
     constraints = " --constraints constraints.json" if receipt.accepted_constraint_ids else ""
     dry_run_command = (
         f"dataforge verify-apply {source_ref} --fixes fixes.json{constraints} --dry-run"
     )
-    apply_command = (
-        f"dataforge verify-apply {source_ref} --fixes fixes.json{constraints} "
-        "--apply --confirm-escalations"
-    )
+    apply_command = f"dataforge verify-apply {source_ref} --fixes fixes.json{constraints} --apply"
+    if confirm_escalations:
+        apply_command += " --confirm-escalations"
     txn_ref = receipt.txn_id or "<txn-id>"
     return ApplyHandoff(
         source_name=source_name,
@@ -2122,6 +2147,63 @@ def _agent_analyze_upload(
     return base
 
 
+def _exact_csv_batch(
+    proposals: list[ExternalFix],
+    verified: list[VerifiedFix],
+    source_bytes: bytes,
+    source_sha256: str,
+) -> ExactCsvBatch | None:
+    """Export in submission order only when the entire batch matches the uploaded records."""
+    if not proposals or len(verified) != len(proposals):
+        return None
+    by_cell = {
+        (fix.row, fix.column): fix for fix in verified if fix.verification_strength == "proven"
+    }
+    if len(by_cell) != len(proposals):
+        return None
+    edits = []
+    for proposal in proposals:
+        fix = by_cell.pop((proposal.row, proposal.column), None)
+        if (
+            proposal.where is not None
+            or fix is None
+            or fix.new_value != proposal.new_value
+            or fix.old_value == fix.new_value
+            or proposal.expected_old_value not in (None, fix.old_value)
+        ):
+            return None
+        edits.append(
+            ExactCsvEdit(
+                row=fix.row, column=fix.column, old_value=fix.old_value, new_value=fix.new_value
+            )
+        )
+
+    # The local writer counts physical CSV records and requires unique header names.
+    # DictReader used by the verifier can skip blank records and collapse duplicate names.
+    try:
+        reader = csv.reader(io.StringIO(source_bytes.decode("utf-8-sig"), newline=""), strict=True)
+        columns = next(reader, [])
+        if not columns or len(set(columns)) != len(columns):
+            return None
+        indexes = {name: i for i, name in enumerate(columns)}
+        by_row: dict[int, list[ExactCsvEdit]] = defaultdict(list)
+        for edit in edits:
+            if edit.column not in indexes:
+                return None
+            by_row[edit.row].append(edit)
+        for row, values in enumerate(reader):
+            if len(values) != len(columns):
+                return None
+            for edit in by_row.pop(row, []):
+                if values[indexes[edit.column]] != edit.old_value:
+                    return None
+        if by_row:
+            return None
+    except (UnicodeDecodeError, csv.Error):
+        return None
+    return ExactCsvBatch(backend="csv", source_sha256=source_sha256, edits=edits)
+
+
 def _verify_fixes_upload(
     *,
     upload_name: str,
@@ -2129,7 +2211,7 @@ def _verify_fixes_upload(
     fixes: list[ExternalFix],
     accepted_constraint_ids: list[str],
     proposer: str,
-    confirm_escalations: bool,
+    confirm_escalations: bool | None,
     allow_unproven: bool,
     declared_schema: str | None = None,
 ) -> VerifyFixesResponse:
@@ -2167,7 +2249,8 @@ def _verify_fixes_upload(
                 constraints=constraints_artifact,
                 constraints_artifact_sha256=constraints_sha256,
                 proposer=proposer,
-                confirm_escalations=confirm_escalations,
+                # Preserve the dry-run preview for older clients which omit the flag.
+                confirm_escalations=True if confirm_escalations is None else confirm_escalations,
                 allow_unproven_autoapply=allow_unproven,
             )
         )
@@ -2187,6 +2270,7 @@ def _verify_fixes_upload(
         proposed_count=len(fixes),
         authoritative_schema=bool(declared_schema),
         would_apply=_fix_views(result.fixes),
+        exact_batch=_exact_csv_batch(fixes, result.fixes, source_bytes, source_sha256),
         receipt=receipt,
         verification=VerificationSummary(
             safety_verdict=receipt.safety_verdict,
@@ -2202,7 +2286,9 @@ def _verify_fixes_upload(
             upload_name=upload_name,
             source_bytes=source_bytes,
         ),
-        apply_handoff=_verify_apply_handoff(upload_name, receipt),
+        apply_handoff=_verify_apply_handoff(
+            upload_name, receipt, confirm_escalations=confirm_escalations is True
+        ),
         limitations=[
             "Hosted verification is stateless and dry-run only; no upload is ever mutated.",
             "External values are untrusted: a fix is proven (would auto-apply) only against an "
@@ -2939,7 +3025,7 @@ async def verify_fixes(
     accepted_constraint_ids: str | None = Form(default=None),
     declared_schema: str | None = Form(default=None),
     proposer: str = Form(default="external-agent"),
-    confirm_escalations: bool = Form(default=True),
+    confirm_escalations: bool | None = Form(default=None),
     allow_unproven: bool = Form(default=False),
 ) -> VerifyFixesResponse:
     """Verify externally-proposed cell fixes through the shared prove gate (dry run).

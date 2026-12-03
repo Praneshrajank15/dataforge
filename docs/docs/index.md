@@ -36,15 +36,12 @@ it does not claim design-partner or customer validation evidence yet.
 - OpenEnv-compatible actions for data inspection, SQL, statistics, diagnosis,
   repair, and root-cause analysis.
 - Benchmark scripts and generated reports for Hospital and Flights.
-- A React playground deployed through Cloudflare Workers Static Assets, backed
-  by a Hugging Face Docker Space API.
+- A React playground and API served together by Azure Container Apps.
 - Published PyPI/TestPyPI packages for the core CLI, MCP server, eval harness,
   dbt adapter, and reusable agent patterns.
 
-The current verified public playground is
-`https://dataforge.praneshrajan15.workers.dev/playground`; the API backend is
-`https://Praneshrajan15-dataforge-playground.hf.space`. That Workers URL is
-the production playground surface and release URL.
+Open the [public Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+to try the dry-run proof loop and exact CSV batch handoff.
 
 ## Benchmark Evidence
 

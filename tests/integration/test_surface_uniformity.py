@@ -136,7 +136,8 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
         "user_data",
         "atomic_write_bytes: the single leaf that can rewrite a user CSV.",
         gate="Callers only: apply_transaction (enforce_proven_only) and "
-        "revert_transaction (audit verdict + post-state hash match).",
+        "revert_transaction (audit verdict + post-state hash match), or an exact batch "
+        "with recorded approval and snapshot or post-state verification under the source lock.",
     ),
     WritePrimitive(
         "dataforge:transactions/files.py",
@@ -151,6 +152,14 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
         "user_data",
         "COMMIT of forward/rollback SQL against the user's relation.",
         gate="enforce_plan_proven_only at the top of apply_patch_plan.",
+    ),
+    WritePrimitive(
+        "dataforge:stores/approved_duckdb.py",
+        "sql_mutate",
+        "user_data",
+        "Commits reviewed cell updates and the corresponding batch marker in one transaction.",
+        gate="execute_approved_batch checks the recorded digest and target. _change_batch "
+        "checks every cell before and after the write, and checks the committed marker on replay.",
     ),
     WritePrimitive(
         "dataforge:stores/duckdb.py",
@@ -208,6 +217,12 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
     ),
     WritePrimitive(
         "dataforge:engine/repair.py", "unlink", "metadata", "Snapshot cleanup on failure."
+    ),
+    WritePrimitive(
+        "dataforge:stores/repair.py",
+        "write_bytes",
+        "scratch",
+        "Serializes the relation into a temporary CSV for dry-run verification.",
     ),
     WritePrimitive("dataforge:transactions/files.py", "unlink", "metadata", "Lock-file release."),
     WritePrimitive(

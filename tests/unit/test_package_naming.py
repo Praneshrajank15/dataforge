@@ -40,7 +40,7 @@ def test_mcp_distribution_uses_dataforge07_distribution_and_legacy_alias() -> No
     project = pyproject["project"]
 
     assert project["name"] == "dataforge_07_mcp"
-    assert "dataforge_07>=0.1.0,<0.2" in project["dependencies"]
+    assert "dataforge_07>=0.1.1,<0.2" in project["dependencies"]
     assert project["scripts"]["dataforge-mcp"] == "dataforge_mcp.server:main"
     assert project["scripts"]["dataforge15-mcp"] == "dataforge_mcp.server:main"
 
@@ -56,7 +56,7 @@ def test_monorepo_side_packages_use_dataforge07_distribution_names() -> None:
         "dataforge-dbt": {
             "name": "dataforge_07_dbt",
             "script": ("dataforge-dbt", "dataforge_dbt.dispatch:main"),
-            "dependency": "dataforge_07>=0.1.0,<0.2",
+            "dependency": "dataforge_07>=0.1.1,<0.2",
         },
         "dataforge-agent-patterns": {
             "name": "dataforge_07_agent_patterns",

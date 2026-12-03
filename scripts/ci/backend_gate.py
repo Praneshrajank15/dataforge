@@ -981,6 +981,11 @@ def _secret_scan() -> bool:
 def main() -> int:
     """Run the backend gate."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--candidate",
+        action="store_true",
+        help="Validate retained publication evidence while qualifying an unpublished candidate.",
+    )
     parser.add_argument("--skip-full-tests", action="store_true", help="Skip full pytest suite.")
     parser.add_argument(
         "--require-optional",
@@ -1183,7 +1188,14 @@ def main() -> int:
                     [PYTHON, "-m", "pytest", "integration_tests"],
                     cwd=PROJECT_ROOT / "packages" / "dataforge-dbt",
                 ),
-                GateCommand("README truth", [PYTHON, "scripts/ci/readme_truth.py"]),
+                GateCommand(
+                    "README truth",
+                    [
+                        PYTHON,
+                        "scripts/ci/readme_truth.py",
+                        *(["--candidate"] if args.candidate else []),
+                    ],
+                ),
                 GateCommand(
                     "benchmark truth", [PYTHON, "scripts/ci/benchmark_truth.py", "--check"]
                 ),

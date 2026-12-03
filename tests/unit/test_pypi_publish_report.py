@@ -21,17 +21,17 @@ def _download_url(index: str, filename: str) -> str:
     return f"https://files.example/{index}/{filename}"
 
 
-def _provenance_url(index: str, package: str, filename: str) -> str:
-    return f"https://{index}.example/integrity/{package}/0.1.0/{filename}/provenance"
+def _provenance_url(index: str, package: str, filename: str, version: str) -> str:
+    return f"https://{index}.example/integrity/{package}/{version}/{filename}/provenance"
 
 
-def _project_payload(package: str, index: str) -> dict[str, Any]:
-    wheel = f"{package}-0.1.0-py3-none-any.whl"
-    sdist = f"{package}-0.1.0.tar.gz"
+def _project_payload(package: str, index: str, version: str) -> dict[str, Any]:
+    wheel = f"{package}-{version}-py3-none-any.whl"
+    sdist = f"{package}-{version}.tar.gz"
     return {
-        "info": {"version": "0.1.0"},
+        "info": {"version": version},
         "releases": {
-            "0.1.0": [
+            version: [
                 {
                     "filename": wheel,
                     "packagetype": "bdist_wheel",
@@ -51,13 +51,13 @@ def _project_payload(package: str, index: str) -> dict[str, Any]:
     }
 
 
-def _simple_payload(package: str, index: str) -> dict[str, Any]:
-    wheel = f"{package}-0.1.0-py3-none-any.whl"
-    sdist = f"{package}-0.1.0.tar.gz"
+def _simple_payload(package: str, index: str, version: str) -> dict[str, Any]:
+    wheel = f"{package}-{version}-py3-none-any.whl"
+    sdist = f"{package}-{version}.tar.gz"
     return {
         "files": [
-            {"filename": wheel, "provenance": _provenance_url(index, package, wheel)},
-            {"filename": sdist, "provenance": _provenance_url(index, package, sdist)},
+            {"filename": wheel, "provenance": _provenance_url(index, package, wheel, version)},
+            {"filename": sdist, "provenance": _provenance_url(index, package, sdist, version)},
         ]
     }
 
@@ -70,23 +70,23 @@ def _statement(filename: str, sha256: str) -> str:
     return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
 
 
-def _provenance_payload(package: str, index: str, filename: str) -> dict[str, Any]:
+def _provenance_payload(package: str, index: str, filename: str, version: str) -> dict[str, Any]:
     kind = "wheel" if filename.endswith(".whl") else "sdist"
     workflow = (
         pypi_publish_report.PYPI_WORKFLOWS[package]
         if index == "pypi"
         else pypi_publish_report.TESTPYPI_WORKFLOWS[package]
     )
+    source = pypi_publish_report.trusted_publish_source(package, version)
+    assert source is not None
+    repository, ref = source
     sha256 = _hash(index, package, kind)
     return {
         "trusted_publisher": {
-            "repository": pypi_publish_report.EXPECTED_PUBLISHER_REPOSITORY,
+            "repository": repository,
             "workflow": workflow,
-            "ref": "refs/tags/v0.1.0",
-            "identity": (
-                "https://github.com/Aegis15/dataforge/.github/workflows/"
-                f"{workflow}@refs/tags/v0.1.0"
-            ),
+            "ref": ref,
+            "identity": f"https://github.com/{repository}/.github/workflows/{workflow}@{ref}",
             "oidc_issuer": pypi_publish_report.EXPECTED_OIDC_ISSUER,
         },
         "attestation_bundles": [
@@ -95,28 +95,34 @@ def _provenance_payload(package: str, index: str, filename: str) -> dict[str, An
     }
 
 
-def _install_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+def _install_fakes(
+    monkeypatch: pytest.MonkeyPatch, *, versions: dict[str, str] | None = None
+) -> None:
+    published_versions = versions or dict.fromkeys(pypi_publish_report.PACKAGES, "0.1.0")
+
     def fake_fetch_json(url: str) -> dict[str, Any]:
-        for package in pypi_publish_report.PACKAGES:
+        for package, version in published_versions.items():
             for index in ("pypi", "testpypi"):
-                if url == _provenance_url(index, package, f"{package}-0.1.0-py3-none-any.whl"):
-                    return _provenance_payload(package, index, f"{package}-0.1.0-py3-none-any.whl")
-                if url == _provenance_url(index, package, f"{package}-0.1.0.tar.gz"):
-                    return _provenance_payload(package, index, f"{package}-0.1.0.tar.gz")
-                if f"/pypi/{package}/json" in url:
-                    found_index = "testpypi" if "test.pypi.org" in url else "pypi"
-                    return _project_payload(package, found_index)
-                if f"/simple/{package.replace('_', '-')}/" in url:
-                    found_index = "testpypi" if "test.pypi.org" in url else "pypi"
-                    return _simple_payload(package, found_index)
+                wheel = f"{package}-{version}-py3-none-any.whl"
+                sdist = f"{package}-{version}.tar.gz"
+                if url == _provenance_url(index, package, wheel, version):
+                    return _provenance_payload(package, index, wheel, version)
+                if url == _provenance_url(index, package, sdist, version):
+                    return _provenance_payload(package, index, sdist, version)
+            if f"/pypi/{package}/json" in url:
+                found_index = "testpypi" if "test.pypi.org" in url else "pypi"
+                return _project_payload(package, found_index, version)
+            if f"/simple/{package.replace('_', '-')}/" in url:
+                found_index = "testpypi" if "test.pypi.org" in url else "pypi"
+                return _simple_payload(package, found_index, version)
         raise AssertionError(url)
 
     def fake_fetch_bytes(url: str) -> bytes:
-        for package in pypi_publish_report.PACKAGES:
+        for package, version in published_versions.items():
             for index in ("pypi", "testpypi"):
                 for kind, filename in (
-                    ("wheel", f"{package}-0.1.0-py3-none-any.whl"),
-                    ("sdist", f"{package}-0.1.0.tar.gz"),
+                    ("wheel", f"{package}-{version}-py3-none-any.whl"),
+                    ("sdist", f"{package}-{version}.tar.gz"),
                 ):
                     if url == _download_url(index, filename):
                         return f"{index}:{package}:{kind}".encode()
@@ -134,8 +140,8 @@ def test_generate_publish_report_uses_public_metadata_and_smoke_logs(
     smoke_dir = evidence_root / "pypi"
     smoke_dir.mkdir(parents=True)
     for package in pypi_publish_report.PACKAGES:
-        (smoke_dir / f"{package}-testpypi-smoke.json").write_text("{}", encoding="utf-8")
-        (smoke_dir / f"{package}-pypi-smoke.json").write_text("{}", encoding="utf-8")
+        (smoke_dir / f"{package}-testpypi-smoke.json").write_text('{"ok": true}', encoding="utf-8")
+        (smoke_dir / f"{package}-pypi-smoke.json").write_text('{"ok": true}', encoding="utf-8")
 
     _install_fakes(monkeypatch)
     report = pypi_publish_report.generate_report(
@@ -165,6 +171,93 @@ def test_generate_publish_report_uses_public_metadata_and_smoke_logs(
         )
 
 
+def test_generate_report_uses_each_packages_checkout_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected_versions = dict.fromkeys(pypi_publish_report.PACKAGES, "0.1.0")
+    for package in ("dataforge_07", "dataforge_07_mcp", "dataforge_07_dbt"):
+        expected_versions[package] = "0.1.1"
+    evidence_root = tmp_path / "evidence"
+    smoke_dir = evidence_root / "pypi"
+    smoke_dir.mkdir(parents=True)
+    for package, relative in pypi_publish_report.PACKAGE_PROJECT_FILES.items():
+        project_file = tmp_path / relative
+        project_file.parent.mkdir(parents=True, exist_ok=True)
+        project_file.write_text(
+            f'[project]\nname = "{package}"\nversion = "{expected_versions[package]}"\n',
+            encoding="utf-8",
+        )
+        for index in ("pypi", "testpypi"):
+            relative_log = pypi_publish_report._smoke_path(
+                "pypi", package, index, expected_versions[package]
+            )
+            (evidence_root / relative_log).write_text(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "registry_release": {
+                            "index": index,
+                            "package": package,
+                            "version": expected_versions[package],
+                            "wheel_sha256": hashlib.sha256(
+                                f"{index}:{package}:wheel".encode()
+                            ).hexdigest(),
+                            "approved_batch_smoke": True,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+    _install_fakes(monkeypatch, versions=expected_versions)
+
+    versions = pypi_publish_report._checkout_versions(tmp_path)
+    report = pypi_publish_report.generate_report(
+        package_versions=versions,
+        workflow_run_url="https://github.com/Aegis15/dataforge/actions/runs/1",
+        evidence_root=evidence_root,
+        smoke_log_dir="pypi",
+    )
+
+    assert versions == expected_versions
+    assert {entry.name: entry.version for entry in report.packages} == expected_versions
+    for entry in report.packages:
+        expected_version = expected_versions[entry.name]
+        for index_state in (entry.pypi, entry.testpypi):
+            assert index_state.wheel.filename == f"{entry.name}-{expected_version}-py3-none-any.whl"
+            assert index_state.sdist.filename == f"{entry.name}-{expected_version}.tar.gz"
+
+
+def test_generate_report_requires_exact_package_version_keys(tmp_path: Path) -> None:
+    versions = dict.fromkeys(pypi_publish_report.PACKAGES, "0.1.0")
+    versions["unknown_package"] = versions.pop("dataforge_07")
+
+    with pytest.raises(RuntimeError, match="missing.*dataforge_07.*unexpected.*unknown_package"):
+        pypi_publish_report.generate_report(
+            package_versions=versions,
+            workflow_run_url="https://github.com/Aegis15/dataforge/actions/runs/1",
+            evidence_root=tmp_path,
+            smoke_log_dir="pypi",
+        )
+
+
+def test_current_registry_smoke_must_match_its_wheel() -> None:
+    evidence = {
+        "ok": True,
+        "registry_release": {
+            "index": "pypi",
+            "package": "dataforge_07",
+            "version": "0.1.1",
+            "wheel_sha256": "a" * 64,
+            "approved_batch_smoke": True,
+        },
+    }
+    matches = pypi_publish_report.registry_smoke_matches
+    expected = {"index": "pypi", "package": "dataforge_07", "version": "0.1.1"}
+    assert matches(evidence, **expected, wheel_sha256="a" * 64)
+    assert not matches(evidence, **expected, wheel_sha256="b" * 64)
+    assert not matches({"ok": True}, **expected, wheel_sha256="a" * 64)
+
+
 def test_generate_publish_report_refuses_missing_smoke_logs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,8 +281,8 @@ def test_generate_publish_report_refuses_wrong_publisher_workflow(
     smoke_dir = evidence_root / "pypi"
     smoke_dir.mkdir(parents=True)
     for package in pypi_publish_report.PACKAGES:
-        (smoke_dir / f"{package}-testpypi-smoke.json").write_text("{}", encoding="utf-8")
-        (smoke_dir / f"{package}-pypi-smoke.json").write_text("{}", encoding="utf-8")
+        (smoke_dir / f"{package}-testpypi-smoke.json").write_text('{"ok": true}', encoding="utf-8")
+        (smoke_dir / f"{package}-pypi-smoke.json").write_text('{"ok": true}', encoding="utf-8")
 
     _install_fakes(monkeypatch)
     original_fetch_json = pypi_publish_report._fetch_json

@@ -7,11 +7,23 @@ import base64
 import hashlib
 import json
 import re
+import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
+
+if __package__ in {None, ""}:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.publish_trust import (
+    github_repository_path,
+    registry_smoke_matches,
+    trusted_publish_source,
+)
 
 PACKAGES = (
     "dataforge_07",
@@ -20,17 +32,18 @@ PACKAGES = (
     "dataforge_07_dbt",
     "dataforge_07_agent_patterns",
 )
+PACKAGE_PROJECT_FILES = {
+    "dataforge_07": "pyproject.toml",
+    "dataforge_07_mcp": "dataforge-mcp/pyproject.toml",
+    "dataforge_07_evals": "packages/dataforge-evals/pyproject.toml",
+    "dataforge_07_dbt": "packages/dataforge-dbt/pyproject.toml",
+    "dataforge_07_agent_patterns": "packages/dataforge-agent-patterns/pyproject.toml",
+}
 PYPI_JSON = "https://pypi.org/pypi"
 TESTPYPI_JSON = "https://test.pypi.org/pypi"
 PYPI_SIMPLE = "https://pypi.org/simple"
 TESTPYPI_SIMPLE = "https://test.pypi.org/simple"
 PUBLISH_ATTESTATION_PREDICATE = "https://docs.pypi.org/attestations/publish/v1"
-# Historical, not a link -- see the long note at the same constant in
-# dataforge/release/full_vision.py. This is the OIDC publisher identity inside the
-# attestations for the released 0.1.0 artifacts, so it must keep naming the repository as it
-# stood at publication even though the repo has since been renamed and every [project.urls]
-# entry now points at the new owner.
-EXPECTED_PUBLISHER_REPOSITORY = "Aegis15/dataforge"
 EXPECTED_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 PYPI_WORKFLOWS = {
     "dataforge_07": "publish-dataforge.yml",
@@ -332,13 +345,17 @@ def _publisher_from_attestation(
 
 
 def _validate_publisher(
-    publisher: PublisherEvidence, *, package: str, expected_workflow: str
+    publisher: PublisherEvidence, *, package: str, version: str, expected_workflow: str
 ) -> PublisherEvidence:
     """Require the Trusted Publisher identity expected for this package."""
-    if publisher.repository != EXPECTED_PUBLISHER_REPOSITORY:
+    source = trusted_publish_source(package, version)
+    if source is None:
+        raise RuntimeError(f"{package} {version}: no Trusted Publisher policy for this release")
+    repository, ref = source
+    if publisher.repository.casefold() != repository.casefold():
         raise RuntimeError(
             f"{package}: Trusted Publisher repository is {publisher.repository!r}, "
-            f"expected {EXPECTED_PUBLISHER_REPOSITORY!r}"
+            f"expected {repository!r}"
         )
     if publisher.workflow != expected_workflow:
         raise RuntimeError(
@@ -350,10 +367,12 @@ def _validate_publisher(
             f"{package}: Trusted Publisher OIDC issuer is {publisher.oidc_issuer!r}, "
             f"expected {EXPECTED_OIDC_ISSUER!r}"
         )
-    if publisher.identity and expected_workflow not in publisher.identity:
+    if publisher.ref != ref or github_repository_path(publisher.identity, repository) != (
+        f".github/workflows/{expected_workflow}@{ref}"
+    ):
         raise RuntimeError(
             f"{package}: Trusted Publisher identity {publisher.identity!r} does not "
-            f"reference {expected_workflow!r}"
+            f"match {expected_workflow!r} at {ref!r}"
         )
     return publisher
 
@@ -361,6 +380,7 @@ def _validate_publisher(
 def _verify_provenance(
     *,
     package: str,
+    version: str,
     filename: str,
     sha256: str,
     provenance_url: str,
@@ -406,6 +426,7 @@ def _verify_provenance(
                     publisher = _validate_publisher(
                         publisher,
                         package=package,
+                        version=version,
                         expected_workflow=expected_workflow,
                     )
                     return predicate_type, sha256.lower(), publisher
@@ -415,6 +436,7 @@ def _verify_provenance(
 def _build_distribution_evidence(
     *,
     package: str,
+    version: str,
     release_file: dict[str, Any],
     simple_payload: dict[str, Any],
     expected_workflow: str,
@@ -440,6 +462,7 @@ def _build_distribution_evidence(
     provenance_url = _provenance_url(simple_payload, package, filename)
     predicate_type, subject_sha256, publisher = _verify_provenance(
         package=package,
+        version=version,
         filename=filename,
         sha256=sha256,
         provenance_url=provenance_url,
@@ -475,12 +498,14 @@ def _build_index_evidence(
     simple_payload = _simple_json(simple_base_url, package)
     wheel = _build_distribution_evidence(
         package=package,
+        version=version,
         release_file=_release_file(project_payload, package, version, "wheel"),
         simple_payload=simple_payload,
         expected_workflow=expected_workflow,
     )
     sdist = _build_distribution_evidence(
         package=package,
+        version=version,
         release_file=_release_file(project_payload, package, version, "sdist"),
         simple_payload=simple_payload,
         expected_workflow=expected_workflow,
@@ -495,8 +520,15 @@ def _build_index_evidence(
     )
 
 
-def _require_log(evidence_root: Path, raw_path: str) -> str:
-    """Require a smoke log path under the evidence root."""
+def _require_log(
+    evidence_root: Path,
+    raw_path: str,
+    *,
+    package: str,
+    version: str,
+    evidence: IndexEvidence,
+) -> str:
+    """Require a successful install smoke report."""
     path = Path(raw_path)
     if path.is_absolute():
         resolved = path
@@ -506,6 +538,18 @@ def _require_log(evidence_root: Path, raw_path: str) -> str:
         display = raw_path
     if not resolved.is_file():
         raise RuntimeError(f"Smoke log does not exist: {resolved}")
+    try:
+        log = json.loads(resolved.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Smoke log is not valid JSON: {resolved}") from exc
+    if not registry_smoke_matches(
+        log,
+        index=evidence.index,
+        package=package,
+        version=version,
+        wheel_sha256=evidence.wheel.sha256,
+    ):
+        raise RuntimeError(f"Smoke log does not record a successful run for this wheel: {resolved}")
     return display.replace("\\", "/")
 
 
@@ -543,8 +587,12 @@ def _build_package_evidence(
         testpypi_fresh_install=True,
         pypi_fresh_install=True,
         workflow_run_url=_require_https(workflow_run_url, field=f"{package} workflow_run_url"),
-        testpypi_smoke_log_path=_require_log(evidence_root, testpypi_log),
-        pypi_smoke_log_path=_require_log(evidence_root, pypi_log),
+        testpypi_smoke_log_path=_require_log(
+            evidence_root, testpypi_log, package=package, version=version, evidence=testpypi
+        ),
+        pypi_smoke_log_path=_require_log(
+            evidence_root, pypi_log, package=package, version=version, evidence=pypi
+        ),
         testpypi=testpypi,
         pypi=pypi,
     )
@@ -564,15 +612,53 @@ def _workflow_run_urls(
     raise RuntimeError("A workflow run URL is required")
 
 
+def _package_versions(
+    *, version: str | None, package_versions: dict[str, str] | None
+) -> dict[str, str]:
+    """Resolve the shared version or validate a complete package-version mapping."""
+    if package_versions is None:
+        if version is None or not version.strip():
+            raise RuntimeError("A shared version or package versions are required")
+        return dict.fromkeys(PACKAGES, version)
+    if version is not None:
+        raise RuntimeError("Specify a shared version or package versions, not both")
+    missing = sorted(set(PACKAGES) - set(package_versions))
+    extra = sorted(set(package_versions) - set(PACKAGES))
+    if missing or extra:
+        raise RuntimeError(f"Invalid package versions: missing {missing}, unexpected {extra}")
+    for package, package_version in package_versions.items():
+        if not isinstance(package_version, str) or not package_version.strip():
+            raise RuntimeError(f"{package} must specify a version")
+    return package_versions
+
+
+def _checkout_versions(root: Path) -> dict[str, str]:
+    """Read the expected published versions from the five project files."""
+    versions: dict[str, str] = {}
+    for package, relative in PACKAGE_PROJECT_FILES.items():
+        path = root / relative
+        with path.open("rb") as handle:
+            project = tomllib.load(handle).get("project", {})
+        if not isinstance(project, dict) or project.get("name") != package:
+            raise RuntimeError(f"{path} must declare project {package!r}")
+        version = project.get("version")
+        if not isinstance(version, str) or not version.strip():
+            raise RuntimeError(f"{path} must declare a project version")
+        versions[package] = version
+    return versions
+
+
 def generate_report(
     *,
-    version: str,
+    version: str | None = None,
+    package_versions: dict[str, str] | None = None,
     workflow_run_url: str | None = None,
     workflow_run_urls: dict[str, str] | None = None,
     evidence_root: Path,
     smoke_log_dir: str,
 ) -> PublishReport:
     """Generate the complete publication report."""
+    versions = _package_versions(version=version, package_versions=package_versions)
     urls = _workflow_run_urls(
         workflow_run_url=workflow_run_url,
         workflow_run_urls=workflow_run_urls,
@@ -580,15 +666,20 @@ def generate_report(
     entries = [
         _build_package_evidence(
             package=package,
-            version=version,
+            version=versions[package],
             workflow_run_url=urls[package],
             evidence_root=evidence_root,
-            testpypi_log=f"{smoke_log_dir.rstrip('/')}/{package}-testpypi-smoke.json",
-            pypi_log=f"{smoke_log_dir.rstrip('/')}/{package}-pypi-smoke.json",
+            testpypi_log=_smoke_path(smoke_log_dir, package, "testpypi", versions[package]),
+            pypi_log=_smoke_path(smoke_log_dir, package, "pypi", versions[package]),
         )
         for package in PACKAGES
     ]
     return PublishReport(schema_version="dataforge_pypi_publish_report_v2", packages=entries)
+
+
+def _smoke_path(directory: str, package: str, index: str, version: str) -> str:
+    suffix = "" if version == "0.1.0" else f"-{version}"
+    return f"{directory.rstrip('/')}/{package}-{index}{suffix}-smoke.json"
 
 
 def _parse_workflow_run_urls(values: list[str]) -> tuple[str | None, dict[str, str] | None]:
@@ -612,7 +703,17 @@ def _parse_workflow_run_urls(values: list[str]) -> tuple[str | None, dict[str, s
 def main(argv: list[str] | None = None) -> int:
     """Generate and write a publication report."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.1.0")
+    version_selection = parser.add_mutually_exclusive_group()
+    version_selection.add_argument(
+        "--version",
+        default="0.1.0",
+        help="Shared expected version for all packages (default: 0.1.0).",
+    )
+    version_selection.add_argument(
+        "--checkout-versions",
+        action="store_true",
+        help="Use the version declared in each package's pyproject.toml.",
+    )
     parser.add_argument(
         "--workflow-run-url",
         action="append",
@@ -629,8 +730,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     workflow_run_url, workflow_run_urls = _parse_workflow_run_urls(args.workflow_run_url)
+    package_versions = (
+        _checkout_versions(Path(__file__).resolve().parents[2]) if args.checkout_versions else None
+    )
     report = generate_report(
-        version=args.version,
+        version=None if args.checkout_versions else args.version,
+        package_versions=package_versions,
         workflow_run_url=workflow_run_url,
         workflow_run_urls=workflow_run_urls,
         evidence_root=args.evidence_root,

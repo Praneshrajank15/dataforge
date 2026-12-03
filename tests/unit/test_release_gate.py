@@ -283,10 +283,22 @@ class TestReleasePreflightVerifiesDocumentTruth:
         """Ordering is the guarantee: a false claim must abort, not accompany an artifact."""
         source = Path(release_gate.__file__).read_text(encoding="utf-8")
         body = source[source.index("def run_release_gate(") :]
-        preflight_at = body.index("preflight_commands = _preflight_commands()")
+        preflight_at = body.index("preflight_commands = _preflight_commands(candidate=candidate)")
         build_at = body.index('"build_sdist_and_wheel"')
 
         assert preflight_at < build_at
+
+    def test_candidate_changes_only_the_publication_evidence_mode(self) -> None:
+        strict = release_gate._preflight_commands()
+        candidate = release_gate._preflight_commands(candidate=True)
+
+        assert [name for name, _, _ in candidate] == [name for name, _, _ in strict]
+        for (name, command, timeout), (_, candidate_command, candidate_timeout) in zip(
+            strict, candidate, strict=True
+        ):
+            assert timeout == candidate_timeout
+            suffix = ["--candidate"] if name == "readme_truth" else []
+            assert candidate_command == [*command, *suffix]
 
     def test_every_preflight_command_names_a_real_target(self) -> None:
         """A preflight step pointing at a missing script would fail for the wrong reason."""

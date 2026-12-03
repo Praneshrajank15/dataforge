@@ -166,9 +166,10 @@ def build_vectors() -> dict[str, dict[str, Any]]:
         expect_ok: bool,
         expect_failures: list[str],
         data_b64: str | None = None,
+        description: str | None = None,
     ) -> None:
         case: dict[str, Any] = {
-            "description": name.replace("-", " "),
+            "description": description or name.replace("-", " "),
             "expect_ok": expect_ok,
             "expect_failures": sorted(expect_failures),
             "document": document,
@@ -187,6 +188,50 @@ def build_vectors() -> dict[str, dict[str, Any]]:
         expect_ok=True,
         expect_failures=[],
     )
+
+    zip_city_fd = {"determinant": ["zip"], "dependent": "city"}
+    zip_city_pairs = [[["30303"], "ATLANTA"], [["35233"], "BIRMINGHAM"]]
+    for name, description, pairs, valid in (
+        (
+            "valid-premise-with-reference-mapping",
+            "valid premise with canonical reference_mapping on functional dependency",
+            zip_city_pairs,
+            True,
+        ),
+        (
+            "reject-premise-with-unsorted-reference-mapping",
+            "reject premise with unsorted reference_mapping keys",
+            list(reversed(zip_city_pairs)),
+            False,
+        ),
+        (
+            "reject-premise-with-arity-mismatched-reference-mapping",
+            "reject premise with arity-mismatched reference_mapping",
+            [[["30303", "GA"], "ATLANTA"]],
+            False,
+        ),
+    ):
+        premise: dict[str, Any] = {
+            "premise_format": PREMISE_FORMAT,
+            "functional_dependencies": [{**zip_city_fd, "reference_mapping": pairs}],
+        }
+        if valid:
+            premise["accepted_values"] = [{"column": "city", "values": ["ATLANTA", "BIRMINGHAM"]}]
+        predicate = _with_authority(
+            _base_predicate(),
+            constraints={"functional_dependencies": [zip_city_fd]},
+            premise=premise,
+        )
+        predicate["authority"]["authoritative_columns"] = ["city", "zip"]
+        predicate["authority"]["accepted_constraint_ids"] = ["zip-city-fd"]
+        predicate["fixes"][0].update(row=1, column="city")
+        add(
+            name,
+            _statement(predicate),
+            description=description,
+            expect_ok=valid,
+            expect_failures=[] if valid else ["authority_is_entailed"],
+        )
 
     dry = _base_predicate()
     dry["mode"] = "dry_run"

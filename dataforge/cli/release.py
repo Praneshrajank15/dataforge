@@ -83,9 +83,16 @@ def gate(
             help="Copy the temporary gate workspace to dist/release-gate-latest.",
         ),
     ] = False,
+    candidate: Annotated[
+        bool,
+        typer.Option(
+            "--candidate",
+            help="Qualify an unpublished candidate while validating retained publication evidence.",
+        ),
+    ] = False,
 ) -> None:
     """Build, audit, offline-install, and smoke-test the release wheel."""
-    report = run_release_gate(keep_artifacts=keep_artifacts)
+    report = run_release_gate(keep_artifacts=keep_artifacts, candidate=candidate)
     if json_output:
         typer.echo(json.dumps(report.to_dict(), indent=2, sort_keys=True))
     else:

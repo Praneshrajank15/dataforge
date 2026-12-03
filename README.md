@@ -1,16 +1,90 @@
 # DataForge
 
-DataForge is a CLI-first verification layer for changes to tabular data, with a
-deterministic repair engine behind it. It detects common CSV issues, proposes
-deterministic repairs, proves or refuses every proposed change through safety and
-verification gates, and records applied changes in a reversible transaction log.
+DataForge detects potential errors in tables, checks proposed repairs against
+constraints, and journals writes. A value can satisfy a constraint and still be
+wrong for the record. The installed version matters when deciding to enable writes.
 
-What makes it different: **every auto-applied fix is formally verified (SMT),
-constitution-checked, byte-for-byte reversible, and emits a portable attestation a
-third party can verify without running DataForge.** It auto-applies only what it can
-prove correct; everything else it detects and flags for review, never silently
-changing it. Detection and correction are measured separately (see Coverage),
-so the tool's real limits are visible, not hidden behind an aggregate score.
+## Before enabling writes in PyPI 0.1.0
+
+Check the distributions in the environment that runs your CLI, dbt dispatcher, or
+MCP server with `python -m pip show dataforge_07 dataforge_07_dbt dataforge_07_mcp`.
+The guidance below applies to version 0.1.0 of each installed distribution.
+
+- **Core CLI.** Use `dataforge repair file.csv --dry-run` for review. The 0.1.0
+  writer can change valid numeric identifiers when their sizes resemble a decimal
+  error. Keep automatic writes off on the original file. To evaluate a proposed
+  change, use a copy and compare the complete set of keys and changed values with
+  what the data owner approved. [Core distribution](https://pypi.org/project/dataforge-07/0.1.0/)
+- **dbt.** Keep the dispatcher in `dry_run` on live relations. A native DuckDB
+  write can reduce a valid outlier. The export path can produce an issue file
+  while the relation still contains its original values. Read the affected rows
+  and the query that depends on them. [dbt usage](packages/dataforge-dbt/README.md#before-enabling-writes-in-010)
+- **MCP.** Leave writes disabled when reviewing a specific edit. In 0.1.0,
+  `dataforge_verify_fix` evaluates that edit and `dataforge_apply_repairs` runs
+  detection again. The second tool can find zero changes after the first accepted
+  one. An ordinary install can also select MCP 2.x, which the 0.1.0 server
+  cannot start with. [MCP usage](dataforge-mcp/README.md#before-enabling-writes-in-010)
+
+The following API and CLI examples describe the source checkout. Check the tools
+and commands exposed by an installed release before using them.
+
+## Approve an exact batch in 0.1.1
+
+Use this workflow when several edits must land together. The data owner chooses
+what each replacement should be. DataForge checks the approved target and old
+values, then commits the complete set or holds it for review. Existing repair
+commands continue to evaluate independent proposals. The exact workflow uses
+its own approval record and undo command.
+
+Save a plan as JSON. This example changes row 0 in a CSV snapshot. Use the resolved
+absolute target path and the SHA-256 of the file you reviewed. Row numbers start
+at zero after the header.
+
+```json
+{
+  "backend": "csv",
+  "target": "/absolute/path/invoices.csv",
+  "source_sha256": "<64 hex digits from the reviewed file>",
+  "edits": [
+    {"row": 0, "column": "amount", "old_value": "100", "new_value": "90"}
+  ]
+}
+```
+
+```bash
+dataforge approve-batch plan.json --state-root ./operator-state
+dataforge apply-batch <approved-digest> --state-root ./operator-state
+dataforge undo-batch <approved-digest> --state-root ./operator-state
+```
+
+Review the on-screen plan and type its displayed digest to approve. Keep the
+approval directory private to the operator. It contains the reviewed values and
+CSV recovery bytes. This is a local authority boundary. Processes with the same
+filesystem access can change the approval record. Reuse one approval directory
+for a target. Stop external writers while applying or undoing a CSV batch.
+
+When a reviewed value is stale, the command reports the conflict without
+writing any edit. Review the new state before approving again. Use a new
+`review_id` in the plan when approving identical content after undo. Read the
+file or query independently to confirm the result. If a CSV operation is
+reported as unresolved after an interruption, use `dataforge batch-status` with
+the same digest and state directory to compare the observed file with the
+recorded before and intended after digests. Retain the approval record and
+target for reconciliation before proceeding. The recorded phase stays
+unresolved until a person determines what happened.
+
+For DuckDB, set `backend` to `duckdb`, supply the database file and a relation
+such as `main.invoices`, and replace each edit's row number with a `key_column`
+and `key_value`. Supply the exact DuckDB text representation for old and new
+values. This release supports one key column, one relation per batch and
+non-NULL cell values. [MCP use](dataforge-mcp/README.md#execute-an-approved-batch) ·
+[dbt use](packages/dataforge-dbt/README.md#apply-an-approved-duckdb-batch)
+
+The playground source includes a handoff for a complete, verified batch of
+positional CSV edits. It downloads the local plan without sending the
+destination path to the server. The local CLI still previews the plan and
+requires the operator's approval. The file's digest must match the bytes the
+playground checked.
 
 The attestation is the part worth reading first. `dataforge attest verify` checks a
 change against the constraints it was proven under, using nothing but the attestation
@@ -539,7 +613,9 @@ still passes the same safety constitution and SMT verifier.
 and release evidence must use `dataforge_07` for PyPI distribution identity and
 `dataforge` for the installed CLI/import identity.
 
-To apply repairs, use `--apply`. Applied repairs write a transaction journal and
+In the source checkout, use `--apply` to write repairs. For an installation from
+PyPI, first read [the 0.1.0 guidance](#before-enabling-writes-in-pypi-010).
+Applied repairs write a transaction journal and
 source snapshot before mutating the CSV, so they can be reverted:
 
 ```bash
@@ -748,7 +824,8 @@ python -m pip install -e ".[dev]"
 dataforge-mcp serve
 ```
 
-Eight tools are registered. Read-only: `dataforge_profile`,
+The checkout registers eight tools. The released 0.1.0 server has a
+[different tool list](dataforge-mcp/README.md#tools). Read-only: `dataforge_profile`,
 `dataforge_detect_errors`, `dataforge_verify_fix`, `dataforge_review_rank`.
 Write-capable: `dataforge_apply_repairs`, `dataforge_verify_and_apply` (the
 guardrail entry an external proposer calls), `dataforge_agent_repair`, and
@@ -776,16 +853,14 @@ for `dataforge_07_evals`, `dataforge_07_dbt`, and
 
 - `playground/api/` is the API backend for the CSV playground. Public Space
   deployments use `dataforge-playground`.
-- `playground/web/` is the static browser UI deployed through Cloudflare
-  Workers Static Assets. Its primary workflow is `POST /api/analyze`: upload a
+- `playground/web/` is the browser UI served with the API on Azure Container
+  Apps. Its primary workflow is `POST /api/analyze`: upload a
   CSV, review categorical risk and pending inferred constraints, inspect
   verified dry-run repairs and non-repairs, then export a receipt with the
   local CLI apply/audit/revert command shape.
-- The current verified public playground URL is
-  `https://dataforge.praneshrajan15.workers.dev/playground`, backed by
-  `https://Praneshrajan15-dataforge-playground.hf.space`.
-- That Workers URL is the production playground surface for the full original
-  vision; this is the release URL.
+- The [public Workers Playground](https://dataforge.praneshrajan15.workers.dev/playground/)
+  provides the existing dry-run demo. The Azure deployment adds the Guardrail download
+  for a complete positional CSV batch. Approval runs in the local DataForge CLI.
 - `playground-model/` is a separate Gradio Space demo for the published
   `DataForge-0.5B-SFT` smoke checkpoint. It accepts small CSV snippets and is
   intentionally limited to demo use.

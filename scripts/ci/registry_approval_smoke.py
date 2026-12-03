@@ -1,0 +1,142 @@
+"""Verify an exact public registry wheel in a fresh hosted environment."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urldefrag
+from urllib.request import urlopen
+
+CORE = "dataforge-07"
+PACKAGES = (CORE, "dataforge-07-mcp", "dataforge-07-dbt")
+REGISTRIES = {"pypi": "pypi.org", "testpypi": "test.pypi.org"}
+VERSION = "0.1.1"
+
+
+def _wheel(index: str, name: str) -> tuple[str, str]:
+    url = f"https://{REGISTRIES[index]}/pypi/{name}/{VERSION}/json"
+    with urlopen(url, timeout=25) as response:
+        release = json.load(response)
+    files = [
+        item
+        for item in release["urls"]
+        if item["packagetype"] == "bdist_wheel" and item["yanked"] is False
+    ]
+    if release["info"]["version"] != VERSION or len(files) != 1:
+        raise ValueError(f"{index} {name} requires one active {VERSION} wheel")
+    return files[0]["url"], files[0]["digests"]["sha256"]
+
+
+def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
+    python = Path(sys.executable)
+    scripts = Path(__file__).resolve().parent
+    evidence.mkdir(parents=True, exist_ok=True)
+    names = (CORE,) if package == CORE else (CORE, package)
+    wheels = {name: _wheel(index, name) for name in names}
+    report = evidence / f"{package}-{index}-install.json"
+    if by_name:
+        requirements = [f"{name}=={VERSION}" for name in names]
+    else:
+        requirements = [f"{name} @ {url}#sha256={digest}" for name, (url, digest) in wheels.items()]
+    subprocess.run(
+        [
+            str(python),
+            "-m",
+            "pip",
+            "--isolated",
+            "install",
+            "--no-cache-dir",
+            "--index-url",
+            "https://pypi.org/simple/",
+            "--report",
+            str(report),
+            *requirements,
+        ],
+        check=True,
+    )
+    subprocess.run([str(python), "-m", "pip", "check"], check=True)
+    installed = {}
+    for entry in json.loads(report.read_text(encoding="utf-8"))["install"]:
+        name = entry["metadata"]["name"].lower().replace("_", "-")
+        if name in wheels:
+            origin = entry["download_info"]
+            if (urldefrag(origin["url"]).url, origin["archive_info"]["hashes"]["sha256"]) != (
+                wheels[name]
+            ) or entry["metadata"]["version"] != VERSION:
+                raise ValueError(f"Installed {name} does not match the requested registry artifact")
+            installed[name] = wheels[name][1]
+    if set(installed) != set(wheels):
+        raise ValueError("Fresh install did not report every requested wheel")
+
+    with tempfile.TemporaryDirectory() as directory:
+        cwd = Path(directory)
+        hashes = cwd / "installed-wheels.txt"
+        hashes.write_text("\n".join(installed.values()) + "\n", encoding="utf-8")
+        subprocess.run(
+            [
+                str(python),
+                "-I",
+                str(scripts / "installed_approved_batch.py"),
+                "candidate",
+                package,
+                str(report),
+                str(hashes),
+            ],
+            cwd=cwd,
+            check=True,
+        )
+        log = evidence / f"{package.replace('-', '_')}-{index}-0.1.1-smoke.json"
+        if package == CORE:
+            url, digest = wheels[CORE]
+            subprocess.run(
+                [str(python), "-m", "pip", "install", f"{CORE}[bench] @ {url}#sha256={digest}"],
+                cwd=cwd,
+                check=True,
+            )
+            smoke = [str(scripts / "installed_cli_smoke.py")]
+        else:
+            smoke = [
+                str(scripts / "installed_package_smoke.py"),
+                "--package",
+                package.replace("-", "_"),
+            ]
+        subprocess.run(
+            [str(python), *smoke, "--output", str(log)],
+            cwd=cwd,
+            env={**os.environ, "PATH": f"{python.parent}{os.pathsep}{os.environ['PATH']}"},
+            check=True,
+        )
+    payload = json.loads(log.read_text(encoding="utf-8"))
+    if payload.get("ok") is not True:
+        raise ValueError("Smoke script did not record success")
+    payload["registry_release"] = {
+        "index": index,
+        "package": package.replace("-", "_"),
+        "version": VERSION,
+        "wheel_sha256": installed[package],
+        "core_wheel_sha256": installed[CORE],
+        "approved_batch_smoke": True,
+        "install_method": "by_name" if by_name else "exact_registry_url",
+    }
+    log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("index", choices=REGISTRIES)
+    parser.add_argument("package", choices=PACKAGES)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--by-name", action="store_true", help="Exercise ordinary PyPI resolution.")
+    args = parser.parse_args()
+    if args.by_name and args.index != "pypi":
+        parser.error("--by-name requires the production PyPI index.")
+    _verify(args.index, args.package, args.output_dir.resolve(), by_name=args.by_name)
+
+
+if __name__ == "__main__":
+    main()

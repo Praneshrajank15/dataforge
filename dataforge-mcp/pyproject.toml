@@ -1,12 +1,12 @@
 [project]
 name = "dataforge_07_mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Model Context Protocol server for DataForge data-quality tools."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "dataforge_07>=0.1.0,<0.2",
+    "dataforge_07>=0.1.1,<0.2",
     # Capped at <2 deliberately. mcp 2.0.0 is a breaking release: CallToolResult.isError
     # was renamed to is_error and mcp.server.fastmcp moved, so this package's code and
     # scripts/ci/installed_package_smoke.py do not run against it. This was the only

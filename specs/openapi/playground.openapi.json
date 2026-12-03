@@ -411,9 +411,15 @@
             "type": "boolean"
           },
           "confirm_escalations": {
-            "default": true,
-            "title": "Confirm Escalations",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Escalations"
           },
           "declared_schema": {
             "anyOf": [
@@ -856,8 +862,66 @@
         "title": "ConstraintCandidateView",
         "type": "object"
       },
+      "ExactCsvBatch": {
+        "description": "A complete CSV proposal for review by the operator on their own machine.",
+        "properties": {
+          "backend": {
+            "const": "csv",
+            "title": "Backend",
+            "type": "string"
+          },
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/ExactCsvEdit"
+            },
+            "title": "Edits",
+            "type": "array"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "backend",
+          "source_sha256",
+          "edits"
+        ],
+        "title": "ExactCsvBatch",
+        "type": "object"
+      },
+      "ExactCsvEdit": {
+        "description": "A verified edit with the old value read from the uploaded CSV.",
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "new_value": {
+            "title": "New Value",
+            "type": "string"
+          },
+          "old_value": {
+            "title": "Old Value",
+            "type": "string"
+          },
+          "row": {
+            "minimum": 0.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "old_value",
+          "new_value"
+        ],
+        "title": "ExactCsvEdit",
+        "type": "object"
+      },
       "ExternalFixInput": {
-        "description": "One externally-proposed cell edit submitted to the guardrail.\n\nMirrors ``dataforge.ExternalFix``. ``expected_old_value`` is an optional\ncompare-and-set precondition: when present, a proposal is rejected as stale\nif the current cell differs (preventing a lost update).",
+        "description": "One externally-proposed cell edit submitted to the guardrail.\n\nMirrors ``dataforge.ExternalFix``. ``expected_old_value`` is an optional\ncompare-and-set precondition: when present, a proposal is rejected as stale\nif the current cell differs (preventing a lost update). Either ``row``\n(0-based integer) or ``where`` (key-value selector dict) identifies the\ntarget row.",
         "properties": {
           "column": {
             "minLength": 1,
@@ -880,13 +944,33 @@
             "type": "string"
           },
           "row": {
-            "minimum": 0.0,
-            "title": "Row",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
           }
         },
         "required": [
-          "row",
           "column",
           "new_value"
         ],
@@ -2240,6 +2324,16 @@
           },
           "certificate": {
             "$ref": "#/components/schemas/CertificateView"
+          },
+          "exact_batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExactCsvBatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "limitations": {
             "items": {

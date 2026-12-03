@@ -4,12 +4,29 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publication_evidence:
+        description: Evidence required by the release gate
+        type: choice
+        options:
+          - candidate
+          - published
+          - testpypi-core
+          - testpypi-registry
+          - pypi-core
+          - pypi-registry
+          - collect-publication
+        default: candidate
+      publication_runs:
+        description: Production upload run IDs for core, MCP and dbt, separated by commas
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   wheel-smoke:
+    if: ${{ inputs.publication_evidence != 'collect-publication' && !endsWith(inputs.publication_evidence, '-registry') && !endsWith(inputs.publication_evidence, '-core') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -28,8 +45,21 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
 
+      - name: Check candidate and publication evidence contracts
+        run: >-
+          python -m pytest -o addopts='' tests/unit/test_readme_truth.py
+          tests/unit/test_pypi_publish_report.py tests/unit/test_release_gate.py
+          tests/unit/test_full_vision_gate.py
+
       - name: Canonical dataforge release gate
-        run: python -m dataforge.release.gate --json
+        env:
+          PUBLICATION_EVIDENCE: ${{ inputs.publication_evidence || 'candidate' }}
+        run: |
+          case "$PUBLICATION_EVIDENCE" in
+            candidate) python -m dataforge.release.gate --candidate --json ;;
+            published) python -m dataforge.release.gate --json ;;
+            *) exit 2 ;;
+          esac
 
       - name: Build MCP smoke wheels
         run: |
@@ -46,3 +76,84 @@ jobs:
           # `dataforge-mcp serve` to crash at import time with `MCPError: Connection closed`.
           timeout 60 .release-smoke/bin/python -m pip install --find-links dist dist/dataforge_07-*.whl dist/dataforge_07_mcp-*.whl
           PATH="$PWD/.release-smoke/bin:$PATH" .release-smoke/bin/python scripts/ci/installed_package_smoke.py --package dataforge_07_mcp
+
+  registry-smoke:
+    if: ${{ endsWith(inputs.publication_evidence, '-registry') || endsWith(inputs.publication_evidence, '-core') || inputs.publication_evidence == 'published' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and exercise selected registry wheels
+        env:
+          REGISTRY_MODE: ${{ inputs.publication_evidence }}
+        run: |
+          case "$REGISTRY_MODE" in
+            testpypi-core) index=testpypi; packages=(dataforge-07) ;;
+            pypi-core) index=pypi; packages=(dataforge-07) ;;
+            testpypi-registry) index=testpypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
+            pypi-registry) index=pypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
+            published) index=pypi; packages=(dataforge-07 dataforge-07-mcp dataforge-07-dbt) ;;
+            *) exit 2 ;;
+          esac
+          options=()
+          if [[ "$REGISTRY_MODE" == "published" ]]; then options+=(--by-name); fi
+          for package in "${packages[@]}"; do
+            python -m venv ".registry-$package"
+            ".registry-$package/bin/python" scripts/ci/registry_approval_smoke.py \
+              "$index" "$package" --output-dir registry-evidence "${options[@]}"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: registry-evidence
+          path: registry-evidence/
+
+  publication-report:
+    if: ${{ inputs.publication_evidence == 'collect-publication' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate the report from public registry evidence
+        env:
+          PUBLICATION_RUNS: ${{ inputs.publication_runs }}
+        run: |
+          python -m pip install 'cryptography>=50'
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          ids = [value.strip() for value in os.environ["PUBLICATION_RUNS"].split(",")]
+          if len(ids) != 3 or len(set(ids)) != 3 or any(not re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
+              raise SystemExit("Expected three distinct production run IDs in package order.")
+          packages = ("dataforge_07", "dataforge_07_mcp", "dataforge_07_dbt")
+          historical = json.loads(
+              Path("docs/evidence/pypi/publish_report-0.1.0.json").read_text(encoding="utf-8")
+          )
+          runs = {
+              package["name"]: package["workflow_run_url"]
+              for package in historical["packages"]
+              if package["name"] not in packages
+          }
+          repository = os.environ["GITHUB_REPOSITORY"]
+          for package, run in zip(packages, ids, strict=True):
+              runs[package] = f"https://github.com/{repository}/actions/runs/{run}"
+          args = [sys.executable, "scripts/ci/pypi_publish_report.py", "--checkout-versions"]
+          for package, url in runs.items():
+              args.extend(["--workflow-run-url", f"{package}={url}"])
+          args.extend(["--output", "publication-evidence/publish_report.json"])
+          subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: publication-report
+          path: publication-evidence/publish_report.json

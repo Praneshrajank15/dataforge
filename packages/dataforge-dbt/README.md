@@ -6,6 +6,19 @@ Run DataForge checks from a dbt model post-hook and keep the audit artifacts in 
 python -m pip install dataforge_07_dbt
 ```
 
+## Before enabling writes in 0.1.0
+
+Check the dispatcher environment with `python -m pip show dataforge_07_dbt dataforge_07`.
+For the [PyPI 0.1.0 adapter](https://pypi.org/project/dataforge-07-dbt/0.1.0/),
+use `--mode dry_run` on live relations. Native DuckDB apply can interpret a
+valid amount as a misplaced decimal and write a smaller value. A review query
+with an amount threshold can then omit the row.
+
+Evaluate native apply on a disposable database with the same schema and rules.
+Include a valid outlier that must survive and a correction the data owner has
+authorized. Query the rows by stable ID and run the downstream query before and
+after apply. If relying on revert, run those queries again after restoring.
+
 ## Quick start
 
 ### 1. Install the Python dependency
@@ -60,7 +73,8 @@ from {{ ref('my_source_model') }}
 Supported modes:
 
 - **`dry_run`**: logs proposed DataForge findings as warnings and writes no transaction artifact.
-- **`apply`**: writes a JSONL audit artifact under `target/dataforge_txns/`.
+- **`apply`**: the native DuckDB path can change the relation. With
+  `--input-csv`, the dispatcher records findings for the export.
 - **`refuse`**: fails the hook if DataForge detects any `UNSAFE` issue.
 
 ### 4. Run dbt through the dispatcher
@@ -81,17 +95,34 @@ run dbt, export the relation through the adapter, run DataForge detectors, and
 write audit artifacts under `target/`. The macro itself remains SQL-only
 because dbt post-hooks do not provide a portable, safe shell execution surface.
 
-### 5. Verify transaction artifacts
+### 5. Check the data that the model serves
 
-For `mode='apply'`, verify that the target directory contains a DataForge transaction artifact:
-
-```bash
-ls target/dataforge_txns/
-```
-
-Each file is JSONL and includes the dbt relation, inspected column, UTC timestamp, and serialized DataForge issues.
+Open a separate connection to the same database and query the target relation
+by key. Compare the changed values and affected downstream results with the
+approved change. With `--input-csv`, a JSONL file under `target/dataforge_txns/`
+records issues found in the export. Use a query on the live relation to establish
+its current state.
 
 ## Python dispatch entrypoint
+
+### Apply an approved DuckDB batch
+
+In 0.1.1, the dispatcher can apply a batch that a local operator
+already approved. The active dbt profile's DuckDB path and the requested
+relation must both match the approval. This command uses the supplied batch
+and does not run detection or a dbt build.
+
+```bash
+dataforge-dbt apply-batch <approved-digest> --profiles-path profiles.yml \
+  --profile-name demo --relation main.invoices --state-root ./operator-state
+```
+
+Query the affected rows in a separate connection. To undo, use
+`dataforge undo-batch` with the same digest and state directory. The receipt's
+transaction marker lives in the database's `__dataforge` schema. Undo checks that the approved cells
+still contain the values the batch wrote.
+
+### Detect issues from Python
 
 The package also ships a Python command used by tests and automation:
 

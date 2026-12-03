@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from dataforge import __version__
 from dataforge.cli import app
 
 _FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
@@ -169,7 +170,7 @@ class TestProfileCommand:
         result = runner.invoke(app, ["--version"])
         assert result.exit_code == 0
         assert "dataforge" in result.output
-        assert "0.1.0" in result.output
+        assert result.output.strip() == f"dataforge {__version__}"
 
 
 class TestProfileCleanData:

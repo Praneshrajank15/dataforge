@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const testUrl = process.env.DATAFORGE_PLAYGROUND_TEST_URL;
+
 export default defineConfig({
   testDir: "./e2e",
   // Three specs are excluded from the default run on purpose, all because they are
@@ -26,10 +28,10 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: testUrl ?? "http://127.0.0.1:4173",
     trace: "retain-on-failure",
   },
-  webServer: {
+  webServer: testUrl ? undefined : {
     command: "npm run build && npm run preview -- --port 4173",
     url: "http://127.0.0.1:4173",
     reuseExistingServer: !process.env.CI,

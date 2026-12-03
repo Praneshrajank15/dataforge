@@ -11,64 +11,89 @@ import pytest
 from scripts.ci import readme_truth
 
 
-def _publish_artifact(package_name: str, index_name: str, artifact_name: str) -> dict[str, object]:
+def _publish_artifact(
+    package_name: str, index_name: str, artifact_name: str, version: str, repo: str, ref: str
+) -> dict[str, object]:
     """Build complete publish evidence for one test artifact."""
     workflow = readme_truth.EXPECTED_PUBLISH_WORKFLOWS[package_name][index_name]
     sha256 = "a" * 64
     host = "pypi.org" if index_name == "pypi" else "test.pypi.org"
+    files_host = "files.pythonhosted.org" if index_name == "pypi" else "test-files.pythonhosted.org"
+    suffix = "-py3-none-any.whl" if artifact_name == "wheel" else ".tar.gz"
+    filename = f"{package_name}-{version}{suffix}"
+    slug = package_name.replace("_", "-")
     return {
-        "download_url": f"https://files.pythonhosted.org/{package_name}/{artifact_name}",
-        "filename": f"{package_name}-0.1.0.{artifact_name}",
+        "download_url": f"https://{files_host}/packages/aa/bb/{'0' * 56}/{filename}",
+        "filename": filename,
         "integrity_predicate_type": readme_truth.PUBLISH_ATTESTATION_PREDICATE,
         "integrity_subject_sha256": sha256,
         "package_type": "bdist_wheel" if artifact_name == "wheel" else "sdist",
-        "provenance_url": f"https://{host}/integrity/{package_name}/0.1.0/{artifact_name}",
+        "provenance_url": f"https://{host}/integrity/{slug}/{version}/{filename}/provenance",
         "sha256": sha256,
         "trusted_publisher": {
-            "identity": (
-                f"https://github.com/Aegis15/dataforge/.github/workflows/{workflow}@refs/heads/main"
-            ),
+            "identity": f"https://github.com/{repo}/.github/workflows/{workflow}@{ref}",
             "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "ref": "refs/heads/main",
-            "repository": "Aegis15/dataforge",
+            "ref": ref,
+            "repository": repo,
             "workflow": workflow,
         },
         "upload_time_iso_8601": "2026-06-13T03:44:38.733869Z",
     }
 
 
-def _publish_index(package_name: str, index_name: str) -> dict[str, object]:
+def _publish_index(
+    package_name: str, index_name: str, version: str, repo: str, ref: str
+) -> dict[str, object]:
     """Build complete PyPI/TestPyPI index evidence for one test package."""
     project_host = "pypi.org" if index_name == "pypi" else "test.pypi.org"
     return {
         "index": index_name,
         "project_url": f"https://{project_host}/project/{package_name.replace('_', '-')}/",
-        "wheel": _publish_artifact(package_name, index_name, "wheel"),
-        "sdist": _publish_artifact(package_name, index_name, "sdist"),
+        "wheel": _publish_artifact(package_name, index_name, "wheel", version, repo, ref),
+        "sdist": _publish_artifact(package_name, index_name, "sdist", version, repo, ref),
     }
 
 
-def _publish_package(name: str, tmp_path: Path) -> dict[str, object]:
+def _publish_package(
+    name: str,
+    tmp_path: Path,
+    version: str = "0.1.0",
+    repo: str = "Aegis15/dataforge",
+    ref: str = "refs/heads/main",
+) -> dict[str, object]:
     """Build complete publish-report package evidence."""
-    _ = tmp_path
-    smoke_dir = readme_truth.PROJECT_ROOT / "docs" / "evidence" / "pypi"
+    smoke_dir = tmp_path / "docs" / "evidence" / "pypi"
     smoke_dir.mkdir(parents=True, exist_ok=True)
     pypi_log = smoke_dir / f"{name}-pypi-smoke.json"
     testpypi_log = smoke_dir / f"{name}-testpypi-smoke.json"
-    pypi_log.write_text('{"ok": true}\n', encoding="utf-8")
-    testpypi_log.write_text('{"ok": true}\n', encoding="utf-8")
+    for index, log in (("pypi", pypi_log), ("testpypi", testpypi_log)):
+        log.write_text(
+            json.dumps(
+                {
+                    "ok": True,
+                    "registry_release": {
+                        "index": index,
+                        "package": name,
+                        "version": version,
+                        "wheel_sha256": "a" * 64,
+                        "approved_batch_smoke": True,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
     return {
         "name": name,
-        "version": "0.1.0",
-        "pypi": _publish_index(name, "pypi"),
-        "testpypi": _publish_index(name, "testpypi"),
+        "version": version,
+        "pypi": _publish_index(name, "pypi", version, repo, ref),
+        "testpypi": _publish_index(name, "testpypi", version, repo, ref),
         "attestations": True,
         "pypi_fresh_install": True,
         "testpypi_fresh_install": True,
         "trusted_publishing": True,
         "pypi_smoke_log_path": f"pypi/{pypi_log.name}",
         "testpypi_smoke_log_path": f"pypi/{testpypi_log.name}",
-        "workflow_run_url": "https://github.com/Aegis15/dataforge/actions/runs/123",
+        "workflow_run_url": f"https://github.com/{repo}/actions/runs/123",
     }
 
 
@@ -133,12 +158,27 @@ def test_claim_ledger_rejects_unknown_status(tmp_path: Path) -> None:
     assert "unknown status" in errors[0]
 
 
-def test_pypi_publish_report_requires_all_public_packages(
+@pytest.fixture
+def publication_pyproject(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Give all fixture distributions the same explicit local release version."""
+    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
+    monkeypatch.setattr(
+        readme_truth,
+        "PUBLISHED_DIST_PYPROJECTS",
+        dict.fromkeys(readme_truth.PUBLISHED_DISTS, pyproject),
+    )
+    return pyproject
+
+
+def test_pypi_publish_report_requires_all_public_packages(
+    tmp_path: Path, publication_pyproject: Path
 ) -> None:
     """The publication truth gate must prove every public package family member."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     _write_publish_report(
         report,
@@ -146,14 +186,14 @@ def test_pypi_publish_report_requires_all_public_packages(
     )
 
     assert readme_truth.check_pypi_publish_report(report) == []
+    assert readme_truth.check_pypi_publish_report(report, candidate=True) == []
 
 
 def test_pypi_publish_report_rejects_wrong_local_version(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication_pyproject: Path,
 ) -> None:
     """Publication evidence must match the version in each local pyproject."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
     packages[0]["version"] = "9.9.9"
@@ -164,12 +204,184 @@ def test_pypi_publish_report_rejects_wrong_local_version(
     assert any("version does not match local pyproject" in error for error in errors)
 
 
+def test_strict_mixed_edition_publisher_report(
+    tmp_path: Path, publication_pyproject: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = tmp_path / "write-safety.toml"
+    release.write_text('[project]\nversion = "0.1.1"\n', encoding="utf-8")
+    writers = {"dataforge_07", "dataforge_07_mcp", "dataforge_07_dbt"}
+    packages = []
+    for name in readme_truth.PUBLISHED_DISTS:
+        if name in writers:
+            monkeypatch.setitem(readme_truth.PUBLISHED_DIST_PYPROJECTS, name, release)
+            packages.append(
+                _publish_package(
+                    name,
+                    tmp_path,
+                    "0.1.1",
+                    "Praneshrajan15/DataForge",
+                    "refs/heads/codex/dataforge-write-safety",
+                )
+            )
+        else:
+            packages.append(_publish_package(name, tmp_path))
+    report = tmp_path / "publish_report.json"
+    _write_publish_report(report, packages)
+    assert readme_truth.check_pypi_publish_report(report) == []
+
+    packages[0]["workflow_run_url"] = "https://github.com/Aegis15/dataforge/actions/runs/123"
+    _write_publish_report(report, packages)
+    assert any(
+        "workflow_run_url" in error for error in readme_truth.check_pypi_publish_report(report)
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "version", "repo", "ref"),
+    [
+        ("dataforge_07", "0.1.0", "praneshrajan15/dataforge", "refs/heads/main"),
+        ("dataforge_07", "0.1.0", "Aegis15/dataforge", "refs/heads/codex/dataforge-write-safety"),
+        (
+            "dataforge_07_mcp",
+            "0.1.1",
+            "Aegis15/dataforge",
+            "refs/heads/codex/dataforge-write-safety",
+        ),
+        ("dataforge_07_dbt", "0.1.1", "praneshrajan15/dataforge", "refs/heads/main"),
+        (
+            "dataforge_07",
+            "0.1.1",
+            "praneshrajan15/dataforge",
+            "refs/heads/Codex/dataforge-write-safety",
+        ),
+        (
+            "dataforge_07",
+            "0.1.2",
+            "praneshrajan15/dataforge",
+            "refs/heads/codex/dataforge-write-safety",
+        ),
+        (
+            "dataforge_07_evals",
+            "0.1.1",
+            "praneshrajan15/dataforge",
+            "refs/heads/codex/dataforge-write-safety",
+        ),
+    ],
+)
+def test_publication_trust_is_scoped_to_the_named_edition(
+    tmp_path: Path, name: str, version: str, repo: str, ref: str
+) -> None:
+    artifact = _publish_artifact(name, "pypi", "wheel", version, repo, ref)
+    errors = readme_truth._check_publish_artifact(
+        artifact=artifact,
+        package_name=name,
+        package_version=version,
+        index_name="pypi",
+        artifact_name="wheel",
+        display_path=tmp_path / "report.json",
+    )
+    assert any("publisher" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("field", ["identity", "workflow", "oidc_issuer"])
+def test_new_publisher_requires_the_workflow_for_this_index(tmp_path: Path, field: str) -> None:
+    name, version = "dataforge_07_mcp", "0.1.1"
+    repo, ref = "praneshrajan15/dataforge", "refs/heads/codex/dataforge-write-safety"
+    artifact = _publish_artifact(name, "testpypi", "sdist", version, repo, ref)
+    publisher = artifact["trusted_publisher"]
+    assert isinstance(publisher, dict)
+    if field == "identity":
+        publisher[field] = (
+            f"https://github.com/{repo}/.github/workflows/publish-dataforge-mcp.yml@{ref}"
+        )
+    elif field == "workflow":
+        publisher[field] = "publish-dataforge-mcp.yml"
+    else:
+        publisher[field] = "https://example.org"
+    errors = readme_truth._check_publish_artifact(
+        artifact=artifact,
+        package_name=name,
+        package_version=version,
+        index_name="testpypi",
+        artifact_name="sdist",
+        display_path=tmp_path / "report.json",
+    )
+    assert any(f"trusted_publisher.{field}" in error for error in errors), errors
+
+
+@pytest.mark.parametrize(("local_version", "candidate_passes"), [("0.1.1", True), ("0.0.9", False)])
+def test_candidate_checks_publication_version_order(
+    tmp_path: Path, publication_pyproject: Path, local_version: str, candidate_passes: bool
+) -> None:
+    """Only the candidate may use evidence from a preceding release."""
+    publication_pyproject.write_text(f'[project]\nversion = "{local_version}"\n', encoding="utf-8")
+    report = tmp_path / "publish_report.json"
+    _write_publish_report(
+        report, [_publish_package(n, tmp_path) for n in readme_truth.PUBLISHED_DISTS]
+    )
+
+    assert readme_truth.check_pypi_publish_report(report)
+    errors = readme_truth.check_pypi_publish_report(report, candidate=True)
+    assert (errors == []) is candidate_passes, errors
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+def test_publication_evidence_cannot_be_relabeled(
+    tmp_path: Path, publication_pyproject: Path, candidate: bool
+) -> None:
+    """Changing both metadata versions cannot promote old artifacts to a new publication."""
+    publication_pyproject.write_text('[project]\nversion = "0.1.1"\n', encoding="utf-8")
+    report = tmp_path / "publish_report.json"
+    packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
+    for package in packages:
+        package["version"] = "0.1.1"
+    _write_publish_report(report, packages)
+
+    errors = readme_truth.check_pypi_publish_report(report, candidate=candidate)
+
+    assert any("filename" in error for error in errors), errors
+    assert any("provenance" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+@pytest.mark.parametrize("index,kind", [("pypi", "wheel"), ("testpypi", "sdist")])
+def test_provenance_url_must_bind_the_artifact(
+    tmp_path: Path, publication_pyproject: Path, candidate: bool, index: str, kind: str
+) -> None:
+    report = tmp_path / "publish_report.json"
+    packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
+    artifact = packages[0][index][kind]  # type: ignore[index]
+    artifact["provenance_url"] = artifact["provenance_url"].replace("/0.1.0/", "/0.0.9/")
+    _write_publish_report(report, packages)
+
+    errors = readme_truth.check_pypi_publish_report(report, candidate=candidate)
+
+    assert any("provenance" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("failure", ["integrity_subject_sha256", "pypi_fresh_install"])
+def test_candidate_keeps_release_integrity_and_smoke_requirements(
+    tmp_path: Path, publication_pyproject: Path, failure: str
+) -> None:
+    publication_pyproject.write_text('[project]\nversion = "0.1.1"\n', encoding="utf-8")
+    report = tmp_path / "publish_report.json"
+    packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
+    if failure == "integrity_subject_sha256":
+        packages[0]["testpypi"]["sdist"][failure] = "b" * 64  # type: ignore[index]
+    else:
+        packages[0][failure] = False
+    _write_publish_report(report, packages)
+
+    errors = readme_truth.check_pypi_publish_report(report, candidate=True)
+
+    assert any(failure in error for error in errors), errors
+
+
 def test_pypi_publish_report_rejects_missing_smoke_log(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication_pyproject: Path,
 ) -> None:
     """Referenced fresh-install smoke logs are part of release evidence."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
     packages[0]["pypi_smoke_log_path"] = "pypi/missing-smoke.json"
@@ -182,10 +394,9 @@ def test_pypi_publish_report_rejects_missing_smoke_log(
 
 def test_pypi_publish_report_rejects_missing_attestation_predicate(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication_pyproject: Path,
 ) -> None:
     """Each wheel and sdist must carry the PyPI publish attestation predicate."""
-    monkeypatch.setattr(readme_truth, "PROJECT_ROOT", tmp_path)
     report = tmp_path / "publish_report.json"
     packages = [_publish_package(name, tmp_path) for name in readme_truth.PUBLISHED_DISTS]
     packages[0]["pypi"]["wheel"]["integrity_predicate_type"] = "wrong"  # type: ignore[index]
@@ -256,12 +467,17 @@ def test_workers_dev_playground_url_is_checked() -> None:
     text = (
         "Try https://dataforge.praneshrajan15.workers.dev/playground now.\n"
         "Backend: https://Praneshrajan15-dataforge-playground.hf.space.\n"
+        "[Azure](https://dataforge-playground.region.eastus2.azurecontainerapps.io/playground/)\n"
+        "Ignored: https://example.com/path/workers.dev and https://test.hf.space.invalid/\n"
     )
 
     urls = readme_truth.extract_playground_urls(text)
 
-    assert "https://dataforge.praneshrajan15.workers.dev/playground" in urls
-    assert "https://Praneshrajan15-dataforge-playground.hf.space" in urls
+    assert urls == [
+        "https://dataforge.praneshrajan15.workers.dev/playground",
+        "https://Praneshrajan15-dataforge-playground.hf.space",
+        "https://dataforge-playground.region.eastus2.azurecontainerapps.io/playground/",
+    ]
 
 
 def test_removed_domain_claim_fails(tmp_path: Path) -> None:

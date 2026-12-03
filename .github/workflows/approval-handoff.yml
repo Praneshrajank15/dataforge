@@ -1,0 +1,88 @@
+name: Approval handoff and native comparison
+
+on:
+  push:
+    branches: ["codex/dataforge-write-safety"]
+  pull_request:
+    branches: [main]
+    paths:
+      - "playground/**"
+      - "dataforge/approved_batch.py"
+      - "dataforge/stores/approved_duckdb.py"
+      - "scripts/ci/measure_batch_review.py"
+      - ".github/workflows/approval-handoff.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: approval-handoff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: playground/web/package-lock.json
+      - name: Install the published CLI and check the API contract
+        run: |
+          python -m venv "$RUNNER_TEMP/approved-cli"
+          "$RUNNER_TEMP/approved-cli/bin/python" -m pip install 'dataforge_07==0.1.1'
+          echo "DATAFORGE_HANDOFF_CLI=$RUNNER_TEMP/approved-cli/bin/dataforge" >> "$GITHUB_ENV"
+          python -m pip install -e '.[dev]' -r playground/api/requirements.txt
+          python -m pytest -o addopts='' tests/integration/test_playground_smoke.py \
+            -k 'verify_fixes or verify_scenario'
+      - name: Build and test the browser download with the published CLI
+        working-directory: playground/web
+        env:
+          DATAFORGE_HANDOFF_API: http://127.0.0.1:8099
+          DATAFORGE_PLAYGROUND_ORIGINS: http://127.0.0.1:4173
+        run: |
+          npm ci
+          npm run test:unit -- src/observatory.test.ts
+          npx playwright install chromium
+          (cd ../.. && python -m uvicorn playground.api.app:app --host 127.0.0.1 --port 8099) &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null
+          npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
+            -g 'guardrail (downloads|verifies)'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: approval-handoff-browser
+          path: playground/web/playwright-report/
+          if-no-files-found: ignore
+
+  comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compare published DataForge with native SQL
+        run: |
+          python -m pip install 'dataforge_07==0.1.1' 'duckdb==1.5.5'
+          python -I scripts/ci/measure_batch_review.py --repeats 5 \
+            --output artifacts/batch-review-comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: batch-review-comparison
+          path: artifacts/batch-review-comparison.json
+          if-no-files-found: error

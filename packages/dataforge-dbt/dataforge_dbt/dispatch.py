@@ -153,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
         Process exit code.
     """
     _configure_logging()
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "apply-batch":
+        return _apply_approved_batch(argv[1:])
     parser = _build_parser()
     args = parser.parse_args(argv)
     request = DispatchRequest(
@@ -174,6 +177,39 @@ def main(argv: list[str] | None = None) -> int:
     except (DataForgeDbtConfigError, DataForgeDbtDispatchError) as exc:
         _LOGGER.error("DATAFORGE_DBT error relation=%s message=%s", request.relation, exc)
         return 1
+    return 0
+
+
+def _apply_approved_batch(argv: list[str]) -> int:
+    from dataforge import SourceLockError
+    from dataforge.approved_batch import BatchOutcomeUnknownError, execute_approved_batch
+
+    parser = argparse.ArgumentParser(prog="dataforge-dbt apply-batch")
+    parser.add_argument("digest")
+    parser.add_argument("--relation", required=True)
+    parser.add_argument("--profiles-path", type=Path, required=True)
+    parser.add_argument("--profile-name", required=True)
+    parser.add_argument("--state-root", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        output = _read_duckdb_output(_resolve_profiles_path(args.profiles_path), args.profile_name)
+        database = output.get("path")
+        if output.get("type") != "duckdb" or not isinstance(database, str) or not database:
+            raise ValueError("Select a dbt-duckdb profile with a database path.")
+        status = execute_approved_batch(
+            args.digest,
+            state_root=args.state_root,
+            check_target=True,
+            expected_target=Path(database),
+            expected_relation=args.relation,
+        )
+    except BatchOutcomeUnknownError as exc:
+        print(json.dumps({"status": "unresolved", "reason": str(exc)}), file=sys.stderr)
+        return 1
+    except (OSError, ValueError, SourceLockError, DataForgeDbtDispatchError) as exc:
+        print(json.dumps({"status": "held", "reason": str(exc)}), file=sys.stderr)
+        return 1
+    print(json.dumps({"status": status, "digest": args.digest}))
     return 0
 
 

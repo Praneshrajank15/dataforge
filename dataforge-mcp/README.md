@@ -8,6 +8,23 @@ python -m pip install dataforge_07_mcp
 dataforge-mcp serve --allowed-root /path/to/csv/workspace
 ```
 
+## Before enabling writes in 0.1.0
+
+Check the server environment with `python -m pip show dataforge_07_mcp dataforge_07`.
+For the PyPI 0.1.0 server, leave `--enable-apply` off and
+`DATAFORGE_MCP_ENABLE_APPLY` unset when reviewing a specific edit.
+The server imports the MCP 1.x API. An ordinary 0.1.0 installation can resolve
+MCP 2.x and fail to start. To inspect that release in a separate environment,
+install `'dataforge_07_mcp==0.1.0' 'mcp>=1.27,<2'` together.
+
+`dataforge_verify_fix` evaluates the supplied edit. Its acceptance does not
+queue that edit. `dataforge_apply_repairs` accepts a path and mode and runs its
+own detection. It can report `applied: false` even after verification accepted
+an edit. To evaluate detector-driven writes, point a separate server at a
+disposable copy and check the returned applied edits and the resulting CSV.
+The combined `dataforge_verify_and_apply` tool described in the checkout is
+absent from the [0.1.0 distribution](https://pypi.org/project/dataforge-07-mcp/0.1.0/).
+
 For local development from this repository:
 
 ```bash
@@ -31,6 +48,27 @@ dataforge-mcp serve --allowed-root /path/to/csv/workspace --enable-apply
 ```
 
 ## Tools
+
+### Execute an approved batch
+
+In 0.1.1, an operator can start a local stdio server that offers
+only previously approved writes. Keep the approval directory outside the
+client's allowed data roots and use the same directory when approving via
+`dataforge approve-batch`.
+
+```bash
+dataforge-mcp serve --allowed-root /path/to/data --approval-root /path/to/operator-state
+```
+
+Call `dataforge_apply_approved_batch` with the CSV's `path` and the approved
+`digest`. Read the file independently after apply. For undo, the operator uses
+the core CLI with the same approval directory. Use a client that cannot write
+files directly when relying on the operator's approval boundary.
+
+### Tools in the PyPI 0.1.0 server
+
+The PyPI 0.1.0 server exposes these five tools. Use the MCP client's tool list
+to identify the capabilities of the running server.
 
 - `dataforge_profile(path: str)` - summarize CSV shape plus detected issues.
 - `dataforge_detect_errors(path: str)` - return detected issues only.

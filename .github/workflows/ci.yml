@@ -53,6 +53,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+          pip install -e "./dataforge-mcp[dev]"
           pip install -r playground/api/requirements.txt
       - name: Lint
         run: make lint
@@ -61,7 +62,7 @@ jobs:
       - name: Test
         run: make test
       - name: README truth
-        run: python scripts/ci/readme_truth.py
+        run: python scripts/ci/readme_truth.py --candidate
 
   # Runs uncached and non-incrementally, on a schedule, because mypy's own documentation warns that
   # incremental cache data can drift over a long period and recommends periodic full rebuilds. A
@@ -108,7 +109,7 @@ jobs:
   # The cost of removing the dependency is runner minutes when lint fails. The benefit is that the
   # longest job starts at t=0. For a gate whose purpose is to report, reporting sooner wins.
   canonical-backend-gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -143,7 +144,7 @@ jobs:
           pip install -r docs/requirements.txt
           pip install -r playground/api/requirements.txt
       - name: Canonical backend gate
-        run: python scripts/ci/backend_gate.py --require-optional
+        run: python scripts/ci/backend_gate.py --require-optional --candidate
 
   test-map-validate:
     runs-on: ubuntu-latest
@@ -249,6 +250,14 @@ jobs:
       - run: pip install -r playground/api/requirements.txt
       - name: No gate, test, mutant or claim may vanish unexplained
         run: make gate-population
+      - name: Generate the observed population for review when it differs
+        if: failure()
+        run: python scripts/ci/gate_population.py --emit
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: observed-gate-population
+          path: eval/results/gate_population.json
       - name: No new unsourced number in published prose
         run: make claim-coverage
 
@@ -281,7 +290,7 @@ jobs:
 
 
   playground-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

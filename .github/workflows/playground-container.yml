@@ -1,0 +1,147 @@
+name: Playground container
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "playground/**"
+      - "dataforge/**"
+      - "constitutions/**"
+      - "pyproject.toml"
+      - ".github/workflows/playground-container.yml"
+  push:
+    branches: [main]
+    paths:
+      - "playground/**"
+      - "dataforge/**"
+      - "constitutions/**"
+      - "pyproject.toml"
+      - ".github/workflows/playground-container.yml"
+  workflow_dispatch:
+    inputs:
+      public_origin:
+        description: Azure Container Apps origin to verify after deployment. Leave empty to build the image.
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  PLAYGROUND_REGISTRY: dataforgeplayground04870c41
+  PLAYGROUND_IMAGE: dataforgeplayground04870c41.azurecr.io/playground
+
+jobs:
+  container:
+    if: ${{ inputs.public_origin == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: playground/web/package-lock.json
+      - name: Build the deployment image
+        run: |
+          docker build --file playground/api/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$PLAYGROUND_IMAGE:$GITHUB_SHA" .
+      - name: Start the same-origin container
+        run: |
+          docker run -d --name playground --publish 127.0.0.1:7860:7860 \
+            --env DATAFORGE_PLAYGROUND_ORIGINS=http://127.0.0.1:7860 \
+            --env DATAFORGE_BUILD_SHA="$GITHUB_SHA" \
+            "$PLAYGROUND_IMAGE:$GITHUB_SHA"
+          curl --fail --silent --show-error --retry 15 --retry-all-errors \
+            --retry-delay 2 http://127.0.0.1:7860/api/health | \
+            jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .build_sha == $sha'
+          curl --fail --silent --show-error http://127.0.0.1:7860/ | \
+            jq -e '.status == "ok" and .frontend_hosting == "azure_container_app_same_origin"'
+      - name: Verify the container through Chromium and the published CLI
+        working-directory: playground/web
+        env:
+          DATAFORGE_PLAYGROUND_TEST_URL: http://127.0.0.1:7860
+        run: |
+          python -m venv "$RUNNER_TEMP/playground-cli"
+          "$RUNNER_TEMP/playground-cli/bin/python" -m pip install 'dataforge_07==0.1.1'
+          export DATAFORGE_HANDOFF_CLI="$RUNNER_TEMP/playground-cli/bin/dataforge"
+          npm ci
+          npx playwright install chromium
+          npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
+            -g 'guardrail downloads an exact batch'
+      - name: Sign in to Azure with the main branch workload identity
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.PLAYGROUND_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.PLAYGROUND_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.PLAYGROUND_AZURE_SUBSCRIPTION_ID }}
+      - name: Push the verified main image
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        env:
+          AZURE_CORE_OUTPUT: none
+        run: |
+          az acr login --name "$PLAYGROUND_REGISTRY" --only-show-errors
+          docker push "$PLAYGROUND_IMAGE:$GITHUB_SHA"
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            "$PLAYGROUND_IMAGE:$GITHUB_SHA" | tee "$RUNNER_TEMP/playground-image.txt"
+          grep -Eq '^dataforgeplayground04870c41\.azurecr\.io/playground@sha256:[0-9a-f]{64}$' \
+            "$RUNNER_TEMP/playground-image.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        with:
+          name: verified-playground-image
+          path: ${{ runner.temp }}/playground-image.txt
+          if-no-files-found: error
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs playground
+
+  public-smoke:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.public_origin != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: playground/web/package-lock.json
+      - name: Verify the public Azure deployment
+        working-directory: playground/web
+        env:
+          DATAFORGE_PLAYGROUND_TEST_URL: ${{ inputs.public_origin }}
+        run: |
+          if [[ ! "$DATAFORGE_PLAYGROUND_TEST_URL" =~ ^https://dataforge-playground\.[a-z0-9-]+\.[a-z0-9-]+\.azurecontainerapps\.io$ ]]; then
+            echo 'Expected the public HTTPS origin of the DataForge Azure Container App.' >&2
+            exit 2
+          fi
+          curl --fail --silent --show-error --max-time 60 "$DATAFORGE_PLAYGROUND_TEST_URL/api/health" | \
+            jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .build_sha == $sha'
+          curl --fail --silent --show-error "$DATAFORGE_PLAYGROUND_TEST_URL/" | \
+            jq -e '.status == "ok" and .frontend_hosting == "azure_container_app_same_origin"'
+          python -m venv "$RUNNER_TEMP/playground-cli"
+          "$RUNNER_TEMP/playground-cli/bin/python" -m pip install 'dataforge_07==0.1.1'
+          export DATAFORGE_HANDOFF_CLI="$RUNNER_TEMP/playground-cli/bin/dataforge"
+          npm ci
+          npx playwright install chromium
+          npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
+            -g 'guardrail downloads an exact batch'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-playground-browser
+          path: playground/web/playwright-report/
+          if-no-files-found: ignore

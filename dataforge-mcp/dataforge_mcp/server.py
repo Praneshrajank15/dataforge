@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import csv
+from pathlib import Path
 from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from dataforge_mcp.tools import (
+    _allowed_roots,
+    _resolve_csv_path,
     configure_mcp_security,
     dataforge_agent_repair,
     dataforge_apply_repairs,
@@ -37,12 +41,16 @@ _REVERSIBLE_WRITE_ANNOTATIONS = ToolAnnotations(
 )
 
 
-def create_server(*, host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
+def create_server(
+    *, host: str = "127.0.0.1", port: int = 8000, approval_root: Path | None = None
+) -> FastMCP:
     """Create a FastMCP server with all DataForge tools registered."""
     mcp = FastMCP(
         "DataForge",
         instructions=(
-            "DataForge is a neuro-symbolic tabular verification and repair guardrail. "
+            "Execute exact CSV batches already approved by the local operator."
+            if approval_root is not None
+            else "DataForge is a neuro-symbolic tabular verification and repair guardrail. "
             "Use read-only tools (profile, detect_errors, review_rank, verify_fix) to inspect "
             "and dry-check candidate edits, and reversible transaction tools "
             "(verify_and_apply, apply_repairs, agent_repair, revert) to commit proven repairs "
@@ -53,6 +61,44 @@ def create_server(*, host: str = "127.0.0.1", port: int = 8000) -> FastMCP:
         stateless_http=True,
         json_response=True,
     )
+    if approval_root is not None:
+        state_root = approval_root.resolve()
+        if any(
+            state_root.is_relative_to(root) or root.is_relative_to(state_root)
+            for root in _allowed_roots()
+        ):
+            raise ValueError("The approval directory must be separate from allowed data roots.")
+
+        @mcp.tool(
+            name="dataforge_apply_approved_batch",
+            description="Apply one locally approved CSV batch by digest without detecting new edits.",
+            annotations=ToolAnnotations(
+                readOnlyHint=False,
+                destructiveHint=False,
+                idempotentHint=True,
+                openWorldHint=False,
+            ),
+        )
+        def apply_approved_batch(path: str, digest: str) -> dict[str, str]:
+            from dataforge.approved_batch import BatchOutcomeUnknownError, execute_approved_batch
+            from dataforge.transactions.files import SourceLockError
+
+            try:
+                target = _resolve_csv_path(path)
+                status = execute_approved_batch(
+                    digest,
+                    state_root=state_root,
+                    check_target=True,
+                    expected_target=target,
+                )
+            except BatchOutcomeUnknownError as exc:
+                return {"status": "unresolved", "reason": str(exc), "digest": digest}
+            except (OSError, ValueError, SourceLockError, csv.Error) as exc:
+                return {"status": "held", "reason": str(exc), "digest": digest}
+            return {"status": status, "digest": digest}
+
+        return mcp
+
     mcp.tool(
         name="dataforge_profile",
         description=(
@@ -127,10 +173,11 @@ def serve(
     port: int = 8000,
     enable_apply: bool = False,
     allowed_roots: list[str] | None = None,
+    approval_root: Path | None = None,
 ) -> None:
     """Run the DataForge MCP server."""
     configure_mcp_security(enable_apply=enable_apply, allowed_roots=allowed_roots)
-    server = create_server(host=host, port=port)
+    server = create_server(host=host, port=port, approval_root=approval_root)
     server.run(transport=transport)
 
 
@@ -158,6 +205,11 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="allowed_roots",
         help="Filesystem root that MCP tools may read or mutate. May be repeated.",
     )
+    serve_parser.add_argument(
+        "--approval-root",
+        type=Path,
+        help="Serve only operator-approved writes from this local directory over stdio.",
+    )
     return parser
 
 
@@ -169,13 +221,21 @@ def main(argv: list[str] | None = None) -> None:
         parser.print_help()
         raise SystemExit(0)
     if args.command == "serve":
-        serve(
-            transport=args.transport,
-            host=args.host,
-            port=args.port,
-            enable_apply=args.enable_apply,
-            allowed_roots=args.allowed_roots,
-        )
+        if args.approval_root is not None and (
+            args.enable_apply or args.transport != "stdio" or not args.allowed_roots
+        ):
+            parser.error("--approval-root needs stdio and --allowed-root. Omit --enable-apply.")
+        try:
+            serve(
+                transport=args.transport,
+                host=args.host,
+                port=args.port,
+                enable_apply=args.enable_apply,
+                allowed_roots=args.allowed_roots,
+                approval_root=args.approval_root,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
         return
     parser.error(f"Unknown command: {args.command}")
 

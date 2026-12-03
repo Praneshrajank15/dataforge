@@ -9,6 +9,7 @@ running server or network access.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import time
@@ -979,6 +980,8 @@ def test_verify_fixes_curated_batch_yields_guardrail_split(client: TestClient) -
     assert body["proposed_count"] == 4
     assert body["authoritative_schema"] is True
     assert body["proposer"] == scenario["proposer"]
+    assert body["exact_batch"] is None
+    assert "--confirm-escalations" not in body["apply_handoff"]["apply_command"]
 
     # THE assertion whose absence let this rot: something must actually be proven.
     assert len(body["would_apply"]) == 1, (
@@ -999,6 +1002,65 @@ def test_verify_fixes_curated_batch_yields_guardrail_split(client: TestClient) -
     # This was honestly "not_run" while nothing could be proven; asserting "agreed" is only
     # legitimate now that a candidate actually reaches that gate.
     assert body["receipt"]["independent_verification"] == "agreed"
+
+
+@pytest.mark.integration
+def test_verify_fixes_exports_the_complete_positional_batch(client: TestClient) -> None:
+    source = b"er_wait_time,rating\n,4.1\n31,4.5\n"
+    proposals = [
+        {"row": 1, "column": "rating", "new_value": "4.3"},
+        {"row": 0, "column": "er_wait_time", "expected_old_value": "", "new_value": "30"},
+    ]
+    response = client.post(
+        "/api/verify-fixes",
+        files={"file": ("review.csv", io.BytesIO(source), "text/csv")},
+        data={
+            "fixes": json.dumps(proposals),
+            "declared_schema": "hospital_10rows",
+            "confirm_escalations": "true",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["exact_batch"] == {
+        "backend": "csv",
+        "source_sha256": hashlib.sha256(source).hexdigest(),
+        "edits": [
+            {"row": 1, "column": "rating", "old_value": "4.5", "new_value": "4.3"},
+            {"row": 0, "column": "er_wait_time", "old_value": "", "new_value": "30"},
+        ],
+    }
+    assert body["receipt"]["applied"] is False
+    assert "--confirm-escalations" in body["apply_handoff"]["apply_command"]
+
+
+@pytest.mark.integration
+def test_verify_fixes_respects_disabled_confirmation(client: TestClient) -> None:
+    response = client.post(
+        "/api/verify-fixes",
+        files={"file": ("review.csv", io.BytesIO(b"er_wait_time\n28\n"), "text/csv")},
+        data={
+            "fixes": json.dumps([{"row": 0, "column": "er_wait_time", "new_value": "30"}]),
+            "declared_schema": "hospital_10rows",
+            "confirm_escalations": "false",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["exact_batch"] is None
+    assert "--confirm-escalations" not in body["apply_handoff"]["apply_command"]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("row", [0.8, True])
+def test_verify_fixes_refuses_lossy_row_addresses(client: TestClient, row: float | bool) -> None:
+    response = client.post(
+        "/api/verify-fixes",
+        files={"file": ("review.csv", io.BytesIO(b"er_wait_time\n28\n"), "text/csv")},
+        data={"fixes": json.dumps([{"row": row, "column": "er_wait_time", "new_value": "30"}])},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_fixes"
 
 
 @pytest.mark.integration

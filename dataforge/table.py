@@ -103,7 +103,7 @@ class _AtIndexer:
 class Table:
     """In-memory CSV table with string-preserving cells."""
 
-    def __init__(self, columns: Sequence[str], rows: Iterable[dict[str, object]]) -> None:
+    def __init__(self, columns: Sequence[str], rows: Iterable[Mapping[str, object]]) -> None:
         self._columns = [str(column) for column in columns]
         # Membership is checked on EVERY cell read and write. `column not in self._columns` is a
         # linear scan of a list, so at 100 columns it cost 100 string comparisons to fetch one
@@ -236,8 +236,8 @@ def read_parquet(path: Path) -> Table:
 
 def table_to_parquet_bytes(table: TableLike) -> bytes:
     """Serialize a table-like object to deterministic Parquet bytes with string columns."""
-    import pyarrow as pa  # type: ignore[import-untyped]
-    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     cols = column_names(table)
     arrays = [

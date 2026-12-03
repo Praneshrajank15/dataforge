@@ -1,4 +1,4 @@
-"""Verify the deployed Cloudflare frontend against the HF backend."""
+"""Verify the public Playground frontend and its configured API."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-# One origin serves both, so the frontend URL is derived rather than declared separately.
-DEFAULT_BACKEND_URL = (
-    "https://dataforge-playground.grayflower-1f6e0578.eastus2.azurecontainerapps.io"
+from dataforge.release.playground_check import (
+    DEFAULT_BACKEND_URL,
+    DEFAULT_FRONTEND_URL,
+    resolve_declared_backend_url,
 )
-DEFAULT_FRONTEND_URL = f"{DEFAULT_BACKEND_URL}/playground"
 
 
 def normalize_url(value: str) -> str:
@@ -48,8 +48,8 @@ def verify(frontend_url: str, backend_url: str) -> None:
         config = client.get(_join_url(frontend_url, "config.js"))
         require(config.status_code == 200, f"config.js returned {config.status_code}")
         require(
-            backend_url in config.text,
-            f"config.js does not contain backend URL {backend_url}",
+            resolve_declared_backend_url(config.text, frontend_url=frontend_url) == backend_url,
+            f"config.js does not resolve to backend URL {backend_url}",
         )
         cache_control = config.headers.get("cache-control", "")
         require("no-store" in cache_control.lower(), "config.js must be served with no-store.")
