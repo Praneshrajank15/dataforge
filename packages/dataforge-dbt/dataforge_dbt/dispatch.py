@@ -320,13 +320,13 @@ def _dispatch_table_store_relation(
         raise DataForgeDbtDispatchError("dbt-duckdb profile output is missing path.")
 
     row_ids = request.row_identity_columns or config.row_identity_columns or ("id",)
-    schema = _resolve_table_store_schema(request)
     try:
         store = DuckDBStore(
             database_path=Path(database_path),
             relation=request.relation,
             row_identity_columns=row_ids,
         )
+        schema = _resolve_table_store_schema(request, store)
         store_result = run_table_store_repair(
             store,
             mode="dry_run" if config.mode == "refuse" else config.mode,
@@ -358,21 +358,97 @@ def _dispatch_table_store_relation(
     return issues
 
 
-def _resolve_table_store_schema(request: DispatchRequest) -> Schema | None:
+def _resolve_table_store_schema(request: DispatchRequest, store: DuckDBStore) -> Schema | None:
     """Resolve an authoritative DataForge Schema from --schema or target/manifest.json."""
     if request.schema_path is not None:
-        return load_schema(request.schema_path)
+        schema = load_schema(request.schema_path)
+        _LOGGER.info("relation=%s explicit schema=%s", request.relation, request.schema_path)
+        return schema
     manifest_path = request.target_path / "manifest.json"
-    if not manifest_path.is_file():
-        return None
-    model_name = request.relation.rsplit(".", 1)[-1].strip('"')
-    with suppress(OSError, ValueError, KeyError):
+    try:
+        if not manifest_path.is_file():
+            if manifest_path.exists() or manifest_path.is_symlink():
+                raise ValueError("dbt manifest must be a readable file")
+            _LOGGER.info("relation=%s has no dbt manifest or explicit schema", request.relation)
+            return None
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if isinstance(payload, dict):
-            schema = authoritative_schema_from_dbt_manifest(payload, model_name=model_name)
-            if authoritative_columns(schema):
-                return schema
-    return None
+        if not isinstance(payload, dict) or not isinstance(payload.get("nodes"), dict):
+            raise ValueError("dbt manifest must contain a nodes object")
+        model_id = _physical_model_id(payload["nodes"], store)
+        if model_id is None:
+            raise ValueError("no unique dbt model for the physical relation")
+        nodes = payload["nodes"]
+        # A generic test can read several models. Only its subject owns the rule.
+        owned_nodes = {model_id: nodes[model_id]}
+        for key, node in nodes.items():
+            if not isinstance(node, dict) or node.get("resource_type") != "test":
+                continue
+            subject = node.get("attached_node")
+            dependencies = node.get("depends_on")
+            if subject == model_id or (
+                subject is None
+                and isinstance(dependencies, dict)
+                and dependencies.get("nodes") == [model_id]
+            ):
+                owned_nodes[key] = node
+        schema = authoritative_schema_from_dbt_manifest(
+            {"nodes": owned_nodes}, model_unique_id=model_id
+        )
+    except (OSError, KeyError, ValueError) as exc:
+        message = (
+            f"Cannot bind {request.relation} to {manifest_path}: {exc}. "
+            "Check the compiled manifest or supply --schema."
+        )
+        if request.mode == "apply":
+            raise DataForgeDbtDispatchError(message) from exc
+        _LOGGER.warning("%s Continuing without manifest authority.", message)
+        return None
+    columns = sorted(authoritative_columns(schema))
+    _LOGGER.info(
+        "relation=%s dbt model=%s authoritative columns=%s", store.relation, model_id, columns
+    )
+    return schema if columns else None
+
+
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _physical_model_id(nodes: dict[str, Any], store: DuckDBStore) -> str | None:
+    """Find the sole model for the catalog, schema and identifier opened by DuckDB."""
+    import duckdb
+
+    # The store already validated the identifier. A quoted component may contain a dot.
+    parts = re.findall(r'"[^"]+"|[^."]+', store.relation)
+    if len(parts) > 3:
+        return None
+    try:
+        with duckdb.connect(str(store.database_path), read_only=True) as connection:
+            # Let the binder reject ambiguous catalog/schema shorthand before resolving
+            # the namespace. SET schema alone can accept a spelling SELECT considers ambiguous.
+            connection.execute("SELECT * FROM query_table(?) LIMIT 0", [store.relation])
+            if len(parts) > 1:
+                connection.execute("SET schema = ?", [".".join(parts[:-1])])
+            context = connection.execute("SELECT current_database(), current_schema()").fetchone()
+    except duckdb.Error as exc:
+        raise DataForgeDbtDispatchError(
+            f"Cannot resolve DuckDB relation {store.relation}: {exc}"
+        ) from exc
+    if context is None:
+        return None
+    address = tuple(part.translate(_ASCII_LOWER) for part in (*context, parts[-1].strip('"')))
+    matches: list[str] = []
+    for unique_id, node in nodes.items():
+        if not isinstance(node, dict) or node.get("resource_type") != "model":
+            continue
+        if not node.get("relation_name"):
+            continue  # Ephemeral models have no physical relation.
+        fields = (node.get("database"), node.get("schema"), node.get("alias"))
+        if all(
+            isinstance(field, str) and field.translate(_ASCII_LOWER) == part
+            for field, part in zip(fields, address, strict=True)
+        ):
+            matches.append(unique_id)
+    return matches[0] if len(matches) == 1 else None
 
 
 def _resolve_profiles_path(profiles_path: Path | None) -> Path:
