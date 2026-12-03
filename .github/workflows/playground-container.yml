@@ -27,7 +27,8 @@ permissions:
   contents: read
 
 env:
-  PLAYGROUND_IMAGE: ghcr.io/praneshrajan15/dataforge-playground
+  PLAYGROUND_REGISTRY: dataforgeplayground04870c41
+  PLAYGROUND_IMAGE: dataforgeplayground04870c41.azurecr.io/playground
 
 jobs:
   container:
@@ -36,7 +37,7 @@ jobs:
     timeout-minutes: 18
     permissions:
       contents: read
-      packages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -76,16 +77,24 @@ jobs:
           npx playwright install chromium
           npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
             -g 'guardrail downloads an exact batch'
+      - name: Sign in to Azure with the main branch workload identity
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.PLAYGROUND_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.PLAYGROUND_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.PLAYGROUND_AZURE_SUBSCRIPTION_ID }}
       - name: Push the verified main image
         if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AZURE_CORE_OUTPUT: none
         run: |
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          az acr login --name "$PLAYGROUND_REGISTRY" --only-show-errors
           docker push "$PLAYGROUND_IMAGE:$GITHUB_SHA"
           docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
             "$PLAYGROUND_IMAGE:$GITHUB_SHA" | tee "$RUNNER_TEMP/playground-image.txt"
-          grep -q '^ghcr.io/praneshrajan15/dataforge-playground@sha256:' "$RUNNER_TEMP/playground-image.txt"
+          grep -Eq '^dataforgeplayground04870c41\.azurecr\.io/playground@sha256:[0-9a-f]{64}$' \
+            "$RUNNER_TEMP/playground-image.txt"
       - uses: actions/upload-artifact@v4
         if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         with:

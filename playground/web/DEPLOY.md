@@ -1,112 +1,47 @@
-# DataForge Playground - Cloudflare Workers Static Assets Deployment
+# Deploy the DataForge Playground
 
-This document contains the authoritative steps to deploy the React/Vite
-playground frontend to Cloudflare Workers Static Assets. The API backend stays
-in the separate Hugging Face Docker Space and is wired through
-`playground/web/config.js`, which is copied into
-`playground/web/public/config.js` during `npm run build`.
+Azure Container Apps serves the browser and API at the same origin. GitHub-hosted
+Actions builds the image from `playground/api/Dockerfile`, starts it, and checks the
+browser download with the published CLI. On `main`, the workflow publishes that same
+image to Azure Container Registry by commit SHA and records its immutable digest.
 
-## Prerequisites
+## Release an image
 
-- A Cloudflare account on the free tier
-- Node.js 22 or newer
-- The repository pushed to GitHub
-- A live Hugging Face Space URL for the API backend
-
-## Step 1: Configure the backend URL
-
-Set the backend URL in the shell that builds the frontend:
-
-If deploying from Cloudflare's dashboard build settings, set the user build
-command to render `playground/web/config.js` before running the build:
+The `Playground container` workflow on `main` uses an Azure federated identity with
+push access to the dedicated registry. The app uses its own managed identity for
+pull access. The service runs on Consumption with a scale range of zero to one
+replica. The rollout uses the digest from the `verified-playground-image` artifact.
 
 ```powershell
-$env:BACKEND_URL = "https://Praneshrajan15-dataforge-playground.hf.space"
-python scripts/playground/render_web_config.py --output-path playground/web/config.js
-npm --prefix playground/web ci
-npm --prefix playground/web run build
+$appGroup = 'rg-dataforge-playground'
+$appName = 'dataforge-playground'
+$origin = 'https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io'
+$revision = 'commit-sha-recorded-by-the-workflow'
+$image = 'dataforgeplayground04870c41.azurecr.io/playground@sha256:verified-digest'
+
+az containerapp show -g $appGroup -n $appName --query properties.latestReadyRevisionName -o tsv
+az containerapp update -g $appGroup -n $appName --image $image `
+  --set-env-vars "DATAFORGE_BUILD_SHA=$revision" "DATAFORGE_PLAYGROUND_ORIGINS=$origin"
 ```
 
-For local scripted deployments, either edit `playground/web/config.js` directly
-or render the public config file:
+For the first deployment only, enable external HTTPS ingress and set the target
+port to `7860` after the verified image is installed. Keep the displayed previous
+revision and digest when updating an existing deployment.
 
-```powershell
-$env:BACKEND_URL = "https://Praneshrajan15-dataforge-playground.hf.space"
-python scripts/playground/render_web_config.py --output-path playground/web/config.js
-```
+## Verify and roll back
 
-## Step 2: Build the static app
+Dispatch `Playground container` on `main` with `public_origin` set to the HTTPS
+origin. The workflow checks the health response against the source commit and
+tests the two-edit handoff through the public browser and the published CLI. It
+also verifies that one changed cell holds the whole batch and that undo restores
+the original local fixture. Only the bundled synthetic dataset is used.
 
-From the repository root:
+Dispatch `Playground monitor` for an independent endpoint and origin check. The
+scheduled monitor checks the public route periodically. The canonical
+[Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+uses a same-origin runtime configuration and no cross-origin browser backend.
 
-```bash
-npm --prefix playground/web ci
-npm --prefix playground/web run build
-```
-
-The build first syncs `playground/web/config.js` into
-`playground/web/public/config.js`, then writes `playground/web/dist` with Vite
-base `/playground/`.
-`wrangler.toml` binds those assets to a tiny Worker router that strips the
-`/playground` prefix before serving assets. `public/_headers` is copied into
-the build so `config.js` is served with `Cache-Control: no-store` and hashed
-assets are long-cacheable.
-
-## Step 3: Deploy
-
-```bash
-npx wrangler@4.94.0 deploy --config wrangler.toml
-```
-
-The default config deploys to the production Workers route:
-`https://dataforge.praneshrajan15.workers.dev/playground`.
-`wrangler.toml` includes a `[build]` command, so `npx wrangler deploy` creates
-`playground/web/dist` before Wrangler checks the static assets directory.
-
-## Step 4: Verify
-
-```bash
-python scripts/playground/verify_frontend_deploy.py
-python scripts/playground/monitor_playground.py --json
-node scripts/playground/audit_live_playground.mjs --json
-dataforge release playground-check --json
-```
-
-The verifier checks that:
-
-- `https://dataforge.praneshrajan15.workers.dev/playground` serves the built React shell and hashed assets.
-- `config.js` contains the Hugging Face backend URL and is uncached.
-- The backend root returns API metadata instead of stale frontend HTML.
-- `/api/health` exposes `status`, `advanced_available`, and `max_upload_bytes`.
-- Backend CORS allows the exact deployed frontend origin.
-- The release checklist also rejects broad wildcard CORS, runs a sample
-  profile/repair smoke flow, and confirms the local release doctor passes.
-
-## Quality Gates
-
-Run the frontend gates locally before deployment:
-
-```bash
-npm --prefix playground/web run typecheck
-npm --prefix playground/web run test:unit
-npm --prefix playground/web run test:e2e
-```
-
-The browser suite covers sample and upload flows, repair dry-run evidence,
-keyboard tabs, mobile viewport behavior, export/copy actions, and axe-powered
-accessibility checks.
-
-The scheduled production monitor lives in
-`.github/workflows/playground-monitor.yml` and runs the same public endpoint
-checks every 15 minutes. Set `PLAYGROUND_ALERT_WEBHOOK_URL` as a repository
-secret only if an external alert target is desired.
-
-## Notes
-
-- No browser persistence is used.
-- No API keys are embedded in the frontend; provider keys stay in Hugging Face
-  Space secrets.
-- In production, `DATAFORGE_PLAYGROUND_ORIGINS` must contain the exact
-  `https://dataforge.praneshrajan15.workers.dev` origin. The backend does not allow broad wildcards.
-- `https://dataforge.praneshrajan15.workers.dev/playground` is the production
-  playground route for the full original vision.
+If the smoke fails after a revision switch, restore the preceding verified digest
+and its `DATAFORGE_BUILD_SHA` with the same update command, then repeat the smoke.
+The historical [Workers Playground](https://dataforge.praneshrajan15.workers.dev/playground/)
+uses the Hugging Face Space and remains an independent fallback.
