@@ -548,7 +548,8 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
     { row: 1, column: "rating", old_value: "3.8", new_value: "4.0" },
   ];
   const updateWait = (csv: string, value: string) => csv.replace(",0.145,28", `,0.145,${value}`);
-  const verifies: (string | null)[] = [];
+  let verificationRequests = 0;
+  const requests: string[] = [];
   const verifyUrl = "**/api/verify-fixes";
   const sampleUrl = "**/api/samples/hospital_10rows";
   const backend = process.env.DATAFORGE_HANDOFF_API;
@@ -564,8 +565,9 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
     }
   }
   page.on("request", (request) => {
+    requests.push(`${request.url()} ${request.postData() ?? ""}`);
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/verify-fixes") {
-      verifies.push(request.postData());
+      verificationRequests += 1;
     }
   });
 
@@ -609,14 +611,19 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   await page.getByLabel("Resolved absolute CSV path").fill(source);
   const downloaded = page.waitForEvent("download");
   await download.click();
-  const file = await downloaded;
-  const plan = testInfo.outputPath("dataforge-batch.json");
+  const earlierName = (await downloaded).suggestedFilename();
+  const downloadedAgain = page.waitForEvent("download");
+  await download.click();
+  const file = await downloadedAgain;
+  const filename = file.suggestedFilename();
+  expect(filename).not.toBe(earlierName);
+  await expect(page.getByText(`dataforge approve-batch ${filename}`, { exact: true })).toBeVisible();
+  const plan = testInfo.outputPath(filename);
   await file.saveAs(plan);
   expect(JSON.parse(await readFile(plan, "utf8"))).toEqual({
     backend: "csv", target: source, source_sha256: sourceDigest, edits,
   });
-  expect(verifies).toHaveLength(1);
-  expect(verifies[0]).not.toContain("local-private-name");
+  expect(verificationRequests).toBe(1);
 
   const cli = process.env.DATAFORGE_HANDOFF_CLI;
   if (cli) {
@@ -650,6 +657,7 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
   }
   await replacements.first().fill("31");
   await expect(download).toHaveCount(0);
+  expect(requests.some((request) => request.includes("local-private-name"))).toBe(false);
 });
 
 test("uploaded CSV path validates and analyzes without samples", async ({ page }) => {
