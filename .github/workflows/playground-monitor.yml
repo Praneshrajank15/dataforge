@@ -3,7 +3,7 @@ name: Playground monitor
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17,47 * * * *"
+    - cron: "*/15 * * * *"
 
 concurrency:
   group: playground-monitor

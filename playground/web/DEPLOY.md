@@ -45,3 +45,16 @@ If the smoke fails after a revision switch, restore the preceding verified diges
 and its `DATAFORGE_BUILD_SHA` with the same update command, then repeat the smoke.
 The historical [Workers Playground](https://dataforge.praneshrajan15.workers.dev/playground/)
 uses the Hugging Face Space and remains an independent fallback.
+
+## Restore the Workers fallback
+
+The Worker deploy is separate from the Azure release. Before rebuilding it from
+`wrangler.toml`, set `BACKEND_URL` to the active Hugging Face origin and allow that
+exact origin in the Worker's `connect-src` policy. Use `scripts/playground/render_web_config.py`
+to render `config.js` and verify the fallback with explicit endpoints:
+
+```powershell
+python scripts/playground/verify_frontend_deploy.py `
+  --frontend-url https://dataforge.praneshrajan15.workers.dev/playground `
+  --backend-url https://Praneshrajan15-dataforge-playground.hf.space
+```
