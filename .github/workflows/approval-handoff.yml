@@ -58,7 +58,7 @@ jobs:
             sleep 1
           done
           curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null
-          npx playwright test e2e/playground.spec.ts --project chromium --workers 1 \
+          npx playwright test e2e/playground.spec.ts --project chromium --project mobile --workers 1 \
             -g 'guardrail (downloads|verifies)'
       - uses: actions/upload-artifact@v4
         if: always()
