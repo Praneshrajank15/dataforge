@@ -858,9 +858,10 @@ for `dataforge_07_evals`, `dataforge_07_dbt`, and
   CSV, review categorical risk and pending inferred constraints, inspect
   verified dry-run repairs and non-repairs, then export a receipt with the
   local CLI apply/audit/revert command shape.
-- The [public Workers Playground](https://dataforge.praneshrajan15.workers.dev/playground/)
-  provides the existing dry-run demo. The Azure deployment adds the Guardrail download
-  for a complete positional CSV batch. Approval runs in the local DataForge CLI.
+- The [public Playground](https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io/playground/)
+  can verify and download a complete positional CSV batch for local approval in the
+  DataForge CLI. The [Workers Playground](https://dataforge.praneshrajan15.workers.dev/playground/)
+  remains available as the previous dry-run demo.
 - `playground-model/` is a separate Gradio Space demo for the published
   `DataForge-0.5B-SFT` smoke checkpoint. It accepts small CSV snippets and is
   intentionally limited to demo use.

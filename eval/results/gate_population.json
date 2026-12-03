@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3348,
-    "node_ids_sha256": "06c4fa614097b257c1fdff76b5a05e13e556ed021b0f05f0f3967f928b393923",
+    "node_id_count": 3349,
+    "node_ids_sha256": "b306c3966a44ac4a0d582aa058cfe6e8d3236281f8b2b1c44f0bf7c8e5c8bb88",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -64,6 +64,7 @@
       "tests/integration/test_agent_repair.py::TestSelfCorrection::test_agent_self_corrects_after_smt_rejection",
       "tests/integration/test_agent_residual_coverage.py::TestAgentSeesExpandedResidual::test_detection_only_issues_become_agent_residual",
       "tests/integration/test_agent_residual_coverage.py::TestResidualCurriculumCoversNewClasses::test_curriculum_emits_new_class_residual",
+      "tests/integration/test_approved_batch.py::test_keyed_batch_holds_on_drift_and_replays_without_extra_writes",
       "tests/integration/test_attest_build_cli.py::TestBuildProducesAVerifiableCertificate::test_accepts_a_bare_receipt_as_well_as_a_full_result",
       "tests/integration/test_attest_build_cli.py::TestBuildProducesAVerifiableCertificate::test_build_then_verify_round_trip",
       "tests/integration/test_attest_build_cli.py::TestBuildProducesAVerifiableCertificate::test_built_attestation_is_a_wellformed_statement",
