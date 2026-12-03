@@ -18,7 +18,7 @@ on:
           - collect-publication
         default: candidate
       publication_runs:
-        description: Production upload run IDs for core, MCP and dbt, separated by commas
+        description: Production upload run IDs for core and MCP, separated by a comma
         type: string
 
 permissions:
@@ -77,6 +77,30 @@ jobs:
           timeout 60 .release-smoke/bin/python -m pip install --find-links dist dist/dataforge_07-*.whl dist/dataforge_07_mcp-*.whl
           PATH="$PWD/.release-smoke/bin:$PATH" .release-smoke/bin/python scripts/ci/installed_package_smoke.py --package dataforge_07_mcp
 
+      - name: Qualify MCP with both minimum supported dependencies
+        run: |
+          python -m venv .minimum-mcp
+          .minimum-mcp/bin/python -m pip install --report minimum-mcp-install.json \
+            dist/dataforge_07-*.whl dist/dataforge_07_mcp-*.whl 'mcp==1.30.0' 'PyJWT==2.15.0'
+          .minimum-mcp/bin/python -m pip check
+          .minimum-mcp/bin/python - <<'PY'
+          from importlib.metadata import version
+          assert version("mcp") == "1.30.0"
+          assert version("PyJWT") == "2.15.0"
+          PY
+          sha256sum dist/*.whl > minimum-mcp-wheel-sha256.txt
+          .minimum-mcp/bin/python -I scripts/ci/installed_approved_batch.py candidate dataforge-07-mcp \
+            minimum-mcp-install.json minimum-mcp-wheel-sha256.txt
+          PATH="$PWD/.minimum-mcp/bin:$PATH" .minimum-mcp/bin/python scripts/ci/installed_package_smoke.py \
+            --package dataforge_07_mcp --output minimum-mcp-smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minimum-mcp-python-${{ matrix.python-version }}
+          path: |
+            minimum-mcp-install.json
+            minimum-mcp-wheel-sha256.txt
+            minimum-mcp-smoke.json
+
   registry-smoke:
     if: ${{ endsWith(inputs.publication_evidence, '-registry') || endsWith(inputs.publication_evidence, '-core') || inputs.publication_evidence == 'published' }}
     runs-on: ubuntu-latest
@@ -99,7 +123,9 @@ jobs:
             *) exit 2 ;;
           esac
           options=()
-          if [[ "$REGISTRY_MODE" == "published" ]]; then options+=(--by-name); fi
+          if [[ "$REGISTRY_MODE" == "published" || "$REGISTRY_MODE" == "pypi-registry" ]]; then
+            options+=(--by-name)
+          fi
           for package in "${packages[@]}"; do
             python -m venv ".registry-$package"
             ".registry-$package/bin/python" scripts/ci/registry_approval_smoke.py \
@@ -114,6 +140,9 @@ jobs:
     if: ${{ inputs.publication_evidence == 'collect-publication' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -122,6 +151,7 @@ jobs:
       - name: Generate the report from public registry evidence
         env:
           PUBLICATION_RUNS: ${{ inputs.publication_runs }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python -m pip install 'cryptography>=50'
           python - <<'PY'
@@ -133,19 +163,34 @@ jobs:
           from pathlib import Path
 
           ids = [value.strip() for value in os.environ["PUBLICATION_RUNS"].split(",")]
-          if len(ids) != 3 or len(set(ids)) != 3 or any(not re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
-              raise SystemExit("Expected three distinct production run IDs in package order.")
-          packages = ("dataforge_07", "dataforge_07_mcp", "dataforge_07_dbt")
+          if len(ids) != 2 or len(set(ids)) != 2 or any(not re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
+              raise SystemExit("Expected distinct production run IDs for core and MCP.")
+          publishers = {
+              "dataforge_07": ".github/workflows/publish-dataforge.yml",
+              "dataforge_07_mcp": ".github/workflows/publish-dataforge-mcp.yml",
+          }
           historical = json.loads(
-              Path("docs/evidence/pypi/publish_report-0.1.0.json").read_text(encoding="utf-8")
+              Path("docs/evidence/pypi/publish_report-0.1.1.json").read_text(encoding="utf-8")
           )
           runs = {
               package["name"]: package["workflow_run_url"]
               for package in historical["packages"]
-              if package["name"] not in packages
+              if package["name"] not in publishers
           }
           repository = os.environ["GITHUB_REPOSITORY"]
-          for package, run in zip(packages, ids, strict=True):
+          publication_sha = None
+          for (package, workflow), run in zip(publishers.items(), ids, strict=True):
+              run_path = f"repos/{repository}/actions/runs/{run}"
+              metadata = json.loads(subprocess.check_output(["gh", "api", run_path]))
+              jobs = json.loads(subprocess.check_output(["gh", "api", f"{run_path}/jobs"]))
+              if (
+                  metadata["path"].split("@", 1)[0] != workflow
+                  or metadata["head_branch"] != os.environ["GITHUB_REF_NAME"]
+                  or (publication_sha is not None and publication_sha != metadata["head_sha"])
+                  or not any(job["name"] == "publish" and job["conclusion"] == "success" for job in jobs["jobs"])
+              ):
+                  raise SystemExit(f"Run {run} is not a successful {package} production publish.")
+              publication_sha = metadata["head_sha"]
               runs[package] = f"https://github.com/{repository}/actions/runs/{run}"
           args = [sys.executable, "scripts/ci/pypi_publish_report.py", "--checkout-versions"]
           for package, url in runs.items():

@@ -170,7 +170,7 @@ __all__ = [
     "differential_verify",
 ]
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "SourceLockError": ("dataforge.transactions.files", "SourceLockError"),

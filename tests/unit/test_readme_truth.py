@@ -271,6 +271,25 @@ def test_strict_mixed_edition_publisher_report(
 def test_publication_trust_is_scoped_to_the_named_edition(
     tmp_path: Path, name: str, version: str, repo: str, ref: str
 ) -> None:
+    current = _publish_artifact(
+        "dataforge_07_mcp",
+        "pypi",
+        "wheel",
+        "0.1.2",
+        "praneshrajan15/dataforge",
+        "refs/heads/codex/release-0.1.2",
+    )
+    assert (
+        readme_truth._check_publish_artifact(
+            artifact=current,
+            package_name="dataforge_07_mcp",
+            package_version="0.1.2",
+            index_name="pypi",
+            artifact_name="wheel",
+            display_path=tmp_path / "report.json",
+        )
+        == []
+    )
     artifact = _publish_artifact(name, "pypi", "wheel", version, repo, ref)
     errors = readme_truth._check_publish_artifact(
         artifact=artifact,

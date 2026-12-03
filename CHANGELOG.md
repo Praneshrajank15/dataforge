@@ -31,6 +31,12 @@
   `scripts/ci/benchmark_truth.py --check` passes; hospital heuristic F1 preserved at
   0.7926.
 
+## 0.1.2
+
+- Require MCP SDK 1.30.0 or later on the supported 1.x line and PyJWT 2.15.0 or
+  later on the supported 2.x line for the MCP integration. Core's development
+  extra and the repository lock also use the patched PyJWT minimum.
+
 ## 0.1.0
  - 2026-05-20
 

@@ -16,6 +16,8 @@ def trusted_publish_source(package_name: str, version: str) -> tuple[str, str] |
         return "Aegis15/dataforge", "refs/heads/main"
     if version == "0.1.1" and package_name in _WRITE_SAFETY_PACKAGES:
         return "praneshrajan15/dataforge", "refs/heads/codex/dataforge-write-safety"
+    if version == "0.1.2" and package_name in {"dataforge_07", "dataforge_07_mcp"}:
+        return "praneshrajan15/dataforge", "refs/heads/codex/release-0.1.2"
     return None
 
 

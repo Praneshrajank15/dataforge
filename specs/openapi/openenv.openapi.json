@@ -59,7 +59,7 @@
   "info": {
     "description": "OpenEnv-compatible RL environment for data-quality repair.",
     "title": "DataForge Environment",
-    "version": "0.1.1"
+    "version": "0.1.2"
   },
   "openapi": "3.1.0",
   "paths": {
