@@ -53,6 +53,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+          pip install -e "./dataforge-mcp[dev]"
           pip install -r playground/api/requirements.txt
       - name: Lint
         run: make lint
