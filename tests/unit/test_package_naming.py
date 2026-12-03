@@ -40,7 +40,9 @@ def test_mcp_distribution_uses_dataforge07_distribution_and_legacy_alias() -> No
     project = pyproject["project"]
 
     assert project["name"] == "dataforge_07_mcp"
-    assert "dataforge_07>=0.1.1,<0.2" in project["dependencies"]
+    assert "dataforge_07>=0.1.2,<0.2" in project["dependencies"]
+    assert "mcp>=1.30.0,<2" in project["dependencies"]
+    assert "PyJWT>=2.15.0,<3" in project["dependencies"]
     assert project["scripts"]["dataforge-mcp"] == "dataforge_mcp.server:main"
     assert project["scripts"]["dataforge15-mcp"] == "dataforge_mcp.server:main"
 

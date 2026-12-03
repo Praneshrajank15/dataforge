@@ -12,12 +12,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
 CSV = b"id,amount\nA,100\nB,40\nC,1000\n"
 PACKAGES = {"dataforge-07", "dataforge-07-mcp", "dataforge-07-dbt"}
+PROJECT_FILES = {
+    "dataforge-07": "pyproject.toml",
+    "dataforge-07-mcp": "dataforge-mcp/pyproject.toml",
+    "dataforge-07-dbt": "packages/dataforge-dbt/pyproject.toml",
+}
 PUBLIC_HASHES = {
     "dataforge-07": "f30dc5d8da690dad41e596b14e7ec5b49567eed6288a6d8bed6ce31b9d19bbcf",
     "dataforge-07-mcp": "84062215ee32c80ff4bfa989ec3d30e50413ddebc11cfb7604fdb7676a973d32",
@@ -585,15 +591,21 @@ def check_dbt(tmp):
         assert connection.execute("SELECT * FROM allocation").fetchone() == ("A", 40, 60)
 
 
-def verify_install(report, expected_hashes, version, packages):
+def checkout_version(package: str) -> str:
+    project = Path(__file__).resolve().parents[2] / PROJECT_FILES[package]
+    return str(tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"])
+
+
+def verify_install(report, expected_hashes, versions):
     entries = {}
     for entry in json.loads(Path(report).read_text(encoding="utf-8"))["install"]:
         name = entry["metadata"]["name"].lower().replace("_", "-")
-        if name in packages:
+        if name in versions:
             entries[name] = entry
-    assert set(entries) == packages
+    assert entries.keys() == versions.keys()
     for name, entry in entries.items():
         origin = entry["download_info"]
+        version = versions[name]
         if isinstance(expected_hashes, dict):
             assert expected_hashes[name] == origin["archive_info"]["hashes"]["sha256"]
         else:
@@ -606,7 +618,7 @@ def verify_install(report, expected_hashes, version, packages):
 def main():
     kind, *args = sys.argv[1:]
     if kind == "published-default":
-        verify_install(args[0], PUBLIC_HASHES, "0.1.0", PACKAGES)
+        verify_install(args[0], PUBLIC_HASHES, dict.fromkeys(PACKAGES, "0.1.0"))
         assert "approve-batch" not in command("dataforge", "--help").stdout
         result = command("dataforge-mcp", "--help", success=False)
         assert "mcp.server.fastmcp" in result.stderr
@@ -616,7 +628,7 @@ def main():
         )
         return
     if kind == "published-compatibility":
-        verify_install(args[0], PUBLIC_HASHES, "0.1.0", PACKAGES)
+        verify_install(args[0], PUBLIC_HASHES, dict.fromkeys(PACKAGES, "0.1.0"))
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory).resolve()
             asyncio.run(check_published_mcp(tmp))
@@ -624,7 +636,8 @@ def main():
         return
     package, report, sums = args
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
-    verify_install(report, hashes, "0.1.1", {package, "dataforge-07"})
+    versions = {name: checkout_version(name) for name in {package, "dataforge-07"}}
+    verify_install(report, hashes, versions)
     original_directory = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory).resolve()

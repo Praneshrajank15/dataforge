@@ -74,7 +74,7 @@ jobs:
           PY
           )"
           for attempt in 1 2 3 4 5; do
-            python -m pip install "dataforge_07_mcp==${PACKAGE_VERSION}" && break
+            python -m pip install --no-cache-dir "dataforge_07_mcp==${PACKAGE_VERSION}" && break
             if [ "$attempt" = "5" ]; then
               exit 1
             fi

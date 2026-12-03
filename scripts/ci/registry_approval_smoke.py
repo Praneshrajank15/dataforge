@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 from urllib.parse import urldefrag
 from urllib.request import urlopen
@@ -15,11 +16,15 @@ from urllib.request import urlopen
 CORE = "dataforge-07"
 PACKAGES = (CORE, "dataforge-07-mcp", "dataforge-07-dbt")
 REGISTRIES = {"pypi": "pypi.org", "testpypi": "test.pypi.org"}
-VERSION = "0.1.1"
+PROJECT_FILES = {
+    CORE: "pyproject.toml",
+    "dataforge-07-mcp": "dataforge-mcp/pyproject.toml",
+    "dataforge-07-dbt": "packages/dataforge-dbt/pyproject.toml",
+}
 
 
-def _wheel(index: str, name: str) -> tuple[str, str]:
-    url = f"https://{REGISTRIES[index]}/pypi/{name}/{VERSION}/json"
+def _wheel(index: str, name: str, version: str) -> tuple[str, str]:
+    url = f"https://{REGISTRIES[index]}/pypi/{name}/{version}/json"
     with urlopen(url, timeout=25) as response:
         release = json.load(response)
     files = [
@@ -27,8 +32,8 @@ def _wheel(index: str, name: str) -> tuple[str, str]:
         for item in release["urls"]
         if item["packagetype"] == "bdist_wheel" and item["yanked"] is False
     ]
-    if release["info"]["version"] != VERSION or len(files) != 1:
-        raise ValueError(f"{index} {name} requires one active {VERSION} wheel")
+    if release["info"]["version"] != version or len(files) != 1:
+        raise ValueError(f"{index} {name} requires one active {version} wheel")
     return files[0]["url"], files[0]["digests"]["sha256"]
 
 
@@ -37,10 +42,17 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
     scripts = Path(__file__).resolve().parent
     evidence.mkdir(parents=True, exist_ok=True)
     names = (CORE,) if package == CORE else (CORE, package)
-    wheels = {name: _wheel(index, name) for name in names}
+    root = scripts.parents[1]
+    versions = {
+        name: tomllib.loads((root / PROJECT_FILES[name]).read_text(encoding="utf-8"))["project"][
+            "version"
+        ]
+        for name in names
+    }
+    wheels = {name: _wheel(index, name, versions[name]) for name in names}
     report = evidence / f"{package}-{index}-install.json"
     if by_name:
-        requirements = [f"{name}=={VERSION}" for name in names]
+        requirements = [f"{package}=={versions[package]}"]
     else:
         requirements = [f"{name} @ {url}#sha256={digest}" for name, (url, digest) in wheels.items()]
     subprocess.run(
@@ -67,7 +79,7 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
             origin = entry["download_info"]
             if (urldefrag(origin["url"]).url, origin["archive_info"]["hashes"]["sha256"]) != (
                 wheels[name]
-            ) or entry["metadata"]["version"] != VERSION:
+            ) or entry["metadata"]["version"] != versions[name]:
                 raise ValueError(f"Installed {name} does not match the requested registry artifact")
             installed[name] = wheels[name][1]
     if set(installed) != set(wheels):
@@ -90,7 +102,7 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
             cwd=cwd,
             check=True,
         )
-        log = evidence / f"{package.replace('-', '_')}-{index}-0.1.1-smoke.json"
+        log = evidence / f"{package.replace('-', '_')}-{index}-{versions[package]}-smoke.json"
         if package == CORE:
             url, digest = wheels[CORE]
             subprocess.run(
@@ -117,8 +129,9 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool) -> None:
     payload["registry_release"] = {
         "index": index,
         "package": package.replace("-", "_"),
-        "version": VERSION,
+        "version": versions[package],
         "wheel_sha256": installed[package],
+        "core_version": versions[CORE],
         "core_wheel_sha256": installed[CORE],
         "approved_batch_smoke": True,
         "install_method": "by_name" if by_name else "exact_registry_url",
