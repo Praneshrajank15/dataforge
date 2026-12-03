@@ -55,16 +55,16 @@ snapshots, and the changelog in the same change.
 
 ## PyPI And TestPyPI Evidence
 
-The release report records core, MCP and dbt at `0.1.1`. The evals and agent
-patterns packages remain at `0.1.0`.
+The release report records core and MCP at `0.1.2`, dbt at `0.1.1`, and evals
+and agent patterns at `0.1.0`.
 
 `docs/evidence/pypi/publish_report.json` records the generated
 `dataforge_pypi_publish_report_v2` for `dataforge_07`,
 `dataforge_07_mcp`, `dataforge_07_evals`, `dataforge_07_agent_patterns`, and
 `dataforge_07_dbt`.
 
-The original full-vision gate uses the archived `publish_report-0.1.0.json`
-for its edition-specific publication proof.
+The archived `publish_report-0.1.0.json` records the original full-vision
+release. `publish_report-0.1.1.json` records the write-safety release.
 
 Required evidence for each package:
 
@@ -74,7 +74,9 @@ Required evidence for each package:
   API publish predicate, and GitHub Trusted Publisher identity for every wheel
   and sdist.
 - Stored TestPyPI and PyPI fresh-install smoke logs under `docs/evidence/pypi/`.
-  The 0.1.1 logs bind each exact wheel hash to an installed receiver check.
+  The 0.1.1 and 0.1.2 logs bind each exact wheel hash to an installed receiver
+  check. The 0.1.2 PyPI check also records the core wheel selected by pip when
+  each receiver is installed by package name into its own clean environment.
 
 DataForge targets SLSA v1.2-style provenance verification for released
 artifacts. The project does not claim a SLSA level unless a separate verifier
@@ -116,7 +118,7 @@ Generate the PyPI report from public registry metadata, downloaded artifact
 hashes and PyPI Integrity API provenance for the wheel and source distribution.
 Verify each edition against its pinned GitHub repository, workflow and ref.
 The 0.1.0 attestations identify `Aegis15/dataforge`. Core, MCP and dbt 0.1.1
-identify `praneshrajan15/dataforge`.
+and core and MCP 0.1.2 identify `praneshrajan15/dataforge`.
 
 Design-partner manifests must point at sanitized evidence notes and separate
 consent JSON records. The evidence note records task outcome, timing, trust
