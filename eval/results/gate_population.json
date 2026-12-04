@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3359,
-    "node_ids_sha256": "91f7e56a2e60f256e851d6cede4bf7317791d8defa576d3e604d3d0060c67f6e",
+    "node_id_count": 3364,
+    "node_ids_sha256": "ce9aad9b924877199bcb7efe7769ea601ffeca4d92f1869cdf3352702bf1d4af",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2578,6 +2578,11 @@
       "tests/unit/test_release_gate.py::test_wheel_contents_audit_rejects_non_package_files",
       "tests/unit/test_release_workflows.py::test_all_dataforge07_publish_workflows_exist_and_use_oidc",
       "tests/unit/test_release_workflows.py::test_pypi_workflow_refuses_prerelease_versions",
+      "tests/unit/test_release_workflows.py::test_registry_smoke_keeps_checkout_and_resolver_versions_independent[False-0.1.2-False-False]",
+      "tests/unit/test_release_workflows.py::test_registry_smoke_keeps_checkout_and_resolver_versions_independent[False-0.1.3-False-True]",
+      "tests/unit/test_release_workflows.py::test_registry_smoke_keeps_checkout_and_resolver_versions_independent[False-0.1.3-True-False]",
+      "tests/unit/test_release_workflows.py::test_registry_smoke_keeps_checkout_and_resolver_versions_independent[True-0.1.2-False-True]",
+      "tests/unit/test_release_workflows.py::test_registry_smoke_keeps_checkout_and_resolver_versions_independent[True-0.1.2-True-False]",
       "tests/unit/test_release_workflows.py::test_testpypi_workflow_uses_trusted_publishing_and_installed_smoke",
       "tests/unit/test_repair_contract.py::test_parse_repair_action_accepts_objects_arrays_and_fences",
       "tests/unit/test_repair_contract.py::test_parse_repair_action_deduplicates_cells_last_write_wins",
