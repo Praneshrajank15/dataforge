@@ -94,7 +94,7 @@ def check_warehouse_boundary(workspace: Path) -> None:
             "--apply",
             "--json",
             expected=1,
-            expected_diagnostic="apply is disabled",
+            expected_diagnostic="Apply is disabled",
         )
     assert not list(workspace.iterdir()), "Cloud boundary created unexpected local artifacts"
     print("Warehouse boundary: each placeholder scanned zero rows and refused a write")

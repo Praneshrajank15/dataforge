@@ -1236,12 +1236,22 @@ test("the backend-unavailable retry re-probes without discarding the loaded data
   await page.goto("/playground/run");
   const chip = page.getByRole("button", { name: /Backend unavailable/i });
   await expect(chip).toBeVisible({ timeout: 30_000 });
+  await page.locator("#csv-upload").setInputFiles({
+    name: "retain-through-retry.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(sampleCsv),
+  });
+  const loaded = page.getByLabel("Dataset intake").getByText("retain-through-retry.csv", { exact: true });
+  await expect(loaded).toBeVisible();
 
   // The defect this replaces: this control was window.location.reload(), which threw away the
   // dataset and any completed receipt in order to recover from a transient error.
   await chip.click();
   await expect(page.getByRole("button", { name: "Analyze" })).toBeVisible({ timeout: 30_000 });
   expect(healthCalls).toBeGreaterThan(6);
+  await expect(loaded).toBeVisible();
+  await activateAnalyze(page);
+  await expect(primaryRepairMoment(page)).toBeVisible();
 });
 
 test("the evidence page shows one risk summary, not two", async ({ page }) => {
