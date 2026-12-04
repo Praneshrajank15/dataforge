@@ -30,6 +30,19 @@ python -m pip install -e ".[dev]"
 
 The installed import namespace and CLI command remain `dataforge`.
 
+From an empty directory, run `dataforge quickstart` to preview a repair on the
+bundled sample. To see a verified change, attestation and byte-for-byte rollback
+on a temporary fixture, run:
+
+```bash
+dataforge quickstart --disaster-demo --json
+```
+
+The report includes the number of applied fixes, whether the attestation
+verified and whether undo restored the original bytes. Use a checkout of the
+repository for the walkthrough below. It uses fixture paths from the
+repository root.
+
 ## 2. Profile the hospital fixture
 
 ```bash
