@@ -4,6 +4,23 @@ DataForge detects potential errors in tables, checks proposed repairs against
 constraints, and journals writes. A value can satisfy a constraint and still be
 wrong for the record. The installed version matters when deciding to enable writes.
 
+## Before enabling writes in PyPI 0.1.2
+
+On a shared Linux host, keep the data and its transaction directory under a
+directory only the operator can traverse. In the hosted 0.1.2 checks, CSV apply
+and undo could widen file access. Some CSV approval records and dbt DuckDB
+recovery snapshots were written with mode 0644. A successful undo can restore
+the bytes while leaving the wider permissions in place. If you already used
+these writers, inspect access to the source, approval records and recovery copies
+before further writes. Keep older writers stopped during an upgrade. For an
+interrupted approval, preserve the original file and its approval record and
+compare the recorded digests as described in the batch workflow below.
+
+The default 0.1.2 CLI and MCP installations can fail to start the deterministic
+agent because it imports an optional provider dependency. To preview a CSV
+repair with a declared schema, use `dataforge repair file.csv --schema schema.yaml --dry-run`.
+[Installed release and candidate checks](https://github.com/praneshrajan15/dataforge/actions/runs/47356450169)
+
 ## Before enabling writes in PyPI 0.1.0
 
 Check the distributions in the environment that runs your CLI, dbt dispatcher, or
@@ -75,7 +92,11 @@ reported as unresolved after an interruption, use `dataforge batch-status` with
 the same digest and state directory to compare the observed file with the
 recorded before and intended after digests. Retain the approval record and
 target for reconciliation before proceeding. The recorded phase stays
-unresolved until a person determines what happened.
+unresolved. An observed digest matching the before or intended-after digest
+identifies which bytes are currently present. If neither matches, preserve the
+current file and investigate another write or file replacement before restoring
+anything. Reopen the downstream copy or query separately if it determines
+whether the operation is complete.
 
 For DuckDB, set `backend` to `duckdb`, supply the database file and a relation
 such as `main.invoices`, and replace each edit's row number with a `key_column`
