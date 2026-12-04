@@ -66,6 +66,20 @@ an actual test HTTP receiver. The proof leaves live hosting, configured
 webhooks, cloud warehouses and model providers to their separately authorized
 checks.
 
+For an approved production check, the same workflow has an explicit live
+demo mode. It submits one synthetic case per origin in hosted Chromium and
+retains the browser traces and downloaded receipts.
+
+```bash
+gh workflow run approved-batch.yml --ref main -f live_demos=true
+```
+
+Choose a ref containing the workflow. The Azure job verifies local apply and
+undo with the current PyPI CLI. The Workers job opens the delivered dry-run
+receipt and checks its digest against the uploaded CSV. The Gradio job checks
+the runtime checkpoint and verifies that the browser shows the reported
+output. Proposal quality requires independent assessment.
+
 ## Public Contracts
 
 The following machine-readable shapes are treated as public 0.1 contracts:

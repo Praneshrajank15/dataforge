@@ -70,12 +70,25 @@ class TestModelSpaceContract:
         assert rows[0][0] == "error"
         assert "csv snippet" in rows[0][-1].lower()
 
-    def test_model_output_parser_handles_non_json_text(self) -> None:
+    def test_model_output_parser_handles_non_json_text(self, monkeypatch) -> None:
         app = _load_space_app()
 
         rows = app.parse_model_output("not json")
 
         assert rows == [["raw", "", "", "", "", "", "", "not json"]]
+
+        monkeypatch.setattr(
+            app,
+            "_generate_model_text",
+            lambda _text: (
+                '[{"row":1,"column":0,"issue_type":"repair","old_value":"1","confidence":"high"},'
+                '{"row":2,"column":0,"issue_type":"repair","old_value":"105","confidence":"high"},'
+                '{"row":3,"column":0,"issue_type":"repair","old_value":"1020","confidence":"high"}]'
+            ),
+        )
+        rows, status = app.detect_and_propose_with_status("id,amount\n1,100\n2,105\n3,1020")
+        assert [row[0] for row in rows] == ["raw"]
+        assert "unstructured" in status
 
     def test_model_output_parser_returns_stable_json_rows(self) -> None:
         app = _load_space_app()

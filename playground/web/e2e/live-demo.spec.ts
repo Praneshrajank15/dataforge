@@ -76,9 +76,19 @@ test("Gradio displays the live checkpoint's result for a small synthetic table",
   ).last();
   await expect(result).toBeVisible({ timeout: 125_000 });
   const status = await result.innerText();
-  const table = page.getByRole("table").first();
-  const rendered = await table.innerText({ timeout: 10_000 });
-  console.log("Gradio rendered result", { status, table: rendered.slice(0, 256) });
-  expect(status).not.toMatch(/Input rejected or inference failed/);
-  expect(rendered).toMatch(/proposed|raw|ok/i);
+  expect(status, "Gradio reported an input or inference failure").not.toMatch(
+    /Input rejected or inference failed/,
+  );
+  const output = page.getByRole("grid").filter({
+    has: page.getByRole("columnheader", { name: "new_value" }),
+  }).last();
+  const proposals = /returned (\d+) proposed fix row/.exec(status);
+  if (proposals) {
+    await expect(output.getByRole("button", { name: "proposed", exact: true }))
+      .toHaveCount(Number(proposals[1]));
+  } else {
+    const label = status.includes("unstructured") ? "raw" : "ok";
+    await expect(output.getByRole("button", { name: label, exact: true })).toBeVisible();
+  }
+  console.log("Gradio rendered result", { status, proposals: proposals?.[1] });
 });
