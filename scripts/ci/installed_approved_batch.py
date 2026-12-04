@@ -87,9 +87,29 @@ def csv_plan(target, *, swap=False):
     }
 
 
-def csv_values(path):
+def assert_csv(path, expected):
     with path.open(newline="") as handle:
-        return {row["id"]: row["amount"] for row in csv.DictReader(handle)}
+        rows = list(csv.reader(handle))
+    assert rows == [["id", "amount"], *map(list, expected.items())], rows
+
+
+def check_csv_duplicate_control(path, expected):
+    original = path.read_bytes()
+    duplicate = original.splitlines(keepends=True)[-1]
+    try:
+        path.write_bytes(original + duplicate)
+        # The former comparison collapses this extra protected row.
+        with path.open(newline="") as handle:
+            assert {row["id"]: row["amount"] for row in csv.DictReader(handle)} == expected
+        try:
+            assert_csv(path, expected)
+        except AssertionError:
+            print("CSV receiver control: duplicate protected row rejected")
+        else:
+            raise AssertionError("CSV receiver check accepted a duplicate protected row")
+    finally:
+        path.write_bytes(original)
+    assert_csv(path, expected)
 
 
 def check_core(tmp):
@@ -99,7 +119,7 @@ def check_core(tmp):
     shutil.copyfile(target, receiver)
     original = {"A": "100", "B": "40", "C": "1000"}
     approved = {"A": "90", "B": "50", "C": "1000"}
-    assert csv_values(receiver) == original
+    assert_csv(receiver, original)
     command(
         "dataforge",
         "apply-batch",
@@ -137,7 +157,7 @@ def check_core(tmp):
             response="held",
         )
         assert "40" in record["reason"] and "45" in record["reason"], record
-        assert csv_values(target) == {"A": "100", "B": "45", "C": "1000"}
+        assert_csv(target, {"A": "100", "B": "45", "C": "1000"})
     target.write_bytes(CSV)
     digest = approve(csv_plan(target), state, tmp)
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -147,10 +167,11 @@ def check_core(tmp):
         ]
         statuses = {json.loads(call.result().stdout)["status"] for call in calls}
     assert statuses == {"applied", "already_applied"}
-    assert csv_values(target) == approved
-    assert csv_values(receiver) == original
+    assert_csv(target, approved)
+    assert_csv(receiver, original)
     shutil.copyfile(target, receiver)
-    assert csv_values(receiver) == approved
+    assert_csv(receiver, approved)
+    check_csv_duplicate_control(receiver, approved)
     command("dataforge", "apply-batch", digest, "--state-root", state, response="already_applied")
     edited = target.read_bytes()
     target.write_bytes(edited.replace(b"C,1000", b"C,1001"))
@@ -166,13 +187,13 @@ def check_core(tmp):
         success=False,
         response="held",
     )
-    assert csv_values(target)["C"] == "1001"
+    assert_csv(target, {**approved, "C": "1001"})
     target.write_bytes(edited)
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
     assert target.read_bytes() == CSV
-    assert csv_values(receiver) == approved
+    assert_csv(receiver, approved)
     shutil.copyfile(target, receiver)
-    assert csv_values(receiver) == original
+    assert_csv(receiver, original)
     assert receiver.read_bytes() == CSV
     command("dataforge", "undo-batch", digest, "--state-root", state, response="already_reverted")
     target.write_bytes(CSV.replace(b"C,1000", b"C,1001"))
@@ -266,11 +287,11 @@ async def check_mcp(tmp):
         target.write_bytes(CSV.replace(b"B,40", b"B,45"))
         stale = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(stale)["status"] == "held"
-        assert csv_values(target)["A"] == "100"
+        assert_csv(target, {"A": "100", "B": "45", "C": "1000"})
         target.write_bytes(CSV)
         changed = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(changed)["status"] == "applied"
-        assert csv_values(target) == {"A": "90", "B": "50", "C": "1000"}
+        assert_csv(target, {"A": "90", "B": "50", "C": "1000"})
         edited = target.read_bytes()
         clean_retry = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(clean_retry)["status"] == "already_applied"
@@ -278,12 +299,12 @@ async def check_mcp(tmp):
         target.write_bytes(edited.replace(b"C,1000", b"C,1001"))
         repeat = await session.call_tool(tool, {"path": str(target), "digest": digest})
         assert mcp_result(repeat)["status"] == "held"
-        assert csv_values(target) == {"A": "90", "B": "50", "C": "1001"}
+        assert_csv(target, {"A": "90", "B": "50", "C": "1001"})
 
     command(
         "dataforge", "undo-batch", digest, "--state-root", state, success=False, response="held"
     )
-    assert csv_values(target) == {"A": "90", "B": "50", "C": "1001"}
+    assert_csv(target, {"A": "90", "B": "50", "C": "1001"})
     target.write_bytes(edited)
     command("dataforge", "undo-batch", digest, "--state-root", state, response="reverted")
     assert target.read_bytes() == CSV

@@ -53,7 +53,15 @@ def _await_wheel(index: str, name: str, version: str, attempts: int) -> tuple[st
     return _wheel(index, name, version)
 
 
-def _verify(index: str, package: str, evidence: Path, *, by_name: bool, wait: bool = False) -> None:
+def _verify(
+    index: str,
+    package: str,
+    evidence: Path,
+    *,
+    by_name: bool,
+    unpinned: bool = False,
+    wait: bool = False,
+) -> None:
     python = Path(sys.executable)
     scripts = Path(__file__).resolve().parent
     evidence.mkdir(parents=True, exist_ok=True)
@@ -70,7 +78,9 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool, wait: bo
         for name in names
     }
     report = evidence / f"{package}-{index}-install.json"
-    if by_name:
+    if unpinned:
+        requirements = [package]
+    elif by_name:
         requirements = [f"{package}=={versions[package]}"]
     else:
         requirements = [f"{name} @ {url}#sha256={digest}" for name, (url, digest) in wheels.items()]
@@ -159,7 +169,7 @@ def _verify(index: str, package: str, evidence: Path, *, by_name: bool, wait: bo
         "core_version": versions[CORE],
         "core_wheel_sha256": installed[CORE],
         "approved_batch_smoke": True,
-        "install_method": "by_name" if by_name else "exact_registry_url",
+        "install_method": "unpinned" if unpinned else "by_name" if by_name else "exact_registry_url",
     }
     if package == "dataforge-07-dbt":
         payload["registry_release"]["relation_binding_and_revert_smoke"] = True
@@ -171,18 +181,21 @@ def main() -> None:
     parser.add_argument("index", choices=REGISTRIES)
     parser.add_argument("package", choices=PACKAGES)
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--by-name", action="store_true", help="Exercise ordinary PyPI resolution.")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--by-name", action="store_true", help="Resolve an exact version on PyPI.")
+    selection.add_argument("--unpinned", action="store_true", help="Install by name without a pin.")
     parser.add_argument(
         "--wait-for-index", action="store_true", help="Wait for a new release's metadata."
     )
     args = parser.parse_args()
-    if args.by_name and args.index != "pypi":
-        parser.error("--by-name requires the production PyPI index.")
+    if (args.by_name or args.unpinned) and args.index != "pypi":
+        parser.error("Name-based resolution requires the production PyPI index.")
     _verify(
         args.index,
         args.package,
         args.output_dir.resolve(),
         by_name=args.by_name,
+        unpinned=args.unpinned,
         wait=args.wait_for_index,
     )
 

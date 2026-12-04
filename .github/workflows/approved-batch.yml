@@ -1,4 +1,5 @@
 name: Installed approval checks
+run-name: ${{ inputs.proof_id || 'Installed approval checks' }}
 
 on:
   push:
@@ -12,14 +13,24 @@ on:
       - "pyproject.toml"
       - "scripts/ci/installed_approved_batch.py"
       - "scripts/ci/installed_dbt_binding.py"
+      - "scripts/ci/registry_approval_smoke.py"
       - ".github/workflows/approved-batch.yml"
   workflow_dispatch:
+    inputs:
+      journey_proof:
+        description: Exercise the current unpinned PyPI releases
+        type: boolean
+        default: false
+      proof_id:
+        description: Identifier used to locate this dispatch
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   candidate:
+    if: ${{ !inputs.journey_proof }}
     name: Candidate wheels / ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -94,6 +105,7 @@ jobs:
           if-no-files-found: ignore
 
   published:
+    if: ${{ !inputs.journey_proof }}
     name: Registry 0.1.0 receiver controls
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -129,4 +141,35 @@ jobs:
         with:
           name: published-installation
           path: install-evidence/
+          if-no-files-found: ignore
+
+  registry:
+    if: ${{ inputs.journey_proof }}
+    name: ${{ matrix.package }} / unpinned / repeat ${{ matrix.repeat }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dataforge-07, dataforge-07-mcp, dataforge-07-dbt]
+        repeat: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Resolve and exercise the installed package outside the checkout
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          python --version
+          python -m venv "$RUNNER_TEMP/installed"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/installed/bin/python" -I "$GITHUB_WORKSPACE/scripts/ci/registry_approval_smoke.py" \
+            pypi "$PACKAGE" --unpinned --output-dir "$RUNNER_TEMP/journey-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registry-${{ matrix.package }}-${{ matrix.repeat }}
+          path: ${{ runner.temp }}/journey-evidence/
           if-no-files-found: ignore
