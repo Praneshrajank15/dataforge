@@ -109,7 +109,7 @@ snapshots, and the changelog in the same change.
 
 ## PyPI And TestPyPI Evidence
 
-The release report records core, MCP and dbt at `0.1.2`, and evals
+The release report records core, MCP and dbt at `0.1.3`, and evals
 and agent patterns at `0.1.0`.
 
 `docs/evidence/pypi/publish_report.json` records the generated
@@ -118,7 +118,8 @@ and agent patterns at `0.1.0`.
 `dataforge_07_dbt`.
 
 The archived `publish_report-0.1.0.json` records the original full-vision
-release. `publish_report-0.1.1.json` records the write-safety release.
+release. `publish_report-0.1.1.json` records the write-safety release, and
+`publish_report-0.1.2.json` retains the preceding published writer evidence.
 
 Required evidence for each package:
 
@@ -128,12 +129,19 @@ Required evidence for each package:
   API publish predicate, and GitHub Trusted Publisher identity for every wheel
   and sdist.
 - Stored TestPyPI and PyPI fresh-install smoke logs under `docs/evidence/pypi/`.
-  The 0.1.1 and 0.1.2 logs bind each exact wheel hash to an installed receiver
-  check. The 0.1.2 PyPI check also records the core wheel selected by pip when
+  The writer logs from 0.1.1 onward bind each exact wheel hash to an installed
+  receiver check. The 0.1.2 and 0.1.3 receipts also record the core wheel selected by pip when
   each receiver is installed by package name into its own clean environment.
-  The dbt 0.1.2 receipts also verify that an aliased DuckDB relation uses its
+  The dbt 0.1.2 and 0.1.3 receipts verify that an aliased DuckDB relation uses its
   own model’s rules, an unresolved binding stops apply, and a fresh SQL read
   sees the original rows after reverting an authorized correction.
+
+After an upload, check that the Simple index used by pip lists the expected
+wheel. Registry metadata and installer views can converge at different times.
+Compare every ordinary resolver receipt with both the expected package and
+core versions and wheel digests before recording a successful release. If an
+upload succeeded and the smoke saw an older index view, rerun only the
+read-only smoke after the expected wheels are visible.
 
 DataForge targets SLSA v1.2-style provenance verification for released
 artifacts. The project does not claim a SLSA level unless a separate verifier
@@ -177,6 +185,8 @@ Verify each edition against its pinned GitHub repository, workflow and ref.
 The 0.1.0 attestations identify `Aegis15/dataforge`. Core, MCP and dbt 0.1.1
 and core, MCP and dbt 0.1.2 identify `praneshrajan15/dataforge`.
 The dbt 0.1.2 attestations identify the main branch.
+For the three 0.1.3 writers, TestPyPI identifies
+`codex/dataforge-0.1.3-testpypi` and PyPI identifies `codex/release-0.1.3`.
 
 Design-partner manifests must point at sanitized evidence notes and separate
 consent JSON records. The evidence note records task outcome, timing, trust

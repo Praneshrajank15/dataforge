@@ -31,6 +31,17 @@
   `scripts/ci/benchmark_truth.py --check` passes; hospital heuristic F1 preserved at
   0.7926.
 
+## 0.1.3
+
+- Start deterministic repair from default CLI and MCP installs without optional
+  provider dependencies.
+- Preserve existing POSIX access on CSV replacement and keep newly written
+  CSV approval records and CSV and DuckDB recovery copies private on the
+  tested Linux paths.
+- Keep competing local writers exclusive until the operating system releases
+  the lock. After an interrupted CSV batch, compare the observed digest with
+  the saved intent before reconciling.
+
 ## 0.1.2
 
 - Require MCP SDK 1.30.0 or later on the supported 1.x line and PyJWT 2.15.0 or

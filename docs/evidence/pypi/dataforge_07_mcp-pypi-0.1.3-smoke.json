@@ -1,0 +1,52 @@
+{
+  "install_command": [
+    "/home/runner/work/_temp/installed/bin/python",
+    "-m",
+    "pip",
+    "--isolated",
+    "install",
+    "--no-cache-dir",
+    "--index-url",
+    "https://pypi.org/simple/",
+    "--report",
+    "/home/runner/work/_temp/journey-evidence/dataforge-07-mcp-pypi-install.json",
+    "dataforge-07-mcp"
+  ],
+  "install_seconds": 14.544,
+  "ok": true,
+  "package": "dataforge_07_mcp",
+  "registry_release": {
+    "approved_batch_smoke": true,
+    "core_version": "0.1.3",
+    "core_wheel_sha256": "95b12a1805ed76e94c2ecff246ceaa03dcb2a514e0ebc6e456b6934433ee3dbc",
+    "index": "pypi",
+    "install_method": "unpinned",
+    "package": "dataforge_07_mcp",
+    "version": "0.1.3",
+    "wheel_sha256": "b1df2f70d5fccdadd0dca7bb5f87b10e0498c0c91305124594af0f9e060bd19f"
+  },
+  "schema_version": "dataforge_installed_package_smoke_v1",
+  "steps": [
+    {
+      "command": [
+        "/home/runner/work/_temp/installed/bin/dataforge-mcp",
+        "--help"
+      ],
+      "name": "mcp_help",
+      "returncode": 0,
+      "stderr_tail": "",
+      "stdout_tail": "usage: dataforge-mcp [-h] {serve} ...\n\npositional arguments:\n  {serve}\n    serve     Start the MCP server.\n\noptions:\n  -h, --help  show this help message and exit\n"
+    },
+    {
+      "command": [
+        "/home/runner/work/_temp/installed/bin/dataforge-mcp",
+        "serve"
+      ],
+      "name": "mcp_stdio_tools",
+      "returncode": 0,
+      "stderr_tail": "",
+      "stdout_tail": "stdio MCP tool smoke passed"
+    }
+  ],
+  "workdir": "/tmp/dataforge_07_mcp-installed-smoke-1i30s84l"
+}

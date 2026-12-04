@@ -1,0 +1,440 @@
+{
+  "packages": [
+    {
+      "attestations": true,
+      "name": "dataforge_07",
+      "pypi": {
+        "index": "pypi",
+        "project_url": "https://pypi.org/project/dataforge-07/",
+        "sdist": {
+          "download_url": "https://files.pythonhosted.org/packages/37/fa/3eb315890b2c9722b48e40c0a7f8cb15128c3f55f3dd10897f04f272c164/dataforge_07-0.1.2.tar.gz",
+          "filename": "dataforge_07-0.1.2.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "cd6557f51053f6476543356125cc4a5f71b018a6018f3fae5cb9a6ecdaa7dcf0",
+          "package_type": "sdist",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07/0.1.2/dataforge_07-0.1.2.tar.gz/provenance",
+          "sha256": "cd6557f51053f6476543356125cc4a5f71b018a6018f3fae5cb9a6ecdaa7dcf0",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:51:25.673175Z"
+        },
+        "wheel": {
+          "download_url": "https://files.pythonhosted.org/packages/38/1e/c18ebdbf5ab13efb9c75e3bf744909b9930d19cb7e5feedfe05f441a4f31/dataforge_07-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07-0.1.2-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "96b59d03069b7d19450fc76c410b8001fe87a8fcab824d60a4a520d5626ad3cc",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07/0.1.2/dataforge_07-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "96b59d03069b7d19450fc76c410b8001fe87a8fcab824d60a4a520d5626ad3cc",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:51:23.724130Z"
+        }
+      },
+      "pypi_fresh_install": true,
+      "pypi_smoke_log_path": "pypi/dataforge_07-pypi-0.1.2-smoke.json",
+      "testpypi": {
+        "index": "testpypi",
+        "project_url": "https://test.pypi.org/project/dataforge-07/",
+        "sdist": {
+          "download_url": "https://test-files.pythonhosted.org/packages/7e/96/b07f376c3ad9bf12c3c0dc75a78e1e4348237ab2d1dec17e8e7404375c49/dataforge_07-0.1.2.tar.gz",
+          "filename": "dataforge_07-0.1.2.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "b2a2014567587f0fcecb019a98827e692412f617c87af0efd5ec4bef6d04a517",
+          "package_type": "sdist",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07/0.1.2/dataforge_07-0.1.2.tar.gz/provenance",
+          "sha256": "b2a2014567587f0fcecb019a98827e692412f617c87af0efd5ec4bef6d04a517",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-testpypi.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:45:33.428967Z"
+        },
+        "wheel": {
+          "download_url": "https://test-files.pythonhosted.org/packages/3a/70/032cff7020658f0a2e06e5c45046acf210e819db0933b27a352a9783d667/dataforge_07-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07-0.1.2-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "c60ae76c6f8e3c4a5abe80f09cd92a21b0d5477659aae8340c811d3deba5c510",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07/0.1.2/dataforge_07-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "c60ae76c6f8e3c4a5abe80f09cd92a21b0d5477659aae8340c811d3deba5c510",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-testpypi.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:45:31.957411Z"
+        }
+      },
+      "testpypi_fresh_install": true,
+      "testpypi_smoke_log_path": "pypi/dataforge_07-testpypi-0.1.2-smoke.json",
+      "trusted_publishing": true,
+      "version": "0.1.2",
+      "workflow_run_url": "https://github.com/praneshrajan15/dataforge/actions/runs/47089927052"
+    },
+    {
+      "attestations": true,
+      "name": "dataforge_07_mcp",
+      "pypi": {
+        "index": "pypi",
+        "project_url": "https://pypi.org/project/dataforge-07-mcp/",
+        "sdist": {
+          "download_url": "https://files.pythonhosted.org/packages/bf/37/4e4ba0ffce886e644f1a0adb0dccf0b8de7d2a090156f4af1b13e6ffd299/dataforge_07_mcp-0.1.2.tar.gz",
+          "filename": "dataforge_07_mcp-0.1.2.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "e232f85d1921ac77b09cffdf1138902a7ac6c5e789f1b60a7c6cdafb3df092fd",
+          "package_type": "sdist",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-mcp/0.1.2/dataforge_07_mcp-0.1.2.tar.gz/provenance",
+          "sha256": "e232f85d1921ac77b09cffdf1138902a7ac6c5e789f1b60a7c6cdafb3df092fd",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-mcp.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-mcp.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:53:20.328051Z"
+        },
+        "wheel": {
+          "download_url": "https://files.pythonhosted.org/packages/00/b5/f1069098d3c747af927a4e298a701825eb1dbceec373e9aef08418cd016e/dataforge_07_mcp-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07_mcp-0.1.2-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "dcba279106b05c7fcaee540cdb024a68e9faf4060d69c804ebeddb21e4ec5270",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-mcp/0.1.2/dataforge_07_mcp-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "dcba279106b05c7fcaee540cdb024a68e9faf4060d69c804ebeddb21e4ec5270",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-mcp.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-mcp.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:53:19.405940Z"
+        }
+      },
+      "pypi_fresh_install": true,
+      "pypi_smoke_log_path": "pypi/dataforge_07_mcp-pypi-0.1.2-smoke.json",
+      "testpypi": {
+        "index": "testpypi",
+        "project_url": "https://test.pypi.org/project/dataforge-07-mcp/",
+        "sdist": {
+          "download_url": "https://test-files.pythonhosted.org/packages/0c/96/3b0644ab48bc9e25c8cb4515d97fae0c4cf1bd680119507f7ed1c3b606bd/dataforge_07_mcp-0.1.2.tar.gz",
+          "filename": "dataforge_07_mcp-0.1.2.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "065ff249ece764399389efe846236efe5951c8d5867a7cdb1f85402742135706",
+          "package_type": "sdist",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-mcp/0.1.2/dataforge_07_mcp-0.1.2.tar.gz/provenance",
+          "sha256": "065ff249ece764399389efe846236efe5951c8d5867a7cdb1f85402742135706",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-mcp-testpypi.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-mcp-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:47:19.862701Z"
+        },
+        "wheel": {
+          "download_url": "https://test-files.pythonhosted.org/packages/52/31/bd8740095dbb3f2514b24900474e6f37aa8dd53033c6e4a64e2fe02fc16b/dataforge_07_mcp-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07_mcp-0.1.2-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "e31ec5b06692122bd9f66eb8c02b757de7b0797c5c99d81a71c4774885fb3ba4",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-mcp/0.1.2/dataforge_07_mcp-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "e31ec5b06692122bd9f66eb8c02b757de7b0797c5c99d81a71c4774885fb3ba4",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-mcp-testpypi.yml@refs/heads/codex/release-0.1.2",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/codex/release-0.1.2",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-mcp-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T10:47:18.830651Z"
+        }
+      },
+      "testpypi_fresh_install": true,
+      "testpypi_smoke_log_path": "pypi/dataforge_07_mcp-testpypi-0.1.2-smoke.json",
+      "trusted_publishing": true,
+      "version": "0.1.2",
+      "workflow_run_url": "https://github.com/praneshrajan15/dataforge/actions/runs/47090396301"
+    },
+    {
+      "attestations": true,
+      "name": "dataforge_07_evals",
+      "pypi": {
+        "index": "pypi",
+        "project_url": "https://pypi.org/project/dataforge-07-evals/",
+        "sdist": {
+          "download_url": "https://files.pythonhosted.org/packages/41/09/e7170520f9344916f5644a2491091a027a2cf7f1b16f2c6b767a77e19243/dataforge_07_evals-0.1.0.tar.gz",
+          "filename": "dataforge_07_evals-0.1.0.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "323b6ad55c5c98c8d4b0ce0a22aaa35961246bdbe059815fe57d30cce04decce",
+          "package_type": "sdist",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-evals/0.1.0/dataforge_07_evals-0.1.0.tar.gz/provenance",
+          "sha256": "323b6ad55c5c98c8d4b0ce0a22aaa35961246bdbe059815fe57d30cce04decce",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-evals.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-evals.yml"
+          },
+          "upload_time_iso_8601": "2026-06-12T17:10:28.510011Z"
+        },
+        "wheel": {
+          "download_url": "https://files.pythonhosted.org/packages/d8/3f/089bd452babb2ae9607b57037eca771a7b6fb73511b627f5dbbec78cfe7e/dataforge_07_evals-0.1.0-py3-none-any.whl",
+          "filename": "dataforge_07_evals-0.1.0-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "5e367297c97a522c4a0747dcd5eefae7d6690cdaf76b412efc6f7b4d0a8c9e61",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-evals/0.1.0/dataforge_07_evals-0.1.0-py3-none-any.whl/provenance",
+          "sha256": "5e367297c97a522c4a0747dcd5eefae7d6690cdaf76b412efc6f7b4d0a8c9e61",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-evals.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-evals.yml"
+          },
+          "upload_time_iso_8601": "2026-06-12T17:10:27.415832Z"
+        }
+      },
+      "pypi_fresh_install": true,
+      "pypi_smoke_log_path": "pypi/dataforge_07_evals-pypi-smoke.json",
+      "testpypi": {
+        "index": "testpypi",
+        "project_url": "https://test.pypi.org/project/dataforge-07-evals/",
+        "sdist": {
+          "download_url": "https://test-files.pythonhosted.org/packages/b5/49/4d25e48de53f57f32235e1466539e03e4595939a7edd5b922d35d80c5d84/dataforge_07_evals-0.1.0.tar.gz",
+          "filename": "dataforge_07_evals-0.1.0.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "ffab8fd317cb1b6259573868a88ba0e76339f88761558d599150fca3abfc1522",
+          "package_type": "sdist",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-evals/0.1.0/dataforge_07_evals-0.1.0.tar.gz/provenance",
+          "sha256": "ffab8fd317cb1b6259573868a88ba0e76339f88761558d599150fca3abfc1522",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-evals-testpypi.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-evals-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-06-12T17:08:48.008126Z"
+        },
+        "wheel": {
+          "download_url": "https://test-files.pythonhosted.org/packages/47/53/b8cd209c706103ac4c8e8e7fe71defe68b5652df63db262d08d2458374ed/dataforge_07_evals-0.1.0-py3-none-any.whl",
+          "filename": "dataforge_07_evals-0.1.0-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "1d90e15a05a820e07e5f654777b90cf4271674a7601b169ef7f8d31ce6c89db7",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-evals/0.1.0/dataforge_07_evals-0.1.0-py3-none-any.whl/provenance",
+          "sha256": "1d90e15a05a820e07e5f654777b90cf4271674a7601b169ef7f8d31ce6c89db7",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-evals-testpypi.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-evals-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-06-12T17:08:46.484096Z"
+        }
+      },
+      "testpypi_fresh_install": true,
+      "testpypi_smoke_log_path": "pypi/dataforge_07_evals-testpypi-smoke.json",
+      "trusted_publishing": true,
+      "version": "0.1.0",
+      "workflow_run_url": "https://github.com/Aegis15/dataforge/actions/runs/27430980118"
+    },
+    {
+      "attestations": true,
+      "name": "dataforge_07_dbt",
+      "pypi": {
+        "index": "pypi",
+        "project_url": "https://pypi.org/project/dataforge-07-dbt/",
+        "sdist": {
+          "download_url": "https://files.pythonhosted.org/packages/9b/5e/a299f769540431858cc5fed313e7537b914fafbc76e3d2e7e6f621018e94/dataforge_07_dbt-0.1.2.tar.gz",
+          "filename": "dataforge_07_dbt-0.1.2.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "039ccb8b87ef1ef51d16bcdddc2d4db6bd3052a6c7bfbd904f2be713e672da9b",
+          "package_type": "sdist",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2.tar.gz/provenance",
+          "sha256": "039ccb8b87ef1ef51d16bcdddc2d4db6bd3052a6c7bfbd904f2be713e672da9b",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-dbt.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T17:52:10.950341Z"
+        },
+        "wheel": {
+          "download_url": "https://files.pythonhosted.org/packages/65/0d/4a3ca2ffa0a4850eae661e6cea2dcb25b4c567da76b680fc90add7eed19e/dataforge_07_dbt-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07_dbt-0.1.2-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "8cf67804ea25116957c431e35126b919e663796b4ca895a4f8fed300b9ae27b1",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "8cf67804ea25116957c431e35126b919e663796b4ca895a4f8fed300b9ae27b1",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-dbt.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T17:52:09.916471Z"
+        }
+      },
+      "pypi_fresh_install": true,
+      "pypi_smoke_log_path": "pypi/dataforge_07_dbt-pypi-0.1.2-smoke.json",
+      "testpypi": {
+        "index": "testpypi",
+        "project_url": "https://test.pypi.org/project/dataforge-07-dbt/",
+        "sdist": {
+          "download_url": "https://test-files.pythonhosted.org/packages/e5/ab/4bd442d987dc406dbea1477b19b527c82073b70fbfd5e932f3cd44f01bcc/dataforge_07_dbt-0.1.2.tar.gz",
+          "filename": "dataforge_07_dbt-0.1.2.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "45239a158c602a84e8dc171a2f04f7018e94ab0a5c79f29c4e6eaf1ae26cfc55",
+          "package_type": "sdist",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2.tar.gz/provenance",
+          "sha256": "45239a158c602a84e8dc171a2f04f7018e94ab0a5c79f29c4e6eaf1ae26cfc55",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt-testpypi.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-dbt-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T17:49:59.116137Z"
+        },
+        "wheel": {
+          "download_url": "https://test-files.pythonhosted.org/packages/3c/01/133d3b5d87b8206e56c856ed3001df54276bcaeb600e92ffec49f433559d/dataforge_07_dbt-0.1.2-py3-none-any.whl",
+          "filename": "dataforge_07_dbt-0.1.2-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "be261e8a1a3448c0bfb67edc6d7881aced0daf9f2b173bae1c582096801c7ed9",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-dbt/0.1.2/dataforge_07_dbt-0.1.2-py3-none-any.whl/provenance",
+          "sha256": "be261e8a1a3448c0bfb67edc6d7881aced0daf9f2b173bae1c582096801c7ed9",
+          "trusted_publisher": {
+            "identity": "https://github.com/praneshrajan15/dataforge/.github/workflows/publish-dataforge-dbt-testpypi.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "praneshrajan15/dataforge",
+            "workflow": "publish-dataforge-dbt-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-12-03T17:49:58.013399Z"
+        }
+      },
+      "testpypi_fresh_install": true,
+      "testpypi_smoke_log_path": "pypi/dataforge_07_dbt-testpypi-0.1.2-smoke.json",
+      "trusted_publishing": true,
+      "version": "0.1.2",
+      "workflow_run_url": "https://github.com/praneshrajan15/dataforge/actions/runs/47167212412"
+    },
+    {
+      "attestations": true,
+      "name": "dataforge_07_agent_patterns",
+      "pypi": {
+        "index": "pypi",
+        "project_url": "https://pypi.org/project/dataforge-07-agent-patterns/",
+        "sdist": {
+          "download_url": "https://files.pythonhosted.org/packages/be/52/615049be21f9ab6f7027fd827578da870882aaad96d4c67d450d5d076d5b/dataforge_07_agent_patterns-0.1.0.tar.gz",
+          "filename": "dataforge_07_agent_patterns-0.1.0.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "eea665b2984612c12e00ef79a7f5edec758a74e1312a22acf78d1fd85abea41e",
+          "package_type": "sdist",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-agent-patterns/0.1.0/dataforge_07_agent_patterns-0.1.0.tar.gz/provenance",
+          "sha256": "eea665b2984612c12e00ef79a7f5edec758a74e1312a22acf78d1fd85abea41e",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-agent-patterns.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-agent-patterns.yml"
+          },
+          "upload_time_iso_8601": "2026-06-13T03:44:44.537889Z"
+        },
+        "wheel": {
+          "download_url": "https://files.pythonhosted.org/packages/47/12/40fd74c3a545f0a5b8dcf8ef670f877ada67fbdf0443b2b90b2e33bb0118/dataforge_07_agent_patterns-0.1.0-py3-none-any.whl",
+          "filename": "dataforge_07_agent_patterns-0.1.0-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "49c4950288f29e03e83278dbdbba672792440086990251467cb68e0e770ac810",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://pypi.org/integrity/dataforge-07-agent-patterns/0.1.0/dataforge_07_agent_patterns-0.1.0-py3-none-any.whl/provenance",
+          "sha256": "49c4950288f29e03e83278dbdbba672792440086990251467cb68e0e770ac810",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-agent-patterns.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-agent-patterns.yml"
+          },
+          "upload_time_iso_8601": "2026-06-13T03:44:43.385222Z"
+        }
+      },
+      "pypi_fresh_install": true,
+      "pypi_smoke_log_path": "pypi/dataforge_07_agent_patterns-pypi-smoke.json",
+      "testpypi": {
+        "index": "testpypi",
+        "project_url": "https://test.pypi.org/project/dataforge-07-agent-patterns/",
+        "sdist": {
+          "download_url": "https://test-files.pythonhosted.org/packages/e0/a9/5d9cc7c703c26f08cd758b87cfaa33a9097cffbb7ee7c3f2dc07255d4536/dataforge_07_agent_patterns-0.1.0.tar.gz",
+          "filename": "dataforge_07_agent_patterns-0.1.0.tar.gz",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "6888a97cdfb9388aece32c1437c0396d65ad938bf39826e21cea7c64b522d586",
+          "package_type": "sdist",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-agent-patterns/0.1.0/dataforge_07_agent_patterns-0.1.0.tar.gz/provenance",
+          "sha256": "6888a97cdfb9388aece32c1437c0396d65ad938bf39826e21cea7c64b522d586",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-agent-patterns-testpypi.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-agent-patterns-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-06-13T03:42:45.624293Z"
+        },
+        "wheel": {
+          "download_url": "https://test-files.pythonhosted.org/packages/58/71/482a65913292ddf52a50fe38bcd775eaa315b960d26e0116953b2b7e13a5/dataforge_07_agent_patterns-0.1.0-py3-none-any.whl",
+          "filename": "dataforge_07_agent_patterns-0.1.0-py3-none-any.whl",
+          "integrity_predicate_type": "https://docs.pypi.org/attestations/publish/v1",
+          "integrity_subject_sha256": "1c4b94533e7d75f03fb50e9e986528f45f6bf5b72e144db77558b63a0bcbc7f2",
+          "package_type": "bdist_wheel",
+          "provenance_url": "https://test.pypi.org/integrity/dataforge-07-agent-patterns/0.1.0/dataforge_07_agent_patterns-0.1.0-py3-none-any.whl/provenance",
+          "sha256": "1c4b94533e7d75f03fb50e9e986528f45f6bf5b72e144db77558b63a0bcbc7f2",
+          "trusted_publisher": {
+            "identity": "https://github.com/Aegis15/dataforge/.github/workflows/publish-dataforge-agent-patterns-testpypi.yml@refs/heads/main",
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "ref": "refs/heads/main",
+            "repository": "Aegis15/dataforge",
+            "workflow": "publish-dataforge-agent-patterns-testpypi.yml"
+          },
+          "upload_time_iso_8601": "2026-06-13T03:42:44.365734Z"
+        }
+      },
+      "testpypi_fresh_install": true,
+      "testpypi_smoke_log_path": "pypi/dataforge_07_agent_patterns-testpypi-smoke.json",
+      "trusted_publishing": true,
+      "version": "0.1.0",
+      "workflow_run_url": "https://github.com/Aegis15/dataforge/actions/runs/27455573334"
+    }
+  ],
+  "schema_version": "dataforge_pypi_publish_report_v2"
+}

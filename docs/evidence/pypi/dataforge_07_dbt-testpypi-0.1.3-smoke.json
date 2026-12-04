@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "package": "dataforge_07_dbt",
+  "registry_release": {
+    "approved_batch_smoke": true,
+    "core_version": "0.1.3",
+    "core_wheel_sha256": "817fd3241ccc138f9da21d0e791d0f87dadca5b12e7c1c8a65f5af3a84cf84c5",
+    "index": "testpypi",
+    "install_method": "exact_registry_url",
+    "package": "dataforge_07_dbt",
+    "relation_binding_and_revert_smoke": true,
+    "version": "0.1.3",
+    "wheel_sha256": "5a9d4661f4cb9f849c6163ea2da970438c1798bf8c05d265d8151e89bff0eaf6"
+  },
+  "schema_version": "dataforge_installed_package_smoke_v1",
+  "steps": [
+    {
+      "command": [
+        "/home/runner/work/dataforge/dataforge/.registry-dataforge-07-dbt/bin/dataforge-dbt",
+        "--help"
+      ],
+      "name": "dbt_help",
+      "returncode": 0,
+      "stderr_tail": "",
+      "stdout_tail": "usage: dataforge-dbt [-h] --relation RELATION --column COLUMN --mode\n                     {dry_run,apply,refuse} [--input-csv INPUT_CSV]\n                     --target-path TARGET_PATH [--project-dir PROJECT_DIR]\n                     [--select SELECT] [--run-dbt]\n                     [--profiles-path PROFILES_PATH]\n                     [--profile-name PROFILE_NAME] [--row-id ROW_ID]\n                     [--schema SCHEMA]\n\noptions:\n  -h, --help            show this help message and exit\n  --relation RELATION\n  --column COLUMN\n  --mode {dry_run,apply,refuse}\n  --input-csv INPUT_CSV\n  --target-path TARGET_PATH\n  --project-dir PROJECT_DIR\n  --select SELECT\n  --run-dbt\n  --profiles-path PROFILES_PATH\n  --profile-name PROFILE_NAME\n  --row-id ROW_ID       Stable row identity column.\n  --schema SCHEMA       Optional DataForge schema path.\n"
+    },
+    {
+      "command": [
+        "/home/runner/work/dataforge/dataforge/.registry-dataforge-07-dbt/bin/dataforge-dbt",
+        "--relation",
+        "main.amounts",
+        "--column",
+        "amount",
+        "--mode",
+        "dry_run",
+        "--input-csv",
+        "/tmp/dataforge_07_dbt-installed-smoke-on8weo2w/amounts.csv",
+        "--target-path",
+        "/tmp/dataforge_07_dbt-installed-smoke-on8weo2w/target"
+      ],
+      "name": "dbt_dry_run",
+      "returncode": 0,
+      "stderr_tail": "WARNING:dataforge_dbt:DATAFORGE_DBT issue relation=main.amounts column=amount row=3 type=decimal_shift severity=review confidence=0.95 reason=Value 1020 in column 'amount' appears to be ~10x the typical value (median ~103)\n",
+      "stdout_tail": ""
+    }
+  ],
+  "workdir": "/tmp/dataforge_07_dbt-installed-smoke-on8weo2w"
+}
