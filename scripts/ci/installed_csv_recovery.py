@@ -80,8 +80,9 @@ def main() -> int:
                 intent = record.read_bytes()
                 assert json.loads(intent)["status"] == "apply_pending"
                 if stage == "before-replace":
-                    # Only age the approval guard. This leaves other guards untouched.
-                    for lock in (record.parent / ".dataforge" / "locks").iterdir():
+                    # Age both guards so the second one cannot hide a missed contention check.
+                    for parent in (record.parent, target.parent):
+                        (lock,) = (parent / ".dataforge" / "locks").iterdir()
                         os.utime(lock, (1, 1))
                     attempt = subprocess.run(
                         [

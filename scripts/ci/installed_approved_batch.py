@@ -571,6 +571,8 @@ def check_dbt(tmp, *, through_cli=False):
         assert connection.execute(
             'SELECT batch_id, applied FROM "__dataforge"."approved_batches_v1"'
         ).fetchall() == [(digest, True)]
+    origin = "installed CLI" if through_cli else "store"
+    print(f"DuckDB {origin}: original rows and no journal before commit, one effect after commit")
     with duckdb.connect(str(target)) as connection:
         connection.execute("UPDATE invoices SET amount=55 WHERE id='B'")
         connection.execute("UPDATE invoices SET amount=1001 WHERE id='C'")

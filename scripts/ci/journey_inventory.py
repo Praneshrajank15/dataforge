@@ -59,6 +59,7 @@ LANGUAGES = {
     ".py": "Python",
     ".pyi": "Python stub",
     ".ts": "TypeScript",
+    ".mts": "TypeScript module or declaration",
     ".tsx": "TypeScript",
     ".js": "JavaScript",
     ".mjs": "JavaScript",
@@ -119,7 +120,7 @@ def classify(name, mode):
     elif (
         ext in {".toml", ".json", ".lock", ".yml", ".yaml", ".in"}
         or p.name.endswith("ignore")
-        or p.name in {"requirements.txt", ".env.example", "_headers"}
+        or p.name in {"requirements.txt", ".env.example", "_headers", "slowapi.env"}
         or "requirements" in p.parts
     ):
         role = "configuration or structured input"
