@@ -25,6 +25,14 @@ on:
         description: Run one approved synthetic journey per public demo
         type: boolean
         default: false
+      live_demo:
+        description: Public demo to exercise when live_demos is enabled
+        type: choice
+        options: [all, azure, workers, gradio]
+        default: all
+      gradio_revision:
+        description: Expected Hugging Face runtime revision for a Gradio deployment check
+        type: string
       proof_id:
         description: Identifier used to locate this dispatch
         type: string
@@ -274,13 +282,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - demo: azure
-            origin: https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io
-          - demo: workers
-            origin: https://dataforge.praneshrajan15.workers.dev
-          - demo: gradio
-            origin: https://praneshrajan15-dataforge-model.hf.space
+        demo: ${{ fromJSON(inputs.live_demo == 'all' && '["azure","workers","gradio"]' || format('["{0}"]', inputs.live_demo)) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -302,7 +304,8 @@ jobs:
         working-directory: playground/web
         env:
           DATAFORGE_LIVE_DEMO: ${{ matrix.demo }}
-          DATAFORGE_PLAYGROUND_TEST_URL: ${{ matrix.origin }}
+          DATAFORGE_GRADIO_REVISION: ${{ inputs.gradio_revision }}
+          DATAFORGE_PLAYGROUND_TEST_URL: ${{ fromJSON('{"azure":"https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io","workers":"https://dataforge.praneshrajan15.workers.dev","gradio":"https://praneshrajan15-dataforge-model.hf.space"}')[matrix.demo] }}
         run: |
           npm ci
           npx playwright install chromium

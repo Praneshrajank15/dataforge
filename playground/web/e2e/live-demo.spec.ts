@@ -52,6 +52,19 @@ test("Workers ships a dry-run receipt for the uploaded sample", async ({ page },
 test("Gradio displays the live checkpoint's result for a small synthetic table", async ({ page }) => {
   test.skip(liveDemo !== "gradio", "Requires an approved Gradio dispatch");
   test.setTimeout(240_000);
+  const deployment = await page.request.get(
+    "https://huggingface.co/api/spaces/Praneshrajan15/dataforge-model",
+    { timeout: 20_000 },
+  );
+  expect(deployment.ok()).toBe(true);
+  const { sha, runtime } = await deployment.json();
+  console.log("Gradio deployment", { sha, running: runtime?.sha, stage: runtime?.stage });
+  const revision = process.env.DATAFORGE_GRADIO_REVISION;
+  if (revision) {
+    expect(sha).toBe(revision);
+    expect(runtime?.sha).toBe(revision);
+    expect(runtime?.stage).toBe("RUNNING");
+  }
   const response = await page.goto("/", { timeout: 100_000 });
   expect(response?.ok(), `Gradio front door returned ${response?.status()}`).toBe(true);
   const healthStarted = await page.request.post("/gradio_api/call/health", {
@@ -91,4 +104,5 @@ test("Gradio displays the live checkpoint's result for a small synthetic table",
     await expect(output.getByRole("button", { name: label, exact: true })).toBeVisible();
   }
   console.log("Gradio rendered result", { status, proposals: proposals?.[1] });
+  console.log((await output.ariaSnapshot()).slice(0, 3_500));
 });

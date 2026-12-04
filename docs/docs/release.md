@@ -80,6 +80,10 @@ receipt and checks its digest against the uploaded CSV. The Gradio job checks
 the runtime checkpoint and verifies that the browser shows the reported
 output. Proposal quality requires independent assessment.
 
+For a Gradio-only deployment check, add `-f live_demo=gradio` and
+`-f gradio_revision=<deployed Space commit>`. The browser checks the running
+revision before submitting the sample.
+
 ## Public Contracts
 
 The following machine-readable shapes are treated as public 0.1 contracts:
