@@ -171,7 +171,11 @@ def _verify(
         "package": package.replace("-", "_"),
         "version": versions[package],
         "wheel_sha256": installed[package],
-        "install_method": "unpinned" if unpinned else "by_name" if by_name else "exact_registry_url",
+        "install_method": "unpinned"
+        if unpinned
+        else "by_name"
+        if by_name
+        else "exact_registry_url",
     }
     if writer:
         payload["registry_release"].update(
@@ -193,7 +197,9 @@ def main() -> None:
     parser.add_argument("package", choices=(*PACKAGES, *LIBRARIES))
     parser.add_argument("--output-dir", required=True, type=Path)
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--by-name", action="store_true", help="Resolve an exact version on PyPI.")
+    selection.add_argument(
+        "--by-name", action="store_true", help="Resolve an exact version on PyPI."
+    )
     selection.add_argument("--unpinned", action="store_true", help="Install by name without a pin.")
     parser.add_argument(
         "--wait-for-index", action="store_true", help="Wait for a new release's metadata."

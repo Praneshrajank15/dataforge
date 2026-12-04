@@ -17,6 +17,20 @@ const VECTORS_PATH = resolve(
   "../../../../tests/fixtures/attestation/vectors.json",
 );
 
+const delivery = process.env.DATAFORGE_ATTESTATION_DELIVERY;
+if (delivery) {
+  it("verifies the installed CLI's delivered data and rejects the prior edition", async () => {
+    const document = JSON.parse(readFileSync(resolve(delivery, "attestation.json"), "utf8"));
+    const dataBytes = readFileSync(resolve(delivery, "table.csv"));
+    expect((await verifyAttestation(document, { dataBytes })).ok).toBe(true);
+
+    const mismatched = readFileSync(resolve(delivery, "mismatched.csv"));
+    const rejected = await verifyAttestation(document, { dataBytes: mismatched });
+    expect(rejected.ok).toBe(false);
+    expect(rejected.failures.map((check) => check.name)).toContain("data_identity");
+  });
+}
+
 interface VectorCase {
   description: string;
   expect_ok: boolean;

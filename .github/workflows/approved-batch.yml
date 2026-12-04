@@ -167,6 +167,27 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/installed/bin/python" -I "$GITHUB_WORKSPACE/scripts/ci/registry_approval_smoke.py" \
             pypi "$PACKAGE" --unpinned --output-dir "$RUNNER_TEMP/journey-evidence"
+      - name: Verify the delivered attestation with an independent Python process
+        if: matrix.package == 'dataforge-07'
+        run: |
+          "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/installed_csv_delivery.py \
+            attestation "$RUNNER_TEMP/journey-evidence/attestation"
+      - name: Read the private measurement report
+        if: ${{ !cancelled() && matrix.package == 'dataforge-07' }}
+        run: |
+          "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/installed_csv_delivery.py measurement
+      - uses: actions/setup-node@v4
+        if: matrix.package == 'dataforge-07'
+        with:
+          node-version: "22"
+      - name: Verify the delivered attestation with the TypeScript implementation
+        if: matrix.package == 'dataforge-07'
+        working-directory: playground/web
+        env:
+          DATAFORGE_ATTESTATION_DELIVERY: ${{ runner.temp }}/journey-evidence/attestation
+        run: |
+          npm ci
+          npx vitest run src/attestation/verify.test.ts -t 'installed CLI'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -184,3 +205,18 @@ jobs:
     uses: ./.github/workflows/approval-handoff.yml
     with:
       repeat: ${{ matrix.repeat }}
+
+  monitor:
+    if: ${{ inputs.journey_proof }}
+    name: Monitor to disposable alert recipient
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the operator-visible outcome of an unavailable site
+        run: |
+          python -m pip install . httpx pytest
+          python -m pytest -o addopts='' tests/integration/test_monitor_delivery.py -q

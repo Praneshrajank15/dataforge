@@ -1,0 +1,125 @@
+"""Read back what an installed CLI delivers to an independent recipient."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+FIXTURES = Path(__file__).resolve().parents[2] / "dataforge" / "fixtures"
+
+
+def cli(directory: Path, *args: str, expected: int = 0) -> str:
+    executable = shutil.which("dataforge", path=str(Path(sys.executable).parent))
+    assert executable is not None, "Installed DataForge CLI is missing"
+    result = subprocess.run(
+        [executable, *args], cwd=directory, capture_output=True, text=True, timeout=60, check=False
+    )
+    assert result.returncode == expected, (args, result.returncode, result.stdout, result.stderr)
+    assert not result.stderr, result.stderr
+    return result.stdout
+
+
+def check_attestation(workspace: Path, evidence: Path) -> None:
+    producer = workspace / "producer"
+    producer.mkdir()
+    evidence.mkdir()
+    source = "premised_fd_10rows.csv"
+    schema = "premised_fd_10rows.schema.yaml"
+    for name in (source, schema):
+        shutil.copyfile(FIXTURES / name, producer / name)
+    original = (producer / source).read_bytes()
+    result = json.loads(cli(producer, "repair", source, "--schema", schema, "--apply", "--json"))
+    edited = (producer / source).read_bytes()
+    rows = list(csv.reader(io.StringIO(edited.decode("utf-8"))))
+    expected = list(csv.reader(io.StringIO(original.decode("utf-8"))))
+    assert expected[-1] == ["10", "MA", "bostonn"], expected
+    expected[-1][-1] = "boston"
+    assert rows == expected, rows
+    (evidence / "table.csv").write_bytes(edited)
+    (evidence / "attestation.json").write_text(json.dumps(result["attestation"]), encoding="utf-8")
+    (evidence / "mismatched.csv").write_bytes(original)
+
+    for table, code in (("table.csv", 0), ("mismatched.csv", 1)):
+        output = cli(
+            evidence,
+            "attest",
+            "verify",
+            "attestation.json",
+            "--data",
+            table,
+            "--json",
+            expected=code,
+        )
+        verdict, _ = json.JSONDecoder().raw_decode(output)
+        assert verdict["ok"] is (code == 0), verdict
+    txn_id = result["receipt"]["txn_id"]
+    cli(producer, "revert", txn_id, "--search-root", ".", "--json")
+    assert (producer / source).read_bytes() == original
+    assert (evidence / "table.csv").read_bytes() == edited
+    print("Attestation delivery: Python accepted the delivered file and rejected the original")
+
+
+def check_private_report(workspace: Path) -> None:
+    source = workspace / "private-path-canary.csv"
+    column = "private-column-canary"
+    cell = "private-cell-canary"
+    original = (
+        f"region,{column}\n" + "WI,Milwaukee\n" * 5 + "MA,Boston\n" * 5 + f"MA,{cell}\n"
+    ).encode("utf-8")
+    source.write_bytes(original)
+    (workspace / "schema.yaml").write_text(
+        f"functional_dependencies:\n  - determinant: [region]\n    dependent: {column}\n",
+        encoding="utf-8",
+    )
+    output = cli(
+        workspace,
+        "measure-on-my-table",
+        source.name,
+        "--schema",
+        "schema.yaml",
+        "--plants",
+        "2",
+        "--report",
+        "report.json",
+        "--json",
+    )
+    raw = (workspace / "report.json").read_text(encoding="utf-8")
+    for report in (raw, output):
+        for canary in (source.name, column, cell):
+            assert canary not in report
+    payload = json.loads(raw)
+    assert payload == json.loads(output)
+    assert payload["table_digest"] == hashlib.sha256(original).hexdigest()
+    assert payload["plants_placed"] == 2
+    assert (
+        sum(
+            payload[key]
+            for key in (
+                "repaired_a_planted_error",
+                "wrong_value_on_a_planted_error",
+                "missed_a_planted_error",
+            )
+        )
+        == 2
+    )
+    assert source.read_bytes() == original
+    print("Private measurement: independent reader confirmed counts, digest and canary exclusion")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        workspace = Path(directory)
+        mode, *arguments = sys.argv[1:]
+        if mode == "attestation":
+            check_attestation(workspace, Path(arguments[0]).resolve())
+        elif mode == "measurement":
+            check_private_report(workspace)
+        else:
+            raise ValueError(f"Unknown check: {mode}")
