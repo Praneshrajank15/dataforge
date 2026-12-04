@@ -356,7 +356,7 @@ async def check_published_mcp(tmp):
         assert target.read_bytes() == original
 
 
-def check_published_dbt(tmp):
+def check_invoice_receiver(tmp, *, legacy=False):
     import duckdb
 
     target, profiles = tmp / "published.duckdb", tmp / "profiles.yml"
@@ -393,6 +393,11 @@ def check_published_dbt(tmp):
                 "SELECT id FROM invoices WHERE CAST(amount AS INTEGER) >= 1000"
             ).fetchall()
 
+    def read_rows():
+        with duckdb.connect(str(target), read_only=True) as connection:
+            return connection.execute("SELECT id, amount FROM invoices ORDER BY id").fetchall()
+
+    original_rows = [(str(i), amount) for i, amount in rows]
     assert read_queue() == [("6",)]
     command(
         "dataforge-dbt",
@@ -404,9 +409,11 @@ def check_published_dbt(tmp):
         "--target-path",
         tmp / "export-result",
     )
-    assert list((tmp / "export-result" / "dataforge_txns").glob("*.jsonl"))
+    if legacy:
+        assert list((tmp / "export-result" / "dataforge_txns").glob("*.jsonl"))
+    assert read_rows() == original_rows
     assert read_queue() == [("6",)]
-    command(
+    native = command(
         "dataforge-dbt",
         *args,
         "--project-dir",
@@ -415,8 +422,16 @@ def check_published_dbt(tmp):
         "apply",
         "--target-path",
         tmp / "live-result",
+        success=legacy,
     )
-    assert read_queue() == []
+    if legacy:
+        assert read_queue() == []
+        assert read_rows() == [*original_rows[:-1], ("6", "100")]
+    else:
+        assert "no operations" in native.stderr.lower(), native.stderr
+        assert read_queue() == [("6",)]
+        assert read_rows() == original_rows
+        print("DuckDB receiver: protected invoice 6 remains in the independent review queue")
 
 
 def interrupt_duckdb(digest, state, position):
@@ -653,7 +668,7 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory).resolve()
             asyncio.run(check_published_mcp(tmp))
-            check_published_dbt(tmp)
+            check_invoice_receiver(tmp, legacy=True)
         return
     package, report, sums = args
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
@@ -671,6 +686,7 @@ def main():
                 asyncio.run(check_mcp(tmp))
             else:
                 check_dbt(tmp)
+                check_invoice_receiver(tmp)
         finally:
             os.chdir(original_directory)
 

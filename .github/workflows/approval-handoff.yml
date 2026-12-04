@@ -71,7 +71,7 @@ jobs:
           done
           curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null
           npx playwright test e2e/playground.spec.ts --project chromium --project mobile --workers 1 --retries 0 \
-            -g 'guardrail (downloads|verifies)'
+            -g 'guardrail (downloads|verifies)|uploaded CSV path|backend-unavailable retry'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

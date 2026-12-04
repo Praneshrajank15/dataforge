@@ -53,8 +53,9 @@ returns failure when the dispatched workflow fails or does not complete.
 
 The workflow resolves each PyPI distribution in two independent Python 3.12
 environments on hosted Linux. It observes CSV and DuckDB state, installed MCP
-stdio calls, an isolated browser-to-CLI handoff, exported proof and reports, and
-alert delivery to a disposable HTTP recipient. The logs name the package,
+stdio calls, an isolated browser-to-CLI handoff, exported proof and reports,
+OpenEnv episode state over HTTP, and alert delivery to a disposable HTTP
+recipient. The logs name the package,
 failing step and repeat. The install reports bind the resolved wheels to
 registry hashes. The candidate matrix and exact-version publication workflows
 remain available for the supported OS and Python versions and historical

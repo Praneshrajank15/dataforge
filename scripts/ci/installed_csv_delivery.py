@@ -73,6 +73,11 @@ def check_attestation(workspace: Path, evidence: Path) -> None:
     print("Attestation delivery: Python accepted the delivered file and rejected the original")
 
 
+def assert_private_export(report: str, canaries: tuple[str, ...]) -> None:
+    for canary in canaries:
+        assert canary not in report, "Private report contains an input canary"
+
+
 def check_private_report(workspace: Path) -> None:
     source = workspace / "private-path-canary.csv"
     column = "private-column-canary"
@@ -98,9 +103,9 @@ def check_private_report(workspace: Path) -> None:
         "--json",
     )
     raw = (workspace / "report.json").read_text(encoding="utf-8")
+    canaries = (source.name, column, cell)
     for report in (raw, output):
-        for canary in (source.name, column, cell):
-            assert canary not in report
+        assert_private_export(report, canaries)
     payload = json.loads(raw)
     assert payload == json.loads(output)
     assert payload["table_digest"] == hashlib.sha256(original).hexdigest()
@@ -117,6 +122,13 @@ def check_private_report(workspace: Path) -> None:
         == 2
     )
     assert source.read_bytes() == original
+    negative = json.dumps({**payload, "unexpected_field": cell})
+    try:
+        assert_private_export(negative, canaries)
+    except AssertionError:
+        print("Private report control: canary disclosure rejected")
+    else:
+        raise AssertionError("Private report check accepted a disclosed value")
     print("Private measurement: independent reader confirmed counts, digest and canary exclusion")
 
 

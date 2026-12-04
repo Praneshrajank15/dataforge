@@ -663,6 +663,18 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
 });
 
 test("uploaded CSV path validates and analyzes without samples", async ({ page }) => {
+  const backend = process.env.DATAFORGE_HANDOFF_API;
+  if (backend) {
+    await page.route("**/playground/config.js", async (route) => {
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: `window.__DATAFORGE_CONFIG__ = ${JSON.stringify({ BACKEND_URL: backend })};`,
+      });
+    });
+    for (const url of ["**/api/health", "**/api/analyze/stream**", "**/api/analyze"]) {
+      await page.unroute(url);
+    }
+  }
   await page.goto("/playground/run");
 
   await page
@@ -670,8 +682,19 @@ test("uploaded CSV path validates and analyzes without samples", async ({ page }
     .setInputFiles({ name: "upload.csv", mimeType: "text/csv", buffer: Buffer.from(sampleCsv) });
 
   await expect(page.getByLabel("Dataset intake").getByText("upload.csv", { exact: true })).toBeVisible();
+  const analyzed = backend ? page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).origin === backend &&
+    new URL(response.url()).pathname.startsWith("/api/analyze")
+  ) : null;
   await activateAnalyze(page);
-  await expect(primaryRepairMoment(page)).toBeVisible();
+  if (analyzed) {
+    const response = await analyzed;
+    expect(response.ok(), await response.text()).toBe(true);
+    await page.locator('.product-nav a[href="/playground/receipt"]').click();
+    await expect(page.locator(".receipt-toolbar").getByRole("button", { name: "Copy" })).toBeEnabled();
+  } else {
+    await expect(primaryRepairMoment(page)).toBeVisible();
+  }
 });
 
 test("failed upload keeps the last valid dataset and shows a copy fallback", async ({ page }) => {
