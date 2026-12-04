@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-import secrets
+import stat
+import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -29,21 +31,74 @@ def fsync_parent_directory(path: Path) -> None:
         os.close(fd)
 
 
+def _linux_access_attributes(path: Path | int) -> dict[str, bytes]:
+    return {
+        name: os.getxattr(path, name)
+        for name in os.listxattr(path)
+        if name.startswith(("system.", "security."))
+    }
+
+
+def _preserve_access(source: Path, fd: int) -> None:
+    acl = "system.posix_acl_access"
+    try:
+        original = source.stat()
+    except FileNotFoundError:
+        # A default directory ACL can give new files dormant named entries
+        # even when their creation mode limits effective access to the owner.
+        if sys.platform == "linux" and acl in os.listxattr(fd):
+            os.removexattr(fd, acl)
+        return
+
+    if not stat.S_ISREG(original.st_mode):
+        raise OSError("Atomic data replacement requires a regular file.")
+
+    mode = stat.S_IMODE(original.st_mode)
+    if mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
+        raise PermissionError("Cannot replace a data file with special permission bits.")
+    temporary = os.fstat(fd)
+    if (temporary.st_uid, temporary.st_gid) != (original.st_uid, original.st_gid):
+        os.fchown(fd, original.st_uid, original.st_gid)
+    expected: dict[str, bytes] | None = None
+    if sys.platform == "linux":
+        expected = _linux_access_attributes(source)
+        inherited = _linux_access_attributes(fd)
+        if inherited.get(acl) != expected.get(acl):
+            if acl in expected:
+                os.setxattr(fd, acl, expected[acl])
+            else:
+                os.removexattr(fd, acl)
+    os.fchmod(fd, mode)
+    actual = os.fstat(fd)
+    if (actual.st_uid, actual.st_gid, stat.S_IMODE(actual.st_mode)) != (
+        original.st_uid,
+        original.st_gid,
+        mode,
+    ):
+        raise PermissionError("Cannot preserve the file's owner, group or mode.")
+    if expected is not None and _linux_access_attributes(fd) != expected:
+        raise PermissionError("Cannot preserve the file's access-control attributes.")
+
+
 def atomic_write_bytes(path: Path, payload: bytes) -> None:
     """Write bytes to ``path`` through an atomic same-directory replacement."""
     resolved = path.resolve()
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = resolved.with_name(f".{resolved.name}.{secrets.token_hex(8)}.tmp")
+    fd, temporary = tempfile.mkstemp(
+        dir=resolved.parent, prefix=f".{resolved.name}.", suffix=".tmp"
+    )
+    temp_path = Path(temporary)
     try:
-        with temp_path.open("xb") as handle:
+        with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             handle.flush()
-            os.fsync(handle.fileno())
+            if os.name == "posix":
+                _preserve_access(resolved, fd)
+            os.fsync(fd)
         os.replace(temp_path, resolved)
         fsync_parent_directory(resolved)
     finally:
-        if temp_path.exists():
-            temp_path.unlink()
+        temp_path.unlink(missing_ok=True)
 
 
 def lock_path_for(source_path: Path) -> Path:

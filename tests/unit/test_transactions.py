@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from dataforge.transactions.files import atomic_write_bytes
 from dataforge.transactions.log import (
     TransactionLogError,
     append_applied_event,
@@ -23,6 +26,47 @@ from dataforge.transactions.txn import CellFix, RepairTransaction
 def _sha256_bytes(payload: bytes) -> str:
     """Return the SHA-256 digest for the given payload."""
     return hashlib.sha256(payload).hexdigest()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_private_replacement_is_discarded_if_permissions_cannot_be_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "table.csv"
+    target.write_bytes(b"original")
+    target.chmod(0o640)
+
+    def deny_mode_change(fd: int, mode: int) -> None:
+        assert stat.S_IMODE(os.fstat(fd).st_mode) == 0o600
+        assert os.fstat(fd).st_size == len(b"replacement")
+        assert mode == 0o640
+        raise PermissionError("permission change refused")
+
+    monkeypatch.setattr(os, "fchmod", deny_mode_change)
+    with pytest.raises(PermissionError, match="permission change refused"):
+        atomic_write_bytes(target, b"replacement")
+    assert target.read_bytes() == b"original"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits and file types")
+def test_atomic_data_replacement_refuses_special_files_and_modes(tmp_path: Path) -> None:
+    target = tmp_path / "table.csv"
+    target.write_bytes(b"original")
+    target.chmod(0o1600)
+    with pytest.raises(PermissionError, match="special permission bits"):
+        atomic_write_bytes(target, b"replacement")
+    assert target.read_bytes() == b"original"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o1600
+    assert list(tmp_path.iterdir()) == [target]
+
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    with pytest.raises(OSError, match="regular file"):
+        atomic_write_bytes(fifo, b"replacement")
+    assert stat.S_ISFIFO(fifo.stat().st_mode)
+    assert set(tmp_path.iterdir()) == {target, fifo}
 
 
 def _sample_transaction(source_path: Path, snapshot_path: Path) -> RepairTransaction:
