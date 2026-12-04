@@ -15,14 +15,17 @@ from pathlib import Path
 FIXTURES = Path(__file__).resolve().parents[2] / "dataforge" / "fixtures"
 
 
-def cli(directory: Path, *args: str, expected: int = 0) -> str:
+def cli(directory: Path, *args: str, expected: int = 0, expected_diagnostic: str = "") -> str:
     executable = shutil.which("dataforge", path=str(Path(sys.executable).parent))
     assert executable is not None, "Installed DataForge CLI is missing"
     result = subprocess.run(
         [executable, *args], cwd=directory, capture_output=True, text=True, timeout=60, check=False
     )
     assert result.returncode == expected, (args, result.returncode, result.stdout, result.stderr)
-    assert not result.stderr, result.stderr
+    if expected_diagnostic:
+        assert expected_diagnostic in result.stderr, result.stderr
+    else:
+        assert not result.stderr, result.stderr
     return result.stdout
 
 
@@ -46,7 +49,10 @@ def check_attestation(workspace: Path, evidence: Path) -> None:
     (evidence / "attestation.json").write_text(json.dumps(result["attestation"]), encoding="utf-8")
     (evidence / "mismatched.csv").write_bytes(original)
 
-    for table, code in (("table.csv", 0), ("mismatched.csv", 1)):
+    for table, code, diagnostic in (
+        ("table.csv", 0, "Attestation verified"),
+        ("mismatched.csv", 1, "Attestation REJECTED"),
+    ):
         output = cli(
             evidence,
             "attest",
@@ -56,6 +62,7 @@ def check_attestation(workspace: Path, evidence: Path) -> None:
             table,
             "--json",
             expected=code,
+            expected_diagnostic=diagnostic,
         )
         verdict, _ = json.JSONDecoder().raw_decode(output)
         assert verdict["ok"] is (code == 0), verdict

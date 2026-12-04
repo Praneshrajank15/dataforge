@@ -220,3 +220,19 @@ jobs:
         run: |
           python -m pip install . httpx pytest
           python -m pytest -o addopts='' tests/integration/test_monitor_delivery.py -q
+
+  openenv:
+    if: ${{ inputs.journey_proof }}
+    name: Installed OpenEnv / real HTTP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check state and cleanup across two episodes
+        run: |
+          python -m venv "$RUNNER_TEMP/installed"
+          "$RUNNER_TEMP/installed/bin/python" -m pip install 'dataforge_07[openenv,playground]'
+          "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/installed_openenv_http.py

@@ -37,6 +37,34 @@ without candidate mode. This requires each recorded release to match the
 corresponding checkout version. The Release smoke workflow exposes the same
 strict check in its `published` mode. It has no upload step.
 
+## Hosted User Journeys
+
+From a checkout of a branch containing the workflow, authenticate GitHub CLI
+with permission to dispatch Actions, then run:
+
+```bash
+python -I scripts/ci/run_journeys.py --ref main
+```
+
+Use the published candidate branch as `--ref` when qualifying a change before
+merge. The command starts the Installed approval checks workflow, waits for
+completion, prints the job outcomes and links to the run and artifacts. It
+returns failure when the dispatched workflow fails or does not complete.
+
+The workflow resolves each PyPI distribution in two independent Python 3.12
+environments on hosted Linux. It observes CSV and DuckDB state, installed MCP
+stdio calls, an isolated browser-to-CLI handoff, exported proof and reports, and
+alert delivery to a disposable HTTP recipient. The logs name the package,
+failing step and repeat. The install reports bind the resolved wheels to
+registry hashes. The candidate matrix and exact-version publication workflows
+remain available for the supported OS and Python versions and historical
+reproduction.
+
+The browser job uses a runner-local API. The monitor has a simulated site and
+an actual test HTTP receiver. The proof leaves live hosting, configured
+webhooks, cloud warehouses and model providers to their separately authorized
+checks.
+
 ## Public Contracts
 
 The following machine-readable shapes are treated as public 0.1 contracts:

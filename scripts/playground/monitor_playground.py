@@ -28,7 +28,7 @@ def _post_webhook(webhook_url: str, report: PlaygroundCheckReport) -> None:
         "failed_checks": failed,
     }
     with httpx.Client(timeout=10.0) as client:
-        client.post(webhook_url, json=payload)
+        client.post(webhook_url, json=payload).raise_for_status()
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -63,7 +63,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{status:4} {check.name}: {check.detail}")
 
     if args.webhook_url and not report.ok:
-        _post_webhook(args.webhook_url, report)
+        try:
+            _post_webhook(args.webhook_url, report)
+        except httpx.HTTPStatusError as exc:
+            print(f"Alert delivery failed (HTTP {exc.response.status_code})", file=sys.stderr)
+        except httpx.HTTPError as exc:
+            print(f"Alert delivery failed ({type(exc).__name__})", file=sys.stderr)
     return 0 if report.ok else 1
 
 

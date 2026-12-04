@@ -293,6 +293,12 @@ def run_smoke(*, dataforge: str = "dataforge") -> InstalledCliSmokeReport:
             cwd=workdir,
             steps=steps,
         )
+        benchmark = json.loads(bench_path.read_text(encoding="utf-8"))
+        (record,) = benchmark["records"]
+        (aggregate,) = benchmark["aggregates"]
+        observed = (record["seed"], record["tp"], record["fp"], record["fn"])
+        if observed != (0, 0, 2, 2) or aggregate["seeds_completed"] != 1:
+            raise RuntimeError(f"Benchmark report does not match the two missing cells: {observed}")
         final_sha256 = _sha256_file(csv_path)
         if final_sha256 != original_sha256:
             raise RuntimeError("Revert did not restore the original CSV bytes.")
