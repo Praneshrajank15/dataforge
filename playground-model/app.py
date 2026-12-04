@@ -71,8 +71,9 @@ TABLE_HEADERS = [
 ]
 SYSTEM_PROMPT = (
     "You are DataForge-0.5B. Given a CSV snippet, return JSON only. "
-    "Use either a list of repair objects or {'fixes': [...]} with keys row, "
-    "column, issue_type, old_value, new_value, confidence, reason. If no repair "
+    'Use either a list of repair objects or {"fixes": [...]} with keys row, '
+    "column, issue_type, old_value, new_value, confidence, reason. "
+    "Count data rows from 1 and use the exact CSV column name. If no repair "
     "is justified, return an empty list."
 )
 
@@ -151,12 +152,14 @@ def _extract_json_block(text: str) -> str | None:
     return text[start : end + 1]
 
 
-def parse_model_output(model_text: str) -> list[list[str]]:
+def parse_model_output(
+    model_text: str, *, source_rows: list[dict[str, str]] | None = None
+) -> list[list[str]]:
     """Normalize model output into stable table rows."""
     for payload in _json_candidates(model_text):
         raw_items: Any
         if isinstance(payload, dict):
-            raw_items = payload.get("fixes", payload.get("issues", []))
+            raw_items = payload.get("fixes", payload.get("issues"))
         else:
             raw_items = payload
         if not isinstance(raw_items, list):
@@ -164,20 +167,40 @@ def parse_model_output(model_text: str) -> list[list[str]]:
         rows: list[list[str]] = []
         for item in raw_items:
             if not isinstance(item, dict):
-                continue
+                break
+            row = str(item.get("row", ""))
+            column = item.get("column")
+            old = item.get("old_value", item.get("actual"))
+            new = item.get("new_value", item.get("expected"))
+            if (
+                not row.isascii()
+                or not row.isdecimal()
+                or not isinstance(column, str)
+                or not column.strip()
+                or not isinstance(old, (str, int, float))
+                or not isinstance(new, (str, int, float))
+            ):
+                break
+            if source_rows is not None:
+                if len(row) > len(str(MAX_ROWS)):
+                    break
+                index = int(row) - 1
+                if not 0 <= index < len(source_rows) or source_rows[index].get(column) != str(old):
+                    break
             rows.append(
                 _table_row(
                     status="proposed",
-                    row=str(item.get("row", "")),
-                    column=str(item.get("column", "")),
+                    row=row,
+                    column=column,
                     issue_type=str(item.get("issue_type", item.get("detector_id", ""))),
-                    old_value=str(item.get("old_value", item.get("actual", ""))),
-                    new_value=str(item.get("new_value", item.get("expected", ""))),
+                    old_value=str(old),
+                    new_value=str(new),
                     confidence=str(item.get("confidence", "")),
                     reason=str(item.get("reason", "")),
                 )
             )
-        return rows or [_table_row(status="ok", reason="The model returned no proposed fixes.")]
+        else:
+            return rows or [_table_row(status="ok", reason="The model returned no proposed fixes.")]
     preview = model_text.strip().replace("\n", " ")
     if len(preview) > 240:
         preview = preview[:237] + "..."
@@ -293,14 +316,14 @@ def _generate_model_text(csv_snippet: str) -> str:
 @spaces.GPU(duration=60)
 def detect_and_propose(csv_snippet: str) -> list[list[str]]:
     """Detect data-quality issues and propose fixes for a CSV snippet."""
-    ok, message, _rows = parse_csv_snippet(csv_snippet)
+    ok, message, source_rows = parse_csv_snippet(csv_snippet)
     if not ok:
         return [_table_row(status="error", reason=message)]
     try:
         model_text = _generate_model_text(csv_snippet)
     except Exception as exc:
         return [_table_row(status="error", reason=f"Model inference failed: {exc}")]
-    return parse_model_output(model_text)
+    return parse_model_output(model_text, source_rows=source_rows)
 
 
 def detect_and_propose_with_status(csv_snippet: str) -> tuple[list[list[str]], str]:
@@ -308,12 +331,21 @@ def detect_and_propose_with_status(csv_snippet: str) -> tuple[list[list[str]], s
     rows = detect_and_propose(csv_snippet)
     first_status = rows[0][0] if rows else "raw"
     if first_status == "error":
-        return rows, "Input rejected or inference failed. The verified playground path remains Profile -> Repair -> Verify -> Revert."
+        return (
+            rows,
+            "Input rejected or inference failed. The verified playground path remains Profile -> Repair -> Verify -> Revert.",
+        )
     if first_status == "raw":
-        return rows, "The checkpoint returned unstructured text. Treat this as research output, not a verified repair."
+        return (
+            rows,
+            "The checkpoint returned unstructured or incomplete output. No usable repair proposal was displayed.",
+        )
     if first_status == "ok":
         return rows, "The checkpoint proposed no fixes for this snippet."
-    return rows, f"Experimental checkpoint returned {len(rows)} proposed fix row(s). Verify repairs with the CLI or playground API before trusting them."
+    return (
+        rows,
+        f"Experimental checkpoint returned {len(rows)} proposed fix row(s). Verify repairs with the CLI or playground API before trusting them.",
+    )
 
 
 @spaces.GPU(duration=60)

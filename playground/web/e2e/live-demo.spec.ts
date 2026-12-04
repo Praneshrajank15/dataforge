@@ -72,7 +72,7 @@ test("Gradio displays the live checkpoint's result for a small synthetic table",
   await page.getByRole("textbox", { name: "CSV snippet" }).fill("id,amount\n1,100\n2,105\n3,1020");
   await page.getByRole("button", { name: "Detect + propose fixes" }).click();
   const result = page.getByText(
-    /Input rejected or inference failed|checkpoint returned unstructured text|checkpoint proposed no fixes|checkpoint returned \d+ proposed fix row/,
+    /Input rejected or inference failed|checkpoint returned unstructured|checkpoint proposed no fixes|checkpoint returned \d+ proposed fix row/,
   ).last();
   await expect(result).toBeVisible({ timeout: 125_000 });
   const status = await result.innerText();

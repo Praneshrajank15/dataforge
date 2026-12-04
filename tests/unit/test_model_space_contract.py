@@ -90,15 +90,26 @@ class TestModelSpaceContract:
         assert [row[0] for row in rows] == ["raw"]
         assert "unstructured" in status
 
-    def test_model_output_parser_returns_stable_json_rows(self) -> None:
+    def test_model_output_parser_returns_stable_json_rows(self, monkeypatch) -> None:
         app = _load_space_app()
 
-        rows = app.parse_model_output(
+        model_output = (
             '{"fixes":[{"row":3,"column":"amount","issue_type":"decimal_shift",'
             '"old_value":"1020","new_value":"102","confidence":0.91,'
             '"reason":"10x outlier"}]}'
         )
+        monkeypatch.setattr(app, "_generate_model_text", lambda _text: model_output)
+        csv_text = "id,amount\n1,100\n2,105\n3,1020"
+        rows, status = app.detect_and_propose_with_status(csv_text)
 
         assert rows == [
             ["proposed", "3", "amount", "decimal_shift", "1020", "102", "0.91", "10x outlier"]
         ]
+        assert "returned 1 proposed fix row" in status
+
+        stale, _ = app.detect_and_propose_with_status(csv_text.replace("1020", "102"))
+        assert [row[0] for row in stale] == ["raw"]
+        monkeypatch.setattr(app, "_generate_model_text", lambda _text: '{"fixes":[]}')
+        empty, empty_status = app.detect_and_propose_with_status(csv_text)
+        assert [row[0] for row in empty] == ["ok"]
+        assert "proposed no fixes" in empty_status
