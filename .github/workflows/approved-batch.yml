@@ -257,7 +257,7 @@ jobs:
           python-version: "3.12"
       - name: Check demo parser and remote transport with scripted responses
         run: |
-          python -m pip install -e . pytest gradio==6.20.0
+          python -m pip install -e '.[providers]' pytest gradio==6.20.0
           python -c 'import gradio'
           python -m pytest -o addopts='' -q \
             tests/unit/test_model_space_contract.py tests/unit/test_agent_remote_backend.py
