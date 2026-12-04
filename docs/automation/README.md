@@ -817,7 +817,7 @@ Two things a fire must get right when it does:
   aborts the session, so everything after the abort goes untested. See the gate note below.
 
 
-**14** scripts under `scripts/ci/` import only the standard library. The inventory is derived
+**15** scripts under `scripts/ci/` import only the standard library. The inventory is derived
 by `tests/unit/test_sandbox_measurement_floor.py`. The following check runs unattended without
 installing dependencies:
 

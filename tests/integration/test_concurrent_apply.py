@@ -13,11 +13,8 @@ reversible repair" while the quickstart repaired zero cells. Assert the outcome,
 What the code actually does, read before it was tested, because the plan for this file predicted
 something narrower and was wrong. There are TWO defenses, not one:
 
-1. ``source_path_lock`` (``dataforge/transactions/files.py``) takes an exclusive lock via
-   ``O_CREAT | O_EXCL``, waits up to ``timeout_seconds`` for a held lock, and steals one older than
-   ``stale_after_seconds``. So the loser of a race does not fail -- it WAITS. Mutual exclusion is
-   the property; clean failure is not, and a test asserting a non-zero exit for the loser would
-   have been asserting something the product deliberately does not do.
+1. ``source_path_lock`` holds an OS lock on a stable guard file. A contender waits for the
+   descriptor to close or times out. File age gives no authority to proceed.
 2. Inside the lock, ``apply_repair_transaction`` re-reads the file and refuses when
    ``current_bytes != source_bytes`` (``dataforge/engine/repair.py``). This is what actually
    prevents corruption: serialisation alone would let a second writer apply a patch computed
@@ -36,7 +33,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -81,8 +77,7 @@ def workspace(tmp_path: Path) -> Path:
 def _apply(workspace: Path, *, timeout: int = 90) -> subprocess.CompletedProcess[str]:
     """Run a real ``dataforge repair --apply`` in a separate PROCESS.
 
-    Processes, not threads: the lock is a lock FILE keyed on pid, so threads in one interpreter
-    would share the pid and could pass a test the product would fail in deployment.
+    A separate process exercises the coordination used by two CLI operators.
     """
     return subprocess.run(
         [
@@ -137,49 +132,29 @@ class TestTheLockPrimitive:
         with pytest.raises(RuntimeError, match="apply blew up"), source_path_lock(source):
             raise RuntimeError("apply blew up")
 
-        assert not lock_path_for(source).exists()
+        assert lock_path_for(source).is_file()
         with source_path_lock(source, timeout_seconds=0.2):
             pass
 
-    def test_a_stale_lock_is_reclaimed(self, tmp_path: Path) -> None:
-        """Recovery from abrupt termination, which is the reachable case.
-
-        A killed process cannot run its ``finally``, so the lock file outlives it. Recovery is by
-        age, and this exercises that path with a short staleness window rather than waiting the
-        production 300 seconds. Without it, one ``kill -9`` would make a table unrepairable until a
-        human deleted a hashed file under `.dataforge/locks/` that nothing tells them about.
-        """
+    def test_an_unheld_guard_file_can_be_reused(self, tmp_path: Path) -> None:
         source = tmp_path / "data.csv"
-        source.write_text("a\n1\n", encoding="utf-8")
+        source.write_bytes(b"a\n1\n")
         lock = lock_path_for(source)
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text("999999 abandoned-by-a-killed-process\n", encoding="utf-8")
-        # Backdate it rather than sleeping: the reclaim compares mtime age.
-        old = time.time() - 60
-        os.utime(lock, (old, old))
-
-        with source_path_lock(source, timeout_seconds=1.0, stale_after_seconds=1.0):
+        lock.parent.mkdir(parents=True)
+        lock.touch()
+        with source_path_lock(source, timeout_seconds=0.2):
             pass
+        assert lock.is_file()
 
-        assert not lock.exists()
-
-    def test_a_fresh_lock_is_not_reclaimed(self, tmp_path: Path) -> None:
-        """Non-vacuity for the test above: reclaim must not defeat mutual exclusion.
-
-        Without this, ``stale_after_seconds=0`` would satisfy the reclaim test while making the
-        lock useless -- coverage bought by removing the guarantee.
-        """
+    def test_an_aged_guard_cannot_displace_a_live_writer(self, tmp_path: Path) -> None:
         source = tmp_path / "data.csv"
-        source.write_text("a\n1\n", encoding="utf-8")
+        source.write_bytes(b"a\n1\n")
         lock = lock_path_for(source)
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text("999999 just-now\n", encoding="utf-8")
-
-        with (
-            pytest.raises(SourceLockError),
-            source_path_lock(source, timeout_seconds=0.2, stale_after_seconds=300.0),
-        ):
-            pytest.fail("reclaimed a lock that was not stale")  # pragma: no cover
+        lock.parent.mkdir(parents=True)
+        lock.touch()
+        os.utime(lock, (1, 1))
+        with source_path_lock(source), pytest.raises(SourceLockError, match="Timed out"):
+            _acquire_and_release(source)
 
 
 class TestConcurrentApplyToOneSource:
@@ -313,7 +288,7 @@ class TestConcurrentApplyToOneSource:
         with ThreadPoolExecutor(max_workers=2) as pool:
             [f.result() for f in [pool.submit(_apply, workspace) for _ in range(2)]]
 
-        assert not lock_path_for(workspace / SOURCE_NAME).exists()
+        _acquire_and_release(workspace / SOURCE_NAME)
 
 
 class TestApplyRewritesEveryLineEnding:

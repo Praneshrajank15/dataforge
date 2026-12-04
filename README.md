@@ -62,6 +62,10 @@ approval directory private to the operator. It contains the reviewed values and
 CSV recovery bytes. This is a local authority boundary. Processes with the same
 filesystem access can change the approval record. Reuse one approval directory
 for a target. Stop external writers while applying or undoing a CSV batch.
+Run one DataForge version per writable target and stop older writers before
+upgrading. The candidate uses an operating-system lock on a stable guard file
+under `.dataforge/locks` on local filesystems. A guard file can remain after use.
+Leave it in place so successive operators lock the same file.
 
 When a reviewed value is stale, the command reports the conflict without
 writing any edit. Review the new state before approving again. Use a new

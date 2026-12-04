@@ -35,6 +35,7 @@ def required_jobs() -> dict[str, tuple[str, ...]]:
                 "Resolve candidate packages by name and check receivers",
                 "Run the installed deterministic CLI",
                 "Run the installed deterministic MCP tool",
+                "Check CSV state after terminating the writer",
                 "Retain candidate installation evidence",
             )
             if os == "ubuntu-latest":
@@ -55,6 +56,7 @@ def required_jobs() -> dict[str, tuple[str, ...]]:
             if not suffix:
                 steps += (
                     "Check CSV access after apply and undo",
+                    "Check CSV state after terminating the writer",
                     "Verify the delivered attestation with an independent Python process",
                     "Read the private measurement report",
                     "Check warehouse dry-run and write refusal without credentials",

@@ -88,7 +88,7 @@ jobs:
               --report "install-evidence/$package.json" $package
             & $interpreter -m pip check
             & $interpreter -I scripts/ci/installed_approved_batch.py candidate $package `
-              "install-evidence/$package.json" "install-evidence/candidate-sha256.txt"
+              "install-evidence/$package.json" "install-evidence/candidate-sha256.txt" --full-process
             if ($package -eq 'dataforge-07-dbt') {
               & $interpreter -I scripts/ci/installed_dbt_binding.py
             }
@@ -124,6 +124,13 @@ jobs:
         run: |
           command -v setfacl || sudo apt-get install -y acl
           "$RUNNER_TEMP/installed-dataforge-07/bin/python" -I scripts/ci/check_csv_access.py --acl
+
+      - name: Check CSV state after terminating the writer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $interpreter = Join-Path $env:RUNNER_TEMP ($IsWindows ? 'installed-dataforge-07/Scripts/python.exe' : 'installed-dataforge-07/bin/python')
+          & $interpreter -I scripts/ci/installed_csv_recovery.py
 
       - name: Retain candidate installation evidence
         if: always()
@@ -239,6 +246,9 @@ jobs:
         run: |
           command -v setfacl || sudo apt-get install -y acl
           "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/check_csv_access.py --acl
+      - name: Check CSV state after terminating the writer
+        if: ${{ !cancelled() && matrix.package == 'dataforge-07' }}
+        run: '"$RUNNER_TEMP/installed/bin/python" -I scripts/ci/installed_csv_recovery.py'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

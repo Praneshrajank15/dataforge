@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import stat
@@ -9,8 +10,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
-from datetime import UTC, datetime
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -107,9 +107,20 @@ def atomic_write_bytes(path: Path, payload: bytes) -> None:
 
 
 def lock_path_for(source_path: Path) -> Path:
-    """Return the filesystem lock path for a source file."""
+    """Return the stable guard file for a source path."""
     digest = hashlib.sha256(str(source_path.resolve()).encode("utf-8")).hexdigest()[:24]
-    return source_path.resolve().parent / ".dataforge" / "locks" / f"{digest}.lock"
+    return source_path.resolve().parent / ".dataforge" / "locks" / f"{digest}.v2"
+
+
+def _acquire_file_lock(fd: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 @contextmanager
@@ -117,40 +128,33 @@ def source_path_lock(
     source_path: Path,
     *,
     timeout_seconds: float = 5.0,
-    stale_after_seconds: float = 300.0,
 ) -> Iterator[None]:
-    """Acquire an exclusive lock for a source path using an atomic lock file."""
+    """Hold the OS lock until its descriptor closes, including on process exit."""
     lock_path = lock_path_for(source_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout_seconds
-    while True:
-        try:
-            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            try:
-                payload = f"{os.getpid()} {datetime.now(UTC).isoformat()}\n".encode()
-                os.write(fd, payload)
-            finally:
-                os.close(fd)
-            break
-        except FileExistsError as exc:
-            try:
-                age = time.time() - lock_path.stat().st_mtime
-            except OSError:
-                age = 0.0
-            if age > stale_after_seconds:
-                try:
-                    lock_path.unlink()
-                    continue
-                except OSError:
-                    pass
-            if time.monotonic() >= deadline:
-                raise SourceLockError(
-                    f"Timed out waiting for DataForge source lock: {source_path.resolve()}"
-                ) from exc
-            time.sleep(0.05)
-
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
+        while True:
+            try:
+                _acquire_file_lock(fd)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise SourceLockError(
+                        f"Timed out waiting for DataForge source lock: {source_path.resolve()}"
+                    ) from exc
+                time.sleep(min(0.05, remaining))
+        legacy = lock_path.with_suffix(".lock")
+        if legacy.exists():
+            raise SourceLockError(
+                f"An older DataForge lock exists at {legacy}. Stop older writers and verify "
+                "that no process holds this target before an operator clears its legacy lock."
+            )
         yield
     finally:
-        with suppress(FileNotFoundError):
-            lock_path.unlink()
+        # Keep the same inode for waiting and future processes.
+        os.close(fd)

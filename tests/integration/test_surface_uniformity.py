@@ -224,17 +224,8 @@ _WRITE_PRIMITIVE_REGISTRY: tuple[WritePrimitive, ...] = (
         "scratch",
         "Serializes the relation into a temporary CSV for dry-run verification.",
     ),
-    WritePrimitive("dataforge:transactions/files.py", "unlink", "metadata", "Lock-file release."),
     WritePrimitive(
-        "dataforge:transactions/files.py",
-        "os_write",
-        "metadata",
-        "Writes pid+timestamp into the exclusive lock file. The lock serialises concurrent "
-        "writes to one source, so this write protects user data rather than touching it. "
-        "Serialisation alone is not safety -- what prevents corruption is the byte comparison "
-        "inside the lock in engine/repair.py, which refuses a patch computed against bytes that "
-        "no longer exist. Both are tested in tests/integration/test_concurrent_apply.py; until "
-        "2026-08-26 this sentence was the only evidence for either.",
+        "dataforge:transactions/files.py", "unlink", "metadata", "Temporary replacement cleanup."
     ),
     WritePrimitive(
         "dataforge:stores/duckdb.py", "open_write", "metadata", "Table-store snapshot write."

@@ -603,14 +603,12 @@ def source_path_lock(
     source_path: Path,
     *,
     timeout_seconds: float = 5.0,
-    stale_after_seconds: float = 300.0,
 ) -> Iterator[None]:
-    """Acquire an exclusive lock for a source path using an atomic lock file."""
+    """Acquire the local filesystem lock for this source."""
     try:
         with transaction_source_path_lock(
             source_path,
             timeout_seconds=timeout_seconds,
-            stale_after_seconds=stale_after_seconds,
         ):
             yield
     except SourceLockError as exc:

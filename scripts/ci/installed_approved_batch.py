@@ -434,16 +434,14 @@ def check_invoice_receiver(tmp, *, legacy=False):
         print("DuckDB receiver: protected invoice 6 remains in the independent review queue")
 
 
-def interrupt_duckdb(digest, state, position):
+def interrupt_duckdb(digest, state, position, *, through_cli=False):
     code = """
 import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
 import duckdb
-from dataforge.approved_batch import execute_approved_batch
-
-digest, root, position = sys.argv[1:]
+digest, root, position, entry = sys.argv[1:]
 real_connect = duckdb.connect
 
 class CommitBoundary:
@@ -462,21 +460,34 @@ class CommitBoundary:
             return self.connection.execute(query)
         return self.connection.execute(query, parameters)
 
-# Exercise the store directly so the process interruption tests DuckDB's
-# transaction rather than the lifetime of DataForge's filesystem lock.
-from dataforge.approved_batch import _read_record, _record_path
-from dataforge.stores.approved_duckdb import apply_approved_duckdb
-batch, _ = _read_record(_record_path(Path(root), digest), digest)
 with patch.object(duckdb, "connect", CommitBoundary):
-    apply_approved_duckdb(batch.target, batch.relation, batch.edits, digest)
+    if entry == "cli":
+        from dataforge.cli import app
+        app(["apply-batch", digest, "--state-root", root])
+    else:
+        from dataforge.approved_batch import _read_record, _record_path
+        from dataforge.stores.approved_duckdb import apply_approved_duckdb
+        batch, _ = _read_record(_record_path(Path(root), digest), digest)
+        apply_approved_duckdb(batch.target, batch.relation, batch.edits, digest)
 """
     interrupted = subprocess.run(
-        [sys.executable, "-I", "-c", code, digest, str(state), position], timeout=45, check=False
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            code,
+            digest,
+            str(state),
+            position,
+            "cli" if through_cli else "store",
+        ],
+        timeout=45,
+        check=False,
     )
     assert interrupted.returncode == 80
 
 
-def check_dbt(tmp):
+def check_dbt(tmp, *, through_cli=False):
     import duckdb
 
     target, state = tmp / "state.duckdb", tmp / "owner"
@@ -536,14 +547,17 @@ def check_dbt(tmp):
             ]
     with duckdb.connect(str(target)) as connection:
         connection.execute("UPDATE invoices SET amount=40 WHERE id='B'")
-    interrupt_duckdb(digest, state, "before")
+    interrupt_duckdb(digest, state, "before", through_cli=through_cli)
     with duckdb.connect(str(target)) as connection:
         assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
             (100,),
             (40,),
             (1000,),
         ]
-    interrupt_duckdb(digest, state, "after")
+        assert not connection.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = '__dataforge'"
+        ).fetchall()
+    interrupt_duckdb(digest, state, "after", through_cli=through_cli)
     command("dataforge-dbt", *args, response="already_applied")
     with duckdb.connect(str(target), read_only=True) as connection:
         assert connection.execute("SELECT amount FROM invoices ORDER BY id").fetchall() == [
@@ -554,6 +568,9 @@ def check_dbt(tmp):
         assert connection.execute("SELECT id FROM invoices WHERE amount>=1000").fetchall() == [
             ("C",)
         ]
+        assert connection.execute(
+            'SELECT batch_id, applied FROM "__dataforge"."approved_batches_v1"'
+        ).fetchall() == [(digest, True)]
     with duckdb.connect(str(target)) as connection:
         connection.execute("UPDATE invoices SET amount=55 WHERE id='B'")
         connection.execute("UPDATE invoices SET amount=1001 WHERE id='C'")
@@ -670,7 +687,8 @@ def main():
             asyncio.run(check_published_mcp(tmp))
             check_invoice_receiver(tmp, legacy=True)
         return
-    package, report, sums = args
+    package, report, sums, *options = args
+    assert options in ([], ["--full-process"])
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
     versions = {name: checkout_version(name) for name in {package, "dataforge-07"}}
     verify_install(report, hashes, versions)
@@ -685,7 +703,7 @@ def main():
             elif package == "dataforge-07-mcp":
                 asyncio.run(check_mcp(tmp))
             else:
-                check_dbt(tmp)
+                check_dbt(tmp, through_cli=bool(options))
                 check_invoice_receiver(tmp)
         finally:
             os.chdir(original_directory)

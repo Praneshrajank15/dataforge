@@ -456,7 +456,7 @@ def test_apply_failure_restores_original_bytes(
     assert csv_path.read_bytes() == source_bytes
 
 
-def test_source_path_lock_times_out_and_recovers_stale_lock(tmp_path: Path) -> None:
+def test_source_path_lock_times_out_and_reuses_an_unheld_guard(tmp_path: Path) -> None:
     csv_path = tmp_path / "amounts.csv"
     _write_repairable_csv(csv_path)
 
@@ -467,17 +467,9 @@ def test_source_path_lock_times_out_and_recovers_stale_lock(tmp_path: Path) -> N
     ):
         pass
 
-    lock_path = _lock_path_for(csv_path)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path.write_text("stale", encoding="utf-8")
-    old_time = 1
-    lock_path.touch()
-    import os
-
-    os.utime(lock_path, (old_time, old_time))
-
-    with source_path_lock(csv_path, stale_after_seconds=0.0):
-        assert True
+    assert _lock_path_for(csv_path).is_file()
+    with source_path_lock(csv_path, timeout_seconds=0.01):
+        pass
 
 
 def test_propose_repairs_records_missing_and_empty_repairers(

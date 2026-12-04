@@ -40,6 +40,7 @@ _DOC = _REPO / "docs" / "automation" / "README.md"
 _UNSAFE_UNATTENDED = {
     "check_csv_access.py": "exercises an installed CLI and requires a Linux filesystem",
     "installed_csv_delivery.py": "opens artifacts produced by an installed CLI",
+    "installed_csv_recovery.py": "terminates a disposable installed CLI subprocess",
     "journey_inventory.py": "requires a hosted Git checkout and writes an inventory",
     "monitor_delivery.py": "starts a test HTTP receiver and runs the installed monitor",
     "run_journeys.py": "dispatches a hosted workflow using an authorized GitHub CLI",
