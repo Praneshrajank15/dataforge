@@ -249,6 +249,7 @@ line-ending = "auto"
 
 [tool.mypy]
 strict = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR/packages/dataforge-evals"
 python_version = "3.11"
 warn_unused_configs = true
 warn_redundant_casts = true

@@ -94,7 +94,11 @@ def classify(name, mode):
         role = "symlink"
     elif root in {"documentation", "archive"}:
         role = "historical material"
-    elif root == "docs" or ext in {".md", ".rst", ".pdf", ".docx"} or p.name == "LICENSE":
+    elif (
+        root == "docs"
+        or ext in {".md", ".rst", ".pdf", ".docx"}
+        or p.name in {"LICENSE", "llms.txt"}
+    ):
         role = "documentation"
     elif root in {".agents", ".cursor", ".github_templates"}:
         role = "maintainer tooling"
@@ -104,7 +108,7 @@ def classify(name, mode):
         role = "test or test support"
     elif "fixtures" in p.parts or root in {"data", "constitutions"}:
         role = "input data or rules"
-    elif root in {"benchmark_results", "logs"} or name.startswith("eval/results/"):
+    elif root in {"benchmark_results", "logs", ".dataforge"} or name.startswith("eval/results/"):
         role = "stored output"
     elif root == "scripts":
         role = "engineering script or support"
@@ -112,7 +116,12 @@ def classify(name, mode):
         role = "specification or evaluation asset"
     elif p.name in {"Makefile", "MANIFEST.in"} or p.name.startswith("Dockerfile"):
         role = "build or distribution"
-    elif ext in {".toml", ".json", ".lock", ".yml", ".yaml", ".in"} or root == "requirements":
+    elif (
+        ext in {".toml", ".json", ".lock", ".yml", ".yaml", ".in"}
+        or p.name.endswith("ignore")
+        or p.name in {"requirements.txt", ".env.example", "_headers"}
+        or "requirements" in p.parts
+    ):
         role = "configuration or structured input"
     elif ext in LANGUAGES and root in {
         "dataforge",

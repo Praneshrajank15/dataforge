@@ -38,6 +38,11 @@ _DOC = _REPO / "docs" / "automation" / "README.md"
 #: reason. Derived membership answers "does this need installs"; it cannot answer "is this
 #: safe to run unattended", which is a judgement about side effects.
 _UNSAFE_UNATTENDED = {
+    "check_csv_access.py": "exercises an installed CLI and requires a Linux filesystem",
+    "installed_csv_delivery.py": "opens artifacts produced by an installed CLI",
+    "journey_inventory.py": "requires a hosted Git checkout and writes an inventory",
+    "monitor_delivery.py": "starts a test HTTP receiver and runs the installed monitor",
+    "run_journeys.py": "dispatches a hosted workflow using an authorized GitHub CLI",
     "mutate_adversarial_corpus.py": "rewrites the adversarial corpus",
     "mutate_autoapply_guards.py": "mutates product source in place",
     "mutate_domain_vocabulary.py": "rewrites the generated vocabulary",
@@ -151,7 +156,7 @@ class TestTheStatedCountMatchesTheDerivedSet:
         derived = _stdlib_only_scripts()
         text = _DOC.read_text(encoding="utf-8")
         match = re.search(
-            r"\*\*(\w+)\*\* scripts under `scripts/ci/` import only the standard library",
+            r"\*\*(\d+)\*\* scripts under `scripts/ci/` import only the standard library",
             text,
         )
         if match is None:
@@ -160,25 +165,7 @@ class TestTheStatedCountMatchesTheDerivedSet:
                 "in the expected form. Restore it or update this test -- the count is the "
                 "part that rots."
             )
-        words = {
-            "one": 1,
-            "two": 2,
-            "three": 3,
-            "four": 4,
-            "five": 5,
-            "six": 6,
-            "seven": 7,
-            "eight": 8,
-            "nine": 9,
-            "ten": 10,
-            "eleven": 11,
-            "twelve": 12,
-        }
-        stated_word = match.group(1).lower()
-        stated = words.get(stated_word)
-        assert stated is not None, (
-            f"could not read {match.group(1)!r} as a number; extend the mapping in this test"
-        )
+        stated = int(match.group(1))
         assert stated == len(derived), (
             f"the document says {stated} stdlib-only scripts under scripts/ci/, but "
             f"{len(derived)} were derived: {sorted(derived)}. Update the document."

@@ -13,6 +13,10 @@ import tempfile
 import textwrap
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from dataforge_evals.agents.base import AgentRunResult, AgentTaskInput
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +142,7 @@ def _smoke_evals(workdir: Path, steps: list[SmokeStep]) -> None:
     )
 
 
-def _check_eval_report(report: dict, markdown: str) -> None:
+def _check_eval_report(report: dict[str, Any], markdown: str) -> None:
     (record,) = report["records"]
     (aggregate,) = report["aggregates"]
     assert record["status"] == "ok" and record["f1"] == 1.0
@@ -155,7 +159,7 @@ class IntermittentEvalAgent:
     def __init__(self, attempt: Path) -> None:
         self.attempt = attempt
 
-    def run(self, task):
+    def run(self, task: AgentTaskInput) -> AgentRunResult:
         from dataforge_evals.agents.mock import MockAgent
         from dataforge_evals.agents.provider_base import ProviderError
 
