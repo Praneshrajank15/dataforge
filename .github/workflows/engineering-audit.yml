@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Measure artifacts, or also run the pinned Python test suite
+        description: Inspect the dispatch revision or compare the historical pinned revisions
         type: choice
-        options: [inventory, full]
+        options: [inventory, full, current]
         default: inventory
         required: true
 
@@ -19,7 +19,28 @@ permissions:
   contents: read
 
 jobs:
+  current:
+    if: inputs.mode == 'current'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify inventory accounting on a disposable tree
+        run: python -I scripts/ci/journey_inventory.py --self-test
+      - name: Inventory this exact revision and reconcile against the Git index
+        run: python -I scripts/ci/journey_inventory.py --revision "$GITHUB_SHA" --output inventory
+      - uses: actions/upload-artifact@v4
+        with:
+          name: current-tree-inventory
+          path: inventory/
+          if-no-files-found: error
   measure:
+    if: inputs.mode != 'current'
     strategy:
       fail-fast: false
       matrix:
