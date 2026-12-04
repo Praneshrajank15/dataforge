@@ -17,11 +17,14 @@ from urllib.request import urlopen
 
 CORE = "dataforge-07"
 PACKAGES = (CORE, "dataforge-07-mcp", "dataforge-07-dbt")
+LIBRARIES = ("dataforge-07-evals", "dataforge-07-agent-patterns")
 REGISTRIES = {"pypi": "pypi.org", "testpypi": "test.pypi.org"}
 PROJECT_FILES = {
     CORE: "pyproject.toml",
     "dataforge-07-mcp": "dataforge-mcp/pyproject.toml",
     "dataforge-07-dbt": "packages/dataforge-dbt/pyproject.toml",
+    "dataforge-07-evals": "packages/dataforge-evals/pyproject.toml",
+    "dataforge-07-agent-patterns": "packages/dataforge-agent-patterns/pyproject.toml",
 }
 
 
@@ -65,7 +68,8 @@ def _verify(
     python = Path(sys.executable)
     scripts = Path(__file__).resolve().parent
     evidence.mkdir(parents=True, exist_ok=True)
-    names = (CORE,) if package == CORE else (CORE, package)
+    writer = package in PACKAGES
+    names = (CORE, package) if writer and package != CORE else (package,)
     root = scripts.parents[1]
     versions = {
         name: tomllib.loads((root / PROJECT_FILES[name]).read_text(encoding="utf-8"))["project"][
@@ -84,22 +88,22 @@ def _verify(
         requirements = [f"{package}=={versions[package]}"]
     else:
         requirements = [f"{name} @ {url}#sha256={digest}" for name, (url, digest) in wheels.items()]
-    subprocess.run(
-        [
-            str(python),
-            "-m",
-            "pip",
-            "--isolated",
-            "install",
-            "--no-cache-dir",
-            "--index-url",
-            "https://pypi.org/simple/",
-            "--report",
-            str(report),
-            *requirements,
-        ],
-        check=True,
-    )
+    install_command = [
+        str(python),
+        "-m",
+        "pip",
+        "--isolated",
+        "install",
+        "--no-cache-dir",
+        "--index-url",
+        "https://pypi.org/simple/",
+        "--report",
+        str(report),
+        *requirements,
+    ]
+    started = time.monotonic()
+    subprocess.run(install_command, check=True)
+    install_seconds = time.monotonic() - started
     subprocess.run([str(python), "-m", "pip", "check"], check=True)
     installed = {}
     for entry in json.loads(report.read_text(encoding="utf-8"))["install"]:
@@ -116,21 +120,22 @@ def _verify(
 
     with tempfile.TemporaryDirectory() as directory:
         cwd = Path(directory)
-        hashes = cwd / "installed-wheels.txt"
-        hashes.write_text("\n".join(installed.values()) + "\n", encoding="utf-8")
-        subprocess.run(
-            [
-                str(python),
-                "-I",
-                str(scripts / "installed_approved_batch.py"),
-                "candidate",
-                package,
-                str(report),
-                str(hashes),
-            ],
-            cwd=cwd,
-            check=True,
-        )
+        if writer:
+            hashes = cwd / "installed-wheels.txt"
+            hashes.write_text("\n".join(installed.values()) + "\n", encoding="utf-8")
+            subprocess.run(
+                [
+                    str(python),
+                    "-I",
+                    str(scripts / "installed_approved_batch.py"),
+                    "candidate",
+                    package,
+                    str(report),
+                    str(hashes),
+                ],
+                cwd=cwd,
+                check=True,
+            )
         if package == "dataforge-07-dbt":
             subprocess.run(
                 [str(python), "-I", str(scripts / "installed_dbt_binding.py")],
@@ -166,11 +171,17 @@ def _verify(
         "package": package.replace("-", "_"),
         "version": versions[package],
         "wheel_sha256": installed[package],
-        "core_version": versions[CORE],
-        "core_wheel_sha256": installed[CORE],
-        "approved_batch_smoke": True,
         "install_method": "unpinned" if unpinned else "by_name" if by_name else "exact_registry_url",
     }
+    if writer:
+        payload["registry_release"].update(
+            core_version=versions[CORE],
+            core_wheel_sha256=installed[CORE],
+            approved_batch_smoke=True,
+        )
+    if unpinned:
+        payload["install_command"] = install_command
+        payload["install_seconds"] = round(install_seconds, 3)
     if package == "dataforge-07-dbt":
         payload["registry_release"]["relation_binding_and_revert_smoke"] = True
     log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -179,7 +190,7 @@ def _verify(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", choices=REGISTRIES)
-    parser.add_argument("package", choices=PACKAGES)
+    parser.add_argument("package", choices=(*PACKAGES, *LIBRARIES))
     parser.add_argument("--output-dir", required=True, type=Path)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--by-name", action="store_true", help="Resolve an exact version on PyPI.")
@@ -190,6 +201,8 @@ def main() -> None:
     args = parser.parse_args()
     if (args.by_name or args.unpinned) and args.index != "pypi":
         parser.error("Name-based resolution requires the production PyPI index.")
+    if args.package in LIBRARIES and not args.unpinned:
+        parser.error("The ancillary packages support only the unpinned proof.")
     _verify(
         args.index,
         args.package,

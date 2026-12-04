@@ -151,7 +151,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [dataforge-07, dataforge-07-mcp, dataforge-07-dbt]
+        package: [dataforge-07, dataforge-07-mcp, dataforge-07-dbt, dataforge-07-evals, dataforge-07-agent-patterns]
         repeat: [1, 2]
     steps:
       - uses: actions/checkout@v4
@@ -173,3 +173,14 @@ jobs:
           name: registry-${{ matrix.package }}-${{ matrix.repeat }}
           path: ${{ runner.temp }}/journey-evidence/
           if-no-files-found: ignore
+
+  handoff:
+    if: ${{ inputs.journey_proof }}
+    name: Browser / repeat ${{ matrix.repeat }}
+    strategy:
+      fail-fast: false
+      matrix:
+        repeat: [1, 2]
+    uses: ./.github/workflows/approval-handoff.yml
+    with:
+      repeat: ${{ matrix.repeat }}

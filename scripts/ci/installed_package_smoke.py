@@ -116,8 +116,35 @@ def _smoke_evals(workdir: Path, steps: list[SmokeStep]) -> None:
         cwd=workdir,
         steps=steps,
     )
-    if not report_json.is_file():
-        raise RuntimeError("dataforge-evals did not write the JSON smoke report.")
+    report = json.loads(report_json.read_text(encoding="utf-8"))
+    markdown = report_md.read_text(encoding="utf-8")
+    _check_eval_report(report, markdown)
+    report["aggregates"][0]["trials_completed"] = 0
+    try:
+        _check_eval_report(report, markdown)
+    except AssertionError:
+        print("Evaluation report control: incorrect completed count rejected")
+    else:
+        raise AssertionError("Evaluation report check accepted an incorrect completed count")
+    steps.append(
+        SmokeStep(
+            name="evals_report_readback",
+            command=[],
+            returncode=0,
+            stdout_tail="One successful synthetic trial and F1 1.0 in both outputs.",
+            stderr_tail="",
+        )
+    )
+
+
+def _check_eval_report(report: dict, markdown: str) -> None:
+    (record,) = report["records"]
+    (aggregate,) = report["aggregates"]
+    assert record["status"] == "ok" and record["f1"] == 1.0
+    assert aggregate["trials_completed"] == aggregate["trials_requested"] == 1
+    assert aggregate["f1_mean"] == record["f1"]
+    rendered = next(line for line in markdown.splitlines() if line.startswith("| mock "))
+    assert "1/1" in rendered and "1.0000" in rendered
 
 
 def _smoke_dbt(workdir: Path, steps: list[SmokeStep]) -> None:
@@ -150,7 +177,9 @@ def _smoke_dbt(workdir: Path, steps: list[SmokeStep]) -> None:
 def _smoke_agent_patterns(workdir: Path, steps: list[SmokeStep]) -> None:
     """Smoke an installed dataforge-agent-patterns package."""
     code = textwrap.dedent(
-        """
+        r"""
+        from pathlib import Path
+
         from dataforge_agent_patterns import (
             ConstitutionalFilter,
             ConstitutionalRule,
@@ -164,20 +193,24 @@ def _smoke_agent_patterns(workdir: Path, steps: list[SmokeStep]) -> None:
         )
         verdict = ConstitutionalFilter([rule]).evaluate("delete")
         assert verdict.allowed is False
-        state = []
+        state = Path("receiver.txt")
+        state.write_bytes(b"protected\n")
         tx = ReversibleTransaction()
 
         @tx.wrap("append")
         def append_item(value):
-            state.append(value)
-            return value, lambda: state.pop()
+            original = state.read_bytes()
+            state.write_bytes(original + value)
+            return value, lambda: state.write_bytes(original)
 
-        assert append_item("x") == "x"
+        assert append_item(b"new\n") == b"new\n"
+        assert state.read_bytes() == b"protected\nnew\n"
         tx.rollback_last()
-        assert state == []
+        assert state.read_bytes() == b"protected\n"
         """
     )
     _run("agent_patterns_import_contract", [sys.executable, "-c", code], cwd=workdir, steps=steps)
+    assert (workdir / "receiver.txt").read_bytes() == b"protected\n"
 
 
 async def _mcp_profile_smoke(workdir: Path) -> None:

@@ -1,6 +1,11 @@
 name: Approval handoff and native comparison
 
 on:
+  workflow_call:
+    inputs:
+      repeat:
+        type: number
+        required: true
   push:
     branches: ["codex/dataforge-write-safety"]
   pull_request:
@@ -16,11 +21,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: approval-handoff-${{ github.ref }}
+  group: approval-handoff-${{ github.ref }}-${{ inputs.repeat || 'standalone' }}
   cancel-in-progress: true
 
 jobs:
   handoff:
+    name: Browser approval handoff / repeat ${{ inputs.repeat || 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -34,9 +40,15 @@ jobs:
           cache: npm
           cache-dependency-path: playground/web/package-lock.json
       - name: Install the published CLI and check the API contract
+        env:
+          USE_CURRENT_CLI: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           python -m venv "$RUNNER_TEMP/approved-cli"
-          "$RUNNER_TEMP/approved-cli/bin/python" -m pip install 'dataforge_07==0.1.1'
+          package='dataforge_07==0.1.1'
+          if [[ "$USE_CURRENT_CLI" == 'true' ]]; then package='dataforge_07'; fi
+          "$RUNNER_TEMP/approved-cli/bin/python" -m pip --isolated install --no-cache-dir \
+            --report "$RUNNER_TEMP/handoff-install.json" "$package"
+          "$RUNNER_TEMP/approved-cli/bin/dataforge" --version
           echo "DATAFORGE_HANDOFF_CLI=$RUNNER_TEMP/approved-cli/bin/dataforge" >> "$GITHUB_ENV"
           python -m pip install -e '.[dev]' -r playground/api/requirements.txt
           python -m pytest -o addopts='' tests/integration/test_playground_smoke.py \
@@ -58,16 +70,19 @@ jobs:
             sleep 1
           done
           curl -fsS "$DATAFORGE_HANDOFF_API/api/health" > /dev/null
-          npx playwright test e2e/playground.spec.ts --project chromium --project mobile --workers 1 \
+          npx playwright test e2e/playground.spec.ts --project chromium --project mobile --workers 1 --retries 0 \
             -g 'guardrail (downloads|verifies)'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: approval-handoff-browser
-          path: playground/web/playwright-report/
+          name: approval-handoff-browser-${{ inputs.repeat || 1 }}
+          path: |
+            playground/web/playwright-report/
+            ${{ runner.temp }}/handoff-install.json
           if-no-files-found: ignore
 
   comparison:
+    if: ${{ !inputs.repeat }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
