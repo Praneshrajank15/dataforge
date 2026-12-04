@@ -49,7 +49,7 @@ from typing import Protocol
 
 from pydantic import ValidationError
 
-from dataforge.agent.providers import Message
+from dataforge.agent.messages import Message
 from dataforge.agent.tool_actions import Action, parse_action
 
 __all__ = [
@@ -508,8 +508,17 @@ def _build_hosted_policy(*, model: str | None, temperature: float, provider: str
     import asyncio
     import os
 
-    from dataforge.agent.providers import complete as async_complete
-    from dataforge.agent.providers import get_provider_name
+    try:
+        from dataforge.agent.providers import complete as async_complete
+        from dataforge.agent.providers import get_provider_name
+    except ModuleNotFoundError as exc:
+        if exc.name != "tenacity":
+            raise
+        raise PolicyUnavailableError(
+            "The hosted policy requires the providers extra. "
+            "Install it with python -m pip install 'dataforge_07[providers]', "
+            "or use --policy deterministic."
+        ) from exc
 
     effective = (provider or get_provider_name()).strip().lower()
     if effective not in _PROVIDER_KEY_ENV:

@@ -28,27 +28,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Literal, TypedDict
 
 import httpx
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from dataforge.agent.messages import Message as Message
 from dataforge.spend import SpendMeter, meter_from_env
-
-# ── Message type ──────────────────────────────────────────────────────────
-
-
-class Message(TypedDict):
-    """A single chat message.
-
-    Args:
-        role: The speaker role — ``"system"``, ``"user"``, or ``"assistant"``.
-        content: The text content of the message.
-    """
-
-    role: Literal["system", "user", "assistant"]
-    content: str
-
 
 # ── Exceptions ────────────────────────────────────────────────────────────
 

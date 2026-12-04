@@ -289,6 +289,13 @@
       "tests/regression/test_env.py"
     ]
   },
+  "dataforge/agent/messages.py": {
+    "direct_tests": [
+      "tests/unit/test_providers.py",
+      "tests/unit/test_agent_policy.py",
+      "tests/unit/test_agent_remote_backend.py"
+    ]
+  },
   "dataforge/agent/providers.py": {
     "direct_tests": [
       "tests/unit/test_providers.py"

@@ -28,7 +28,7 @@ import os
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from dataforge.agent.providers import Message
+from dataforge.agent.messages import Message
 
 __all__ = [
     "RemoteBackendUnavailableError",
