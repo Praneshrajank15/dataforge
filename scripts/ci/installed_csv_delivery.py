@@ -84,7 +84,7 @@ def check_warehouse_boundary(workspace: Path) -> None:
         report = json.loads(cli(workspace, "repair", target, "--dry-run", "--json"))
         plan = report["patch_plan"]
         assert (plan["backend"], plan["relation"]) == (backend, "example.invoices")
-        assert plan["rows_scanned"] == 0 and plan["operations"] == []
+        assert plan["cost_estimate"]["rows_scanned"] == 0 and plan["operations"] == []
         assert plan["apply_supported"] is False and report["apply_receipt"] is None
         assert plan["audit_metadata"]["adapter_status"] == "dry_run_only"
         cli(

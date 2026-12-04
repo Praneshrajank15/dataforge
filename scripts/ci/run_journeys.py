@@ -86,8 +86,8 @@ def main() -> int:
     for job in summary["jobs"]:
         print(f"{job['conclusion'] or job['status']:12s} {job['name']}")
         for step in job["steps"]:
-            if step["conclusion"] in {"failure", "cancelled"}:
-                print(f"             {step['conclusion']}  {step['name']}")
+            if not step["name"].startswith(("Set up", "Post ", "Complete job", "Run actions/")):
+                print(f"  {step['conclusion'] or step['status']:12s} {step['name']}")
     return int(watched.returncode != 0 or summary["conclusion"] != "success")
 
 

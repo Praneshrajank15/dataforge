@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: approval-handoff-${{ github.ref }}-${{ inputs.repeat || 'standalone' }}
+  group: approval-handoff-${{ inputs.repeat && github.run_id || github.ref }}-${{ inputs.repeat || 'standalone' }}
   cancel-in-progress: true
 
 jobs:
