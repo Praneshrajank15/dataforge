@@ -1,9 +1,39 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { sampleCsv } from "./fixtures";
 
 const liveDemo = process.env.DATAFORGE_LIVE_DEMO;
+
+async function assertGradioOutput(page: Page, status: string) {
+  const output = page.getByRole("grid").filter({
+    has: page.getByRole("columnheader", { name: "new_value" }),
+  }).first();
+  const cellsWithStatus = (label: string) =>
+    output.getByRole("gridcell", { name: label, exact: true })
+      .or(output.getByRole("button", { name: label, exact: true }));
+  const proposals = /returned (\d+) proposed fix row/.exec(status);
+  if (proposals) {
+    await expect(cellsWithStatus("proposed")).toHaveCount(Number(proposals[1]));
+  } else {
+    const label = status.includes("unstructured") ? "raw" : "ok";
+    await expect(cellsWithStatus(label).first()).toBeVisible();
+    await expect(cellsWithStatus("proposed")).toHaveCount(0);
+  }
+  return output;
+}
+
+test("Gradio grid readback handles both recorded accessibility roles", async ({ page }) => {
+  for (const rawRow of ["<button>raw</button>", '<span role="gridcell">raw</span>']) {
+    await page.setContent(`
+      <div role="grid" aria-label="Model output">
+        <div role="row"><span role="columnheader">new_value</span></div>
+        <div role="row">${rawRow}</div>
+      </div>
+    `);
+    await assertGradioOutput(page, "The checkpoint returned unstructured or incomplete output.");
+  }
+});
 
 test("Workers ships a dry-run receipt for the uploaded sample", async ({ page }, testInfo) => {
   test.skip(liveDemo !== "workers", "Requires an approved Workers dispatch");
@@ -92,17 +122,7 @@ test("Gradio displays the live checkpoint's result for a small synthetic table",
   expect(status, "Gradio reported an input or inference failure").not.toMatch(
     /Input rejected or inference failed/,
   );
-  const output = page.getByRole("grid").filter({
-    has: page.getByRole("columnheader", { name: "new_value" }),
-  }).last();
-  const proposals = /returned (\d+) proposed fix row/.exec(status);
-  if (proposals) {
-    await expect(output.getByRole("button", { name: "proposed", exact: true }))
-      .toHaveCount(Number(proposals[1]));
-  } else {
-    const label = status.includes("unstructured") ? "raw" : "ok";
-    await expect(output.getByRole("button", { name: label, exact: true })).toBeVisible();
-  }
-  console.log("Gradio rendered result", { status, proposals: proposals?.[1] });
+  const output = await assertGradioOutput(page, status);
+  console.log("Gradio rendered result", { status });
   console.log((await output.ariaSnapshot()).slice(0, 3_500));
 });

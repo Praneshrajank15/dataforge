@@ -273,6 +273,18 @@ jobs:
           python -c 'import gradio'
           python -m pytest -o addopts='' -q \
             tests/unit/test_model_space_contract.py tests/unit/test_agent_remote_backend.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check browser readback of both Gradio accessibility roles
+        working-directory: playground/web
+        env:
+          DATAFORGE_PLAYGROUND_TEST_URL: http://127.0.0.1:4173
+        run: |
+          npm ci
+          npx playwright install chromium
+          npx playwright test e2e/live-demo.spec.ts -g 'Gradio grid readback' \
+            --project chromium --workers 1 --retries 0
 
   live-demo:
     if: ${{ inputs.live_demos }}
@@ -313,7 +325,8 @@ jobs:
             npx playwright test e2e/playground.spec.ts -g 'guardrail downloads an exact batch' \
               --project chromium --workers 1 --retries 0 --trace on
           else
-            npx playwright test e2e/live-demo.spec.ts --project chromium --workers 1 \
+            npx playwright test e2e/live-demo.spec.ts -g 'Workers ships|Gradio displays' \
+              --project chromium --workers 1 \
               --retries 0 --trace on
           fi
       - uses: actions/upload-artifact@v4
