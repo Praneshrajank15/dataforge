@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { sampleCsv } from "./fixtures";
+
+const liveDemo = process.env.DATAFORGE_LIVE_DEMO;
+
+test("Workers ships a dry-run receipt for the uploaded sample", async ({ page }, testInfo) => {
+  test.skip(liveDemo !== "workers", "Requires an approved Workers dispatch");
+  test.setTimeout(180_000);
+  const config = await page.request.get("/playground/config.js", { timeout: 25_000 });
+  expect(config.ok()).toBe(true);
+  const backend = /BACKEND_URL:\s*"([^"]+)"/.exec(await config.text())?.[1];
+  expect(backend).toBe("https://Praneshrajan15-dataforge-playground.hf.space");
+  const health = await page.request.get(`${backend}/api/health`, { timeout: 45_000 });
+  expect(health.ok(), `Workers backend health returned ${health.status()}`).toBe(true);
+  const identity = await health.json();
+  console.log("Workers backend identity", {
+    backend, build_sha: identity.build_sha, api_version: identity.api_version,
+    contract_version: identity.contract_version,
+  });
+  expect(identity.status).toBe("ok");
+
+  const filename = "synthetic-demo.csv";
+  const buffer = Buffer.from(sampleCsv);
+  await page.goto("/playground/run");
+  await page.locator("#csv-upload").setInputFiles({ name: filename, mimeType: "text/csv", buffer });
+  const response = page.waitForResponse((value) =>
+    new URL(value.url()).origin.toLowerCase() === backend?.toLowerCase() &&
+    new URL(value.url()).pathname.startsWith("/api/analyze") &&
+    value.request().method() === "POST",
+    { timeout: 55_000 },
+  );
+  await page.getByRole("button", { name: "Analyze", exact: true }).click();
+  const analysis = await response;
+  expect(analysis.ok(), `Workers analysis returned ${analysis.status()}`).toBe(true);
+  await page.locator('.product-nav a[href="/playground/receipt"]').click();
+  const exportButton = page.locator(".receipt-toolbar").getByRole("button", { name: "Export" });
+  await expect(exportButton).toBeEnabled({ timeout: 45_000 });
+  const download = page.waitForEvent("download");
+  await exportButton.click();
+  const destination = testInfo.outputPath("workers-receipt.json");
+  await (await download).saveAs(destination);
+  const receipt = JSON.parse(await readFile(destination, "utf8"));
+  expect(receipt.dry_run).toBe(true);
+  expect(receipt.source.rows).toBe(10);
+  expect(receipt.source.sha256).toBe(createHash("sha256").update(buffer).digest("hex"));
+  expect(receipt.repair_receipt.applied).toBe(false);
+  console.log("Workers exported dry-run receipt", { source: receipt.source, dry_run: receipt.dry_run });
+});
+
+test("Gradio displays the live checkpoint's result for a small synthetic table", async ({ page }) => {
+  test.skip(liveDemo !== "gradio", "Requires an approved Gradio dispatch");
+  test.setTimeout(240_000);
+  const response = await page.goto("/", { timeout: 100_000 });
+  expect(response?.ok(), `Gradio front door returned ${response?.status()}`).toBe(true);
+  const healthStarted = await page.request.post("/gradio_api/call/health", {
+    data: { data: [] }, timeout: 25_000,
+  });
+  expect(healthStarted.ok(), `Gradio health returned ${healthStarted.status()}`).toBe(true);
+  const { event_id: eventId } = await healthStarted.json();
+  expect(eventId).toMatch(/^[\w-]+$/);
+  const health = await page.request.get(`/gradio_api/call/health/${eventId}`, { timeout: 30_000 });
+  const event = /event: complete\r?\ndata: ([^\r\n]+)/.exec(await health.text());
+  expect(event, "Gradio health did not complete").toBeTruthy();
+  const [descriptor] = JSON.parse(event![1]);
+  const identity = JSON.parse(descriptor);
+  expect(identity.status).toBe("ok");
+  expect(identity.model_id).toBeTruthy();
+  console.log("Gradio model identity", identity.model_id);
+
+  await page.getByRole("textbox", { name: "CSV snippet" }).fill("id,amount\n1,100\n2,105\n3,1020");
+  await page.getByRole("button", { name: "Detect + propose fixes" }).click();
+  const result = page.getByText(
+    /Input rejected or inference failed|checkpoint returned unstructured text|checkpoint proposed no fixes|checkpoint returned \d+ proposed fix row/,
+  ).last();
+  await expect(result).toBeVisible({ timeout: 125_000 });
+  const status = await result.innerText();
+  const table = page.getByRole("table").first();
+  const rendered = await table.innerText({ timeout: 10_000 });
+  console.log("Gradio rendered result", { status, table: rendered.slice(0, 256) });
+  expect(status).not.toMatch(/Input rejected or inference failed/);
+  expect(rendered).toMatch(/proposed|raw|ok/i);
+});

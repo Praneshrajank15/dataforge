@@ -541,6 +541,8 @@ test("guardrail verifies only after new inputs finish loading", async ({ page })
 });
 
 test("guardrail downloads an exact batch the local CLI can apply and undo", async ({ page }, testInfo) => {
+  const azureLive = process.env.DATAFORGE_LIVE_DEMO === "azure";
+  if (azureLive) test.setTimeout(180_000);
   const source = testInfo.outputPath("local-private-name.csv");
   await mkdir(dirname(source), { recursive: true });
   const edits = [
@@ -580,6 +582,18 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
     }
   });
 
+  if (azureLive) {
+    const health = await page.request.get("/api/health", { timeout: 90_000 });
+    expect(health.ok(), `Azure health returned ${health.status()}`).toBe(true);
+    const identity = await health.json();
+    console.log("Azure backend identity", {
+      build_sha: identity.build_sha,
+      api_version: identity.api_version,
+      contract_version: identity.contract_version,
+    });
+    expect(identity.status).toBe("ok");
+    expect(process.env.DATAFORGE_HANDOFF_CLI).toBeTruthy();
+  }
   await page.goto("/playground/guardrail");
   await page.locator(".guardrail-intake").getByRole("button", { name: /Hospital/ }).click();
   if (!realApi) {
@@ -656,6 +670,7 @@ test("guardrail downloads an exact batch the local CLI can apply and undo", asyn
     const undo = spawnSync(cli, ["undo-batch", digest, "--state-root", stateRoot], { encoding: "utf8" });
     expect(undo.status, undo.stderr).toBe(0);
     expect(await readFile(source)).toEqual(sourceBytes);
+    if (azureLive) console.log("Azure live batch applied two changes and undo restored the original bytes");
   }
   await replacements.first().fill("31");
   await expect(download).toHaveCount(0);

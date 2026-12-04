@@ -21,6 +21,10 @@ on:
         description: Exercise the current unpinned PyPI releases
         type: boolean
         default: false
+      live_demos:
+        description: Run one approved synthetic journey per public demo
+        type: boolean
+        default: false
       proof_id:
         description: Identifier used to locate this dispatch
         type: string
@@ -30,7 +34,7 @@ permissions:
 
 jobs:
   candidate:
-    if: ${{ !inputs.journey_proof }}
+    if: ${{ !inputs.journey_proof && !inputs.live_demos }}
     name: Candidate wheels / ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -105,7 +109,7 @@ jobs:
           if-no-files-found: ignore
 
   published:
-    if: ${{ !inputs.journey_proof }}
+    if: ${{ !inputs.journey_proof && !inputs.live_demos }}
     name: Registry 0.1.0 receiver controls
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -261,3 +265,60 @@ jobs:
           python -c 'import gradio'
           python -m pytest -o addopts='' -q \
             tests/unit/test_model_space_contract.py tests/unit/test_agent_remote_backend.py
+
+  live-demo:
+    if: ${{ inputs.live_demos }}
+    name: Live demo / ${{ matrix.demo }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - demo: azure
+            origin: https://dataforge-playground.kindsand-04870c41.eastus2.azurecontainerapps.io
+          - demo: workers
+            origin: https://dataforge.praneshrajan15.workers.dev
+          - demo: gradio
+            origin: https://praneshrajan15-dataforge-model.hf.space
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: matrix.demo == 'azure'
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the current CLI for the Azure handoff
+        if: matrix.demo == 'azure'
+        run: |
+          python -m venv "$RUNNER_TEMP/live-cli"
+          "$RUNNER_TEMP/live-cli/bin/python" -m pip --isolated install --no-cache-dir \
+            --report "$RUNNER_TEMP/live-cli-install.json" dataforge_07
+          "$RUNNER_TEMP/live-cli/bin/dataforge" --version
+          echo "DATAFORGE_HANDOFF_CLI=$RUNNER_TEMP/live-cli/bin/dataforge" >> "$GITHUB_ENV"
+      - name: Observe the public result through Chromium
+        working-directory: playground/web
+        env:
+          DATAFORGE_LIVE_DEMO: ${{ matrix.demo }}
+          DATAFORGE_PLAYGROUND_TEST_URL: ${{ matrix.origin }}
+        run: |
+          npm ci
+          npx playwright install chromium
+          if [[ "$DATAFORGE_LIVE_DEMO" == azure ]]; then
+            npx playwright test e2e/playground.spec.ts -g 'guardrail downloads an exact batch' \
+              --project chromium --workers 1 --retries 0 --trace on
+          else
+            npx playwright test e2e/live-demo.spec.ts --project chromium --workers 1 \
+              --retries 0 --trace on
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-demo-${{ matrix.demo }}
+          path: |
+            playground/web/playwright-report/
+            playground/web/test-results/
+            ${{ runner.temp }}/live-cli-install.json
+          if-no-files-found: ignore
