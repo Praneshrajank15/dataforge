@@ -58,9 +58,11 @@ The workflow resolves each PyPI distribution in two independent Python 3.12
 environments on hosted Linux. It observes CSV and DuckDB state, installed MCP
 stdio calls, an isolated browser-to-CLI handoff, exported proof and reports,
 OpenEnv episode state over HTTP, and alert delivery to a disposable HTTP
-recipient. The logs name the package,
-failing step and repeat. The install reports bind the resolved wheels to
-registry hashes. The same dispatch builds the core, MCP and dbt candidate
+recipient. The logs name the package, failing step and repeat. The install
+reports bind the package and core versions selected by pip to their registry
+hashes, even if the checkout carries a newer version. Publication checks
+still require the versions declared in the checkout. The same dispatch builds
+the core, MCP and dbt candidate
 wheels from its commit and exercises them on Ubuntu and Windows with Python
 3.11 and 3.12. A separate job in the run installs the 0.1.0 wheels to replay
 their historical receiver behavior. A candidate wheel passing alongside a

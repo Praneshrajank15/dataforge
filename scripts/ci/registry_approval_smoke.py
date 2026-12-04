@@ -1,4 +1,4 @@
-"""Verify an exact public registry wheel in a fresh hosted environment."""
+"""Verify installed registry wheels and exercise their receivers in a fresh environment."""
 
 from __future__ import annotations
 
@@ -70,17 +70,16 @@ def _verify(
     evidence.mkdir(parents=True, exist_ok=True)
     writer = package in PACKAGES
     names = (CORE, package) if writer and package != CORE else (package,)
-    root = scripts.parents[1]
-    versions = {
-        name: tomllib.loads((root / PROJECT_FILES[name]).read_text(encoding="utf-8"))["project"][
-            "version"
-        ]
-        for name in names
-    }
-    wheels = {
-        name: _await_wheel(index, name, versions[name], 12 if wait and name == package else 1)
-        for name in names
-    }
+    versions: dict[str, str] = {}
+    wheels: dict[str, tuple[str, str]] = {}
+    if not unpinned:
+        root = scripts.parents[1]
+        for name in names:
+            project = tomllib.loads((root / PROJECT_FILES[name]).read_text(encoding="utf-8"))
+            versions[name] = project["project"]["version"]
+            wheels[name] = _await_wheel(
+                index, name, versions[name], 12 if wait and name == package else 1
+            )
     report = evidence / f"{package}-{index}-install.json"
     if unpinned:
         requirements = [package]
@@ -108,14 +107,21 @@ def _verify(
     installed = {}
     for entry in json.loads(report.read_text(encoding="utf-8"))["install"]:
         name = entry["metadata"]["name"].lower().replace("_", "-")
-        if name in wheels:
-            origin = entry["download_info"]
-            if (urldefrag(origin["url"]).url, origin["archive_info"]["hashes"]["sha256"]) != (
-                wheels[name]
-            ) or entry["metadata"]["version"] != versions[name]:
-                raise ValueError(f"Installed {name} does not match the requested registry artifact")
-            installed[name] = wheels[name][1]
-    if set(installed) != set(wheels):
+        if name not in names:
+            continue
+        if name in installed:
+            raise ValueError(f"Fresh install reported {name} more than once")
+        version = entry["metadata"]["version"]
+        if unpinned:
+            # Query registry metadata for the actual package and dependency selected by pip.
+            versions[name] = version
+            wheels[name] = _await_wheel(index, name, version, 1)
+        origin = entry["download_info"]
+        observed = (urldefrag(origin["url"]).url, origin["archive_info"]["hashes"]["sha256"])
+        if version != versions[name] or observed != wheels[name]:
+            raise ValueError(f"Installed {name} does not match the requested registry artifact")
+        installed[name] = wheels[name][1]
+    if set(installed) != set(names):
         raise ValueError("Fresh install did not report every requested wheel")
 
     with tempfile.TemporaryDirectory() as directory:
@@ -128,10 +134,12 @@ def _verify(
                     str(python),
                     "-I",
                     str(scripts / "installed_approved_batch.py"),
-                    "candidate",
+                    "registry",
                     package,
                     str(report),
                     str(hashes),
+                    versions[CORE],
+                    versions[package],
                 ],
                 cwd=cwd,
                 check=True,

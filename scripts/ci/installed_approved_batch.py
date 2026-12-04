@@ -690,9 +690,14 @@ def main():
             check_invoice_receiver(tmp, legacy=True)
         return
     package, report, sums, *options = args
-    assert options in ([], ["--full-process"])
+    if kind == "registry":
+        core_version, package_version = options
+        versions = {"dataforge-07": core_version, package: package_version}
+    else:
+        assert kind == "candidate"
+        assert options in ([], ["--full-process"])
+        versions = {name: checkout_version(name) for name in {package, "dataforge-07"}}
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
-    versions = {name: checkout_version(name) for name in {package, "dataforge-07"}}
     verify_install(report, hashes, versions)
     original_directory = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
@@ -705,7 +710,7 @@ def main():
             elif package == "dataforge-07-mcp":
                 asyncio.run(check_mcp(tmp))
             else:
-                check_dbt(tmp, through_cli=bool(options))
+                check_dbt(tmp, through_cli=options == ["--full-process"])
                 check_invoice_receiver(tmp)
         finally:
             os.chdir(original_directory)
