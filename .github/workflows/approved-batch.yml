@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       journey_proof:
-        description: Exercise the current unpinned PyPI releases
+        description: Exercise candidate wheels, unpinned PyPI releases and receiver controls
         type: boolean
         default: false
       live_demos:
@@ -42,7 +42,7 @@ permissions:
 
 jobs:
   candidate:
-    if: ${{ !inputs.journey_proof && !inputs.live_demos }}
+    if: ${{ !inputs.live_demos }}
     name: Candidate wheels / ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -106,6 +106,25 @@ jobs:
             }
           }
 
+      - name: Run the installed deterministic CLI
+        shell: pwsh
+        run: |
+          $interpreter = Join-Path $env:RUNNER_TEMP ($IsWindows ? 'installed-dataforge-07/Scripts/python.exe' : 'installed-dataforge-07/bin/python')
+          & $interpreter -I scripts/ci/installed_deterministic_agent.py cli
+
+      - name: Run the installed deterministic MCP tool
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $interpreter = Join-Path $env:RUNNER_TEMP ($IsWindows ? 'installed-dataforge-07-mcp/Scripts/python.exe' : 'installed-dataforge-07-mcp/bin/python')
+          & $interpreter -I scripts/ci/installed_deterministic_agent.py mcp
+
+      - name: Check CSV access after apply and undo
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          command -v setfacl || sudo apt-get install -y acl
+          "$RUNNER_TEMP/installed-dataforge-07/bin/python" -I scripts/ci/check_csv_access.py --acl
+
       - name: Retain candidate installation evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -117,7 +136,7 @@ jobs:
           if-no-files-found: ignore
 
   published:
-    if: ${{ !inputs.journey_proof && !inputs.live_demos }}
+    if: ${{ !inputs.live_demos }}
     name: Registry 0.1.0 receiver controls
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -204,6 +223,22 @@ jobs:
         run: |
           npm ci
           npx vitest run src/attestation/verify.test.ts -t 'installed CLI'
+      - name: Exercise the plain installed agent
+        if: ${{ !cancelled() && (matrix.package == 'dataforge-07' || matrix.package == 'dataforge-07-mcp') }}
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          cd "$RUNNER_TEMP"
+          python -m venv plain-agent
+          plain-agent/bin/python -m pip --isolated install --report "journey-evidence/$PACKAGE-plain-agent.json" "$PACKAGE"
+          entry=cli
+          if [[ "$PACKAGE" == "dataforge-07-mcp" ]]; then entry=mcp; fi
+          plain-agent/bin/python -I "$GITHUB_WORKSPACE/scripts/ci/installed_deterministic_agent.py" "$entry"
+      - name: Check CSV access after apply and undo
+        if: ${{ !cancelled() && matrix.package == 'dataforge-07' }}
+        run: |
+          command -v setfacl || sudo apt-get install -y acl
+          "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/check_csv_access.py --acl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -273,6 +308,8 @@ jobs:
           python -c 'import gradio'
           python -m pytest -o addopts='' -q \
             tests/unit/test_model_space_contract.py tests/unit/test_agent_remote_backend.py
+      - name: Check the journey verdict against incomplete evidence
+        run: python -I tests/unit/test_run_journeys.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

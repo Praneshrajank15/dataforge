@@ -47,9 +47,12 @@ python -I scripts/ci/run_journeys.py --ref main
 ```
 
 Use the published candidate branch as `--ref` when qualifying a change before
-merge. The command starts the Installed approval checks workflow, waits for
-completion, prints the job outcomes and links to the run and artifacts. It
-returns failure when the dispatched workflow fails or does not complete.
+merge. The command resolves that ref to a commit, dispatches the hosted
+workflow and prints its URL, revision and job outcomes. Success requires
+the recorded revision and one successful instance of every required job and
+receiver step, including both repeats. A missing, duplicate, skipped or
+unsuccessful required check gives a nonzero exit and names the affected
+journey. Required names are maintained in `scripts/ci/run_journeys.py`.
 
 The workflow resolves each PyPI distribution in two independent Python 3.12
 environments on hosted Linux. It observes CSV and DuckDB state, installed MCP
@@ -57,9 +60,11 @@ stdio calls, an isolated browser-to-CLI handoff, exported proof and reports,
 OpenEnv episode state over HTTP, and alert delivery to a disposable HTTP
 recipient. The logs name the package,
 failing step and repeat. The install reports bind the resolved wheels to
-registry hashes. The candidate matrix and exact-version publication workflows
-remain available for the supported OS and Python versions and historical
-reproduction.
+registry hashes. The same dispatch builds the core, MCP and dbt candidate
+wheels from its commit and exercises them on Ubuntu and Windows with Python
+3.11 and 3.12. A separate job in the run installs the 0.1.0 wheels to replay
+their historical receiver behavior. A candidate wheel passing alongside a
+failing current PyPI install still gives a failing verdict.
 
 The browser job uses a runner-local API. The monitor has a simulated site and
 an actual test HTTP receiver. The proof leaves live hosting, configured
