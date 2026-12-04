@@ -126,12 +126,13 @@ def _smoke_evals(workdir: Path, steps: list[SmokeStep]) -> None:
         print("Evaluation report control: incorrect completed count rejected")
     else:
         raise AssertionError("Evaluation report check accepted an incorrect completed count")
+    _check_partial_eval_delivery(workdir)
     steps.append(
         SmokeStep(
             name="evals_report_readback",
             command=[],
             returncode=0,
-            stdout_tail="One successful synthetic trial and F1 1.0 in both outputs.",
+            stdout_tail="Both outputs agree for a successful trial and a run with a timeout.",
             stderr_tail="",
         )
     )
@@ -145,6 +146,46 @@ def _check_eval_report(report: dict, markdown: str) -> None:
     assert aggregate["f1_mean"] == record["f1"]
     rendered = next(line for line in markdown.splitlines() if line.startswith("| mock "))
     assert "1/1" in rendered and "1.0000" in rendered
+
+
+def _check_partial_eval_delivery(workdir: Path) -> None:
+    from dataforge_evals.agents.mock import MockAgent
+    from dataforge_evals.agents.provider_base import ProviderError
+    from dataforge_evals.harness import HarnessConfig, run_harness
+    from dataforge_evals.report import write_report
+
+    class IntermittentAgent(MockAgent):
+        attempts = 0
+
+        def run(self, task):
+            self.attempts += 1
+            if self.attempts == 2:
+                raise ProviderError("request timed out after 3.0 seconds", provider="test")
+            return super().run(task)
+
+    run = run_harness(
+        HarnessConfig(
+            agents=(IntermittentAgent(),), datasets=("synthetic",), trials=2, seeds=(12, 34)
+        )
+    )
+    markdown_path, json_path = workdir / "partial.md", workdir / "partial.json"
+    write_report(run, markdown_path, json_path=json_path)
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    completed, timed_out = payload["records"]
+    assert (completed["seed"], completed["status"], completed["f1"]) == (12, "ok", 1.0)
+    assert (timed_out["seed"], timed_out["status"], timed_out["failure_kind"]) == (
+        34,
+        "failed",
+        "timeout",
+    )
+    (aggregate,) = payload["aggregates"]
+    assert (aggregate["trials_completed"], aggregate["trials_requested"]) == (1, 2)
+    assert aggregate["failure_taxonomy"] == {"timeout": 1}
+    assert aggregate["runtime_s_mean"] == completed["runtime_s"]
+    markdown = markdown_path.read_text(encoding="utf-8")
+    rendered = next(line for line in markdown.splitlines() if line.startswith("| mock "))
+    assert "1/2" in rendered and "timeout=1" in rendered
+    print("Evaluation reports retained one successful trial and one simulated provider timeout")
 
 
 def _smoke_dbt(workdir: Path, steps: list[SmokeStep]) -> None:

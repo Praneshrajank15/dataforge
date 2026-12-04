@@ -15,11 +15,46 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "playground" / "monit
 def check_monitor_delivery():
     accepted = []
     rejecting = False
+    healthy = False
 
     class Endpoint(BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(503)
+        def respond(self, status, body, headers=None):
+            self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
+            self.wfile.write(body.encode("utf-8"))
+
+        def do_GET(self):
+            if not healthy:
+                self.respond(503, "")
+            elif self.path == "/api/health":
+                origin = self.headers.get("Origin")
+                if origin and origin != self.server_origin:
+                    self.respond(403, '{"error":"origin_not_allowed"}')
+                else:
+                    self.respond(
+                        200,
+                        '{"status":"ok","advanced_available":false,"max_upload_bytes":1024}',
+                        {"Access-Control-Allow-Origin": self.server_origin},
+                    )
+            elif self.path == "/config.js":
+                self.respond(
+                    200,
+                    'window.__DATAFORGE_CONFIG__ = { BACKEND_URL: "" };',
+                    {"Cache-Control": "no-store"},
+                )
+            else:
+                self.respond(
+                    200,
+                    '<!doctype html><div id="root"></div>'
+                    '<script src="config.js"></script>'
+                    '<script src="/playground/assets/app.js"></script>',
+                )
+
+        @property
+        def server_origin(self):
+            return f"http://127.0.0.1:{self.server.server_port}"
 
         def do_OPTIONS(self):
             self.do_GET()
@@ -68,6 +103,15 @@ def check_monitor_delivery():
             assert len(accepted) == 1
             assert "Alert delivery failed (HTTP 503)" in rejected.stderr, rejected.stderr
             assert "private-token" not in rejected.stderr
+
+            healthy = True
+            rejecting = False
+            recovered = subprocess.run(
+                command, capture_output=True, text=True, timeout=20, check=False
+            )
+            assert recovered.returncode == 0 and not recovered.stderr, recovered
+            assert json.loads(recovered.stdout)["ok"] is True
+            assert len(accepted) == 1
         finally:
             server.shutdown()
             thread.join(timeout=5)
@@ -75,4 +119,4 @@ def check_monitor_delivery():
 
 if __name__ == "__main__":
     check_monitor_delivery()
-    print("Alert receiver accepted one report and the monitor surfaced the rejected delivery")
+    print("Monitor observed delivery, rejection and site recovery without a duplicate alert")

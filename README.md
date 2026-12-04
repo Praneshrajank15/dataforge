@@ -862,9 +862,10 @@ for `dataforge_07_evals`, `dataforge_07_dbt`, and
   can verify and download a complete positional CSV batch for local approval in the
   DataForge CLI. The [Workers Playground](https://dataforge.praneshrajan15.workers.dev/playground/)
   remains available as the previous dry-run demo.
-- `playground-model/` is a separate Gradio Space demo for the published
-  `DataForge-0.5B-SFT` smoke checkpoint. It accepts small CSV snippets and is
-  intentionally limited to demo use.
+- `playground-model/` is a separate Gradio Space demo for small CSV snippets.
+  Its source defaults to `DataForge-0.5B-GRPO`. Deployment configuration can
+  select another checkpoint, and the `health` endpoint reports the configured
+  model. [Model demo contract](playground-model/README.md)
 
 The playground does not persist uploaded files, does not use browser storage,
 does not mutate data in the hosted flow, and does not call an LLM unless a
