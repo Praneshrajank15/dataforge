@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -287,6 +288,16 @@ jobs:
       - run: pip install -r playground/api/requirements.txt
       - name: Coverage floor
         run: make coverage-gate
+      - name: Export measured Python lines and branches
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && hashFiles('.coverage') != '' }}
+        run: python -m coverage json -o core-coverage.json
+      - name: Retain measured Python coverage
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-python-coverage
+          path: core-coverage.json
+          if-no-files-found: error
 
 
   playground-smoke:
