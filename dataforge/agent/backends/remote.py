@@ -69,29 +69,33 @@ def _submit(client: Any, base_url: str, api_name: str, data: list[object]) -> st
 
 
 def _parse_sse(text: str) -> str:
-    """Extract the completion string from a Gradio SSE response body."""
-    event: str | None = None
-    last_data: str | None = None
-    for raw_line in text.splitlines():
-        line = raw_line.rstrip("\r")
-        if line.startswith("event:"):
-            event = line[len("event:") :].strip()
-        elif line.startswith("data:"):
-            data = line[len("data:") :].strip()
-            if event == "error":
-                raise RemoteCompletionError(f"remote model reported an error: {data}")
-            last_data = data
-    if last_data is None:
-        raise RemoteCompletionError("remote model returned no data")
-    try:
-        parsed = json.loads(last_data)
-    except json.JSONDecodeError as exc:
-        raise RemoteCompletionError(f"unparseable remote response: {last_data!r}") from exc
-    if isinstance(parsed, list) and parsed:
-        return str(parsed[0])
-    if isinstance(parsed, str):
-        return parsed
-    raise RemoteCompletionError(f"unexpected remote payload shape: {parsed!r}")
+    """Return the text of a fully received Gradio completion event."""
+    # An SSE event is dispatched at the blank line. EOF can arrive during
+    # generation or even partway through an otherwise valid final event.
+    frames = text.replace("\r\n", "\n").replace("\r", "\n").split("\n\n")
+    for frame in frames[:-1]:
+        event = ""
+        data = []
+        for line in frame.split("\n"):
+            field, _, value = line.partition(":")
+            if field == "event":
+                event = value.strip()
+            elif field == "data":
+                data.append(value.removeprefix(" "))
+        if event == "error":
+            raise RemoteCompletionError("remote model reported an error")
+        if event != "complete":
+            continue
+        try:
+            parsed = json.loads("\n".join(data))
+        except json.JSONDecodeError as exc:
+            raise RemoteCompletionError("unparseable remote response") from exc
+        if isinstance(parsed, list) and parsed:
+            parsed = parsed[0]
+        if isinstance(parsed, str):
+            return parsed
+        raise RemoteCompletionError("unexpected remote payload shape for text completion")
+    raise RemoteCompletionError("remote model returned no data from a complete event")
 
 
 def build_remote_completion(

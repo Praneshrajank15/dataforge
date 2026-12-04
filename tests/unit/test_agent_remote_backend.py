@@ -81,6 +81,27 @@ class TestParseSse:
         with pytest.raises(RemoteCompletionError, match="unparseable"):
             _parse_sse("event: complete\ndata: not-json\n\n")
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            'event: generating\ndata: ["partial"]\n\n',
+            'event: complete\ndata: ["final"]\n',
+            'event: generating\ndata: ["partial"]\n\nevent: complete\n\n',
+            "event: complete\ndata: [null]\n\n",
+        ],
+    )
+    def test_interruption_or_missing_text_cannot_complete_a_call(self, body: str) -> None:
+        with pytest.raises(RemoteCompletionError):
+            _parse_sse(body)
+
+    def test_final_text_can_span_data_lines_and_precede_a_heartbeat(self) -> None:
+        assert (
+            _parse_sse(
+                'event: complete\r\ndata: [\r\ndata: "final"]\r\n\r\nevent: heartbeat\r\ndata: null\r\n\r\n'
+            )
+            == "final"
+        )
+
 
 class TestSubmit:
     def test_falls_back_to_legacy_prefix_on_404(self) -> None:
