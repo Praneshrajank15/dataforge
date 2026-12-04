@@ -7,7 +7,9 @@ import asyncio
 import csv
 import hashlib
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,10 @@ def check_applied(result: dict, target: Path, original: bytes) -> str:
     snapshot = state / "snapshots" / f"{txn_id}.bin"
     assert list(snapshot.parent.glob("*.bin")) == [snapshot]
     assert snapshot.read_bytes() == original
+    if os.name == "posix":
+        for path in (snapshot, journal):
+            mode = stat.S_IMODE(path.stat().st_mode)
+            assert mode == 0o600, (path.name, oct(mode))
     return txn_id
 
 

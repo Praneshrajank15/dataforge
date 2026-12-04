@@ -77,6 +77,7 @@ from dataforge.transactions.files import (
     SourceLockError,
     atomic_write_bytes,
     lock_path_for,
+    private_file_opener,
 )
 from dataforge.transactions.files import (
     source_path_lock as transaction_source_path_lock,
@@ -618,9 +619,9 @@ def source_path_lock(
 
 def _write_snapshot_once(snapshot_path: Path, source_bytes: bytes) -> None:
     """Write an immutable snapshot and fail if the transaction id already exists."""
-    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+    snapshot_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        with snapshot_path.open("xb") as handle:
+        with open(snapshot_path, "xb", opener=private_file_opener) as handle:
             handle.write(source_bytes)
             handle.flush()
             os.fsync(handle.fileno())

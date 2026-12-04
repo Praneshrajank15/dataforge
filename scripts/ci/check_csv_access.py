@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from importlib import resources
 from pathlib import Path
 
 
@@ -24,6 +25,38 @@ def access(path: Path) -> dict[str, object]:
         "uid": metadata.st_uid,
         "gid": metadata.st_gid,
         "acl": os.getxattr(path, acl).hex() if acl in os.listxattr(path) else None,
+    }
+
+
+def check_repair_snapshot(directory: Path) -> dict[str, object]:
+    """Read back the other CLI writer's durable copies of the source."""
+    directory.mkdir()
+    fixtures = resources.files("dataforge").joinpath("fixtures")
+    source = directory / "premised_fd_10rows.csv"
+    schema = directory / "premised_fd_10rows.schema.yaml"
+    for path in (source, schema):
+        path.write_bytes(fixtures.joinpath(path.name).read_bytes())
+    source.chmod(0o600)
+    before = source.read_bytes()
+    cli = runpy.run_path(str(Path(__file__).with_name("installed_csv_delivery.py")))["cli"]
+    result = json.loads(
+        cli(directory, "repair", source.name, "--schema", schema.name, "--apply", "--json")
+    )
+    txn = result["receipt"]["txn_id"]
+    state = directory / ".dataforge"
+    snapshot = state / "snapshots" / f"{txn}.bin"
+    journal = state / "transactions" / f"{txn}.jsonl"
+    assert snapshot.read_bytes() == before
+    assert source.read_bytes() != before
+    modes = {p.name: access(p)["mode"] for p in (source, snapshot, journal)}
+    cli(directory, "revert", txn, "--search-root", str(directory), "--json")
+    assert source.read_bytes() == before
+    events = [json.loads(line)["event_type"] for line in journal.read_text().splitlines()]
+    assert events == ["created", "applied", "reverted"]
+    return {
+        "case": "repair-snapshot-and-journal",
+        "modes": modes,
+        "pass": set(modes.values()) == {"0o600"},
     }
 
 
@@ -45,6 +78,7 @@ def main() -> int:
     old_umask = os.umask(0o022)
     try:
         with tempfile.TemporaryDirectory() as temp:
+            observations.append(check_repair_snapshot(Path(temp).resolve() / "ordinary-repair"))
             for name, mode in cases:
                 directory = Path(temp).resolve() / name
                 directory.mkdir()

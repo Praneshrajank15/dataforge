@@ -18,6 +18,11 @@ class SourceLockError(RuntimeError):
     """Raised when a source file lock cannot be acquired."""
 
 
+def private_file_opener(path: str, flags: int) -> int:
+    """Create snapshots and audit records with owner-only access from the first byte."""
+    return os.open(path, flags, 0o600)
+
+
 def fsync_parent_directory(path: Path) -> None:
     """Best-effort fsync of a path's parent directory after atomic replacement."""
     parent = path.resolve().parent

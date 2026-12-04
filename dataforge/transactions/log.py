@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from dataforge.transactions.files import private_file_opener
 from dataforge.transactions.txn import RepairTransaction
 
 LEGACY_SCHEMA_VERSION = 1
@@ -155,10 +156,10 @@ def _write_jsonl_line(path: Path, record: dict[str, Any], *, create: bool = Fals
     Raises:
         TransactionLogError: If the record cannot be written.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     mode = "x" if create else "a"
     try:
-        with path.open(mode, encoding="utf-8", newline="\n") as handle:
+        with open(path, mode, encoding="utf-8", newline="\n", opener=private_file_opener) as handle:
             handle.write(
                 json.dumps(
                     record,

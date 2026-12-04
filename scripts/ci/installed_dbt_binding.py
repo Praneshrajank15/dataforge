@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -206,6 +207,15 @@ def check(project):
     txn = json.loads(receipt.read_text(encoding="utf-8"))["apply_receipt"]["txn_id"]
     run(project, "dataforge", "revert", txn, "--search-root", "target", "--json")
     assert read_rows(database) == original
+    if os.name == "posix":
+        state = project / "target" / ".dataforge"
+        for private in (
+            state / "snapshots" / f"{txn}.bin",
+            state / "transactions" / f"{txn}.jsonl",
+        ):
+            mode = stat.S_IMODE(private.stat().st_mode)
+            print(f"Restored both relations. {private.parent.name} mode {oct(mode)}")
+            assert mode == 0o600, (private.parent.name, oct(mode))
 
 
 if __name__ == "__main__":

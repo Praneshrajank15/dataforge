@@ -22,7 +22,7 @@ from dataforge.stores.patch_plan import (
 )
 from dataforge.stores.sql import ensure_safe_relation, quote_identifier, sql_literal
 from dataforge.table import Table, TableLike, cell_value, column_names, row_count
-from dataforge.transactions.files import source_path_lock
+from dataforge.transactions.files import private_file_opener, source_path_lock
 from dataforge.transactions.log import (
     append_applied_event,
     append_created_transaction,
@@ -238,9 +238,9 @@ class DuckDBStore(TableStore):
 
     def _write_snapshot(self, state_root: Path, txn_id: str, payload: bytes) -> Path:
         snapshot_path = state_root.resolve() / ".dataforge" / "snapshots" / f"{txn_id}.bin"
-        snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+        snapshot_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
-            with snapshot_path.open("xb") as handle:
+            with open(snapshot_path, "xb", opener=private_file_opener) as handle:
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
