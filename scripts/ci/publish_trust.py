@@ -10,8 +10,12 @@ _ORIGINAL_PACKAGES = {
 _WRITE_SAFETY_PACKAGES = {"dataforge_07", "dataforge_07_mcp", "dataforge_07_dbt"}
 
 
-def trusted_publish_source(package_name: str, version: str) -> tuple[str, str] | None:
-    """Return the authorized repository and Git ref for a recorded package edition."""
+def trusted_publish_source(
+    package_name: str, version: str, *, index: str
+) -> tuple[str, str] | None:
+    """Return the authorized repository and Git ref for an edition on one index."""
+    if index not in {"pypi", "testpypi"}:
+        return None
     if version == "0.1.0" and package_name in _ORIGINAL_PACKAGES:
         return "Aegis15/dataforge", "refs/heads/main"
     if version == "0.1.1" and package_name in _WRITE_SAFETY_PACKAGES:
@@ -20,6 +24,9 @@ def trusted_publish_source(package_name: str, version: str) -> tuple[str, str] |
         return "praneshrajan15/dataforge", "refs/heads/codex/release-0.1.2"
     if version == "0.1.2" and package_name == "dataforge_07_dbt":
         return "praneshrajan15/dataforge", "refs/heads/main"
+    if version == "0.1.3" and package_name in _WRITE_SAFETY_PACKAGES:
+        ref = "codex/release-0.1.3" if index == "pypi" else "codex/dataforge-0.1.3-testpypi"
+        return "praneshrajan15/dataforge", f"refs/heads/{ref}"
     return None
 
 
@@ -50,7 +57,8 @@ def registry_smoke_matches(
         and release.get("wheel_sha256") == wheel_sha256
         and release.get("approved_batch_smoke") is True
         and (
-            (package, version) != ("dataforge_07_dbt", "0.1.2")
+            package != "dataforge_07_dbt"
+            or version == "0.1.1"
             or release.get("relation_binding_and_revert_smoke") is True
         )
     )

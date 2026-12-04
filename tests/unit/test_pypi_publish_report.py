@@ -77,7 +77,7 @@ def _provenance_payload(package: str, index: str, filename: str, version: str) -
         if index == "pypi"
         else pypi_publish_report.TESTPYPI_WORKFLOWS[package]
     )
-    source = pypi_publish_report.trusted_publish_source(package, version)
+    source = pypi_publish_report.trusted_publish_source(package, version, index=index)
     assert source is not None
     repository, ref = source
     sha256 = _hash(index, package, kind)
@@ -226,6 +226,32 @@ def test_generate_report_uses_each_packages_checkout_version(
             assert index_state.wheel.filename == f"{entry.name}-{expected_version}-py3-none-any.whl"
             assert index_state.sdist.filename == f"{entry.name}-{expected_version}.tar.gz"
 
+    package, version = "dataforge_07", "0.1.3"
+    landing = {"pypi": "codex/release-0.1.3", "testpypi": "codex/dataforge-0.1.3-testpypi"}
+    for index, branch in landing.items():
+        assert pypi_publish_report.trusted_publish_source(package, version, index=index) == (
+            "praneshrajan15/dataforge",
+            f"refs/heads/{branch}",
+        )
+    source = pypi_publish_report.PublisherEvidence(
+        repository="praneshrajan15/dataforge",
+        workflow=pypi_publish_report.PYPI_WORKFLOWS[package],
+        ref=f"refs/heads/{landing['testpypi']}",
+        identity=(
+            "https://github.com/praneshrajan15/dataforge/.github/workflows/"
+            f"{pypi_publish_report.PYPI_WORKFLOWS[package]}@refs/heads/{landing['testpypi']}"
+        ),
+        oidc_issuer=pypi_publish_report.EXPECTED_OIDC_ISSUER,
+    )
+    with pytest.raises(RuntimeError, match="Trusted Publisher identity"):
+        pypi_publish_report._validate_publisher(
+            source,
+            index="pypi",
+            package=package,
+            version=version,
+            expected_workflow=source.workflow,
+        )
+
 
 def test_generate_report_requires_exact_package_version_keys(tmp_path: Path) -> None:
     versions = dict.fromkeys(pypi_publish_report.PACKAGES, "0.1.0")
@@ -260,7 +286,7 @@ def test_current_registry_smoke_must_match_its_wheel() -> None:
 
 def test_dbt_012_evidence_requires_main_and_relation_binding() -> None:
     package, version = "dataforge_07_dbt", "0.1.2"
-    assert pypi_publish_report.trusted_publish_source(package, version) == (
+    assert pypi_publish_report.trusted_publish_source(package, version, index="pypi") == (
         "praneshrajan15/dataforge",
         "refs/heads/main",
     )

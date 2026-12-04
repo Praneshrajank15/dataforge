@@ -345,10 +345,10 @@ def _publisher_from_attestation(
 
 
 def _validate_publisher(
-    publisher: PublisherEvidence, *, package: str, version: str, expected_workflow: str
+    publisher: PublisherEvidence, *, index: str, package: str, version: str, expected_workflow: str
 ) -> PublisherEvidence:
     """Require the Trusted Publisher identity expected for this package."""
-    source = trusted_publish_source(package, version)
+    source = trusted_publish_source(package, version, index=index)
     if source is None:
         raise RuntimeError(f"{package} {version}: no Trusted Publisher policy for this release")
     repository, ref = source
@@ -379,6 +379,7 @@ def _validate_publisher(
 
 def _verify_provenance(
     *,
+    index: str,
     package: str,
     version: str,
     filename: str,
@@ -425,6 +426,7 @@ def _verify_provenance(
                     publisher = _publisher_from_attestation(payload, attestation)
                     publisher = _validate_publisher(
                         publisher,
+                        index=index,
                         package=package,
                         version=version,
                         expected_workflow=expected_workflow,
@@ -435,6 +437,7 @@ def _verify_provenance(
 
 def _build_distribution_evidence(
     *,
+    index: str,
     package: str,
     version: str,
     release_file: dict[str, Any],
@@ -461,6 +464,7 @@ def _build_distribution_evidence(
         )
     provenance_url = _provenance_url(simple_payload, package, filename)
     predicate_type, subject_sha256, publisher = _verify_provenance(
+        index=index,
         package=package,
         version=version,
         filename=filename,
@@ -497,6 +501,7 @@ def _build_index_evidence(
         raise RuntimeError(f"{package} {index} version is {found_version!r}, expected {version!r}")
     simple_payload = _simple_json(simple_base_url, package)
     wheel = _build_distribution_evidence(
+        index=index,
         package=package,
         version=version,
         release_file=_release_file(project_payload, package, version, "wheel"),
@@ -504,6 +509,7 @@ def _build_index_evidence(
         expected_workflow=expected_workflow,
     )
     sdist = _build_distribution_evidence(
+        index=index,
         package=package,
         version=version,
         release_file=_release_file(project_payload, package, version, "sdist"),

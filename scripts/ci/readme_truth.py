@@ -397,7 +397,7 @@ def _check_trusted_publisher(
             f"{display_path} package {package_name} {index_name} {artifact_name} "
             "is missing trusted_publisher."
         ]
-    source = trusted_publish_source(package_name, package_version)
+    source = trusted_publish_source(package_name, package_version, index=index_name)
     if source is None:
         return [f"{display_path} has no authorized publisher for {package_name} {package_version}."]
     repository, ref = source
@@ -625,7 +625,7 @@ def check_pypi_publish_report(path: Path = PUBLISH_REPORT, *, candidate: bool = 
         ):
             if package.get(field) is not True:
                 errors.append(f"{display_path} package {name} has {field} != true.")
-        source = trusted_publish_source(name, recorded_version)
+        source = trusted_publish_source(name, recorded_version, index="pypi")
         if source is not None:
             run_path = github_repository_path(package.get("workflow_run_url"), source[0])
             if not run_path or not re.fullmatch(r"actions/runs/[1-9][0-9]*", run_path):
