@@ -32,19 +32,14 @@ flowchart LR
 5. **Apply handoff**: the browser never mutates uploads. The receipt shows the
    local CLI command shape for dry-run, apply, audit, and revert.
 
-## Runtime Split
+## Hosted runtime
 
-- **Cloudflare Workers Static Assets** serves the React/Vite frontend from
-  `playground/web/dist`.
-- **Hugging Face Docker Space** serves the FastAPI backend with stable
-  `/api/health`, `/api/samples/{name}`, `/api/analyze`, `/api/profile`, and
-  `/api/repair` routes. `/api/profile` and `/api/repair` remain compatibility
-  routes; `/api/analyze` is the primary playground workflow.
-- **Runtime config** lives in `playground/web/public/config.js` and is rendered
-  before deployment. It contains only the backend URL and must be served with
-  `Cache-Control: no-store`.
-- **Hashed assets** are long-cacheable. The frontend itself has no API keys and
-  no client-side persistence.
+Azure Container Apps serves the React frontend and FastAPI from the same
+origin. The API exposes `/api/health`, `/api/samples/{name}` and `/api/analyze`.
+The `/api/profile` and `/api/repair` routes remain available for compatibility.
+The [Workers fallback](https://dataforge.praneshrajan15.workers.dev/playground/)
+serves static assets and uses a separate Hugging Face API origin. Its runtime
+config supplies that backend URL and uses `Cache-Control: no-store`.
 
 The health contract is part of the public interface. A deployed backend must
 return `status`, `advanced_available`, and `max_upload_bytes`; advanced UI
@@ -89,12 +84,11 @@ Unknown accepted constraint IDs return `400 application/problem+json` with
 
 ## Model Demo
 
-The separate Gradio Space for the historical
-[DataForge-0.5B-SFT](https://huggingface.co/Praneshrajan15/DataForge-0.5B-SFT)
-checkpoint is intentionally labeled as experimental. New public model and Space
-artifacts should use DataForge names. The demo can propose repairs for short
-CSV snippets, but it does not apply fixes, does not produce verified transaction
-evidence, and should not be cited as the authoritative product workflow.
+The experimental [Gradio Space](https://huggingface.co/spaces/Praneshrajan15/dataforge-model)
+reported the [0.5B GRPO checkpoint](https://huggingface.co/Praneshrajan15/DataForge-0.5B-GRPO)
+in the December 4 deployment check. Its proposals require review. For a verified
+transaction, use the Playground's local CLI handoff.
+[Deployment check](https://github.com/praneshrajan15/dataforge/actions/runs/47296763337/job/144918116148)
 
 ## Deployment Checks
 
