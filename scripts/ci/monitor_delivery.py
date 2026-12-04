@@ -12,7 +12,7 @@ from threading import Thread
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "playground" / "monitor_playground.py"
 
 
-def test_monitor_observes_alert_delivery_and_rejection():
+def check_monitor_delivery():
     accepted = []
     rejecting = False
 
@@ -71,3 +71,8 @@ def test_monitor_observes_alert_delivery_and_rejection():
         finally:
             server.shutdown()
             thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    check_monitor_delivery()
+    print("Alert receiver accepted one report and the monitor surfaced the rejected delivery")

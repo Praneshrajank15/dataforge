@@ -176,6 +176,10 @@ jobs:
         if: ${{ !cancelled() && matrix.package == 'dataforge-07' }}
         run: |
           "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/installed_csv_delivery.py measurement
+      - name: Check warehouse dry-run and write refusal without credentials
+        if: ${{ !cancelled() && matrix.package == 'dataforge-07' }}
+        run: |
+          "$RUNNER_TEMP/installed/bin/python" -I scripts/ci/installed_csv_delivery.py warehouse
       - uses: actions/setup-node@v4
         if: matrix.package == 'dataforge-07'
         with:
@@ -208,9 +212,13 @@ jobs:
 
   monitor:
     if: ${{ inputs.journey_proof }}
-    name: Monitor to disposable alert recipient
+    name: Monitor to disposable alert recipient / repeat ${{ matrix.repeat }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        repeat: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -218,8 +226,8 @@ jobs:
           python-version: "3.12"
       - name: Check the operator-visible outcome of an unavailable site
         run: |
-          python -m pip install . httpx pytest
-          python -m pytest -o addopts='' tests/integration/test_monitor_delivery.py -q
+          python -m pip install . httpx
+          python -I scripts/ci/monitor_delivery.py
 
   openenv:
     if: ${{ inputs.journey_proof }}

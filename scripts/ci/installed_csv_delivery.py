@@ -78,6 +78,28 @@ def assert_private_export(report: str, canaries: tuple[str, ...]) -> None:
         assert canary not in report, "Private report contains an input canary"
 
 
+def check_warehouse_boundary(workspace: Path) -> None:
+    for backend in ("snowflake", "bigquery", "databricks"):
+        target = f"warehouse://{backend}?relation=example.invoices&row_id=id"
+        report = json.loads(cli(workspace, "repair", target, "--dry-run", "--json"))
+        plan = report["patch_plan"]
+        assert (plan["backend"], plan["relation"]) == (backend, "example.invoices")
+        assert plan["rows_scanned"] == 0 and plan["operations"] == []
+        assert plan["apply_supported"] is False and report["apply_receipt"] is None
+        assert plan["audit_metadata"]["adapter_status"] == "dry_run_only"
+        cli(
+            workspace,
+            "repair",
+            target,
+            "--apply",
+            "--json",
+            expected=1,
+            expected_diagnostic="apply is disabled",
+        )
+    assert not list(workspace.iterdir()), "Cloud boundary created unexpected local artifacts"
+    print("Warehouse boundary: each placeholder scanned zero rows and refused a write")
+
+
 def check_private_report(workspace: Path) -> None:
     source = workspace / "private-path-canary.csv"
     column = "private-column-canary"
@@ -140,5 +162,7 @@ if __name__ == "__main__":
             check_attestation(workspace, Path(arguments[0]).resolve())
         elif mode == "measurement":
             check_private_report(workspace)
+        elif mode == "warehouse":
+            check_warehouse_boundary(workspace)
         else:
             raise ValueError(f"Unknown check: {mode}")
