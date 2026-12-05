@@ -238,12 +238,46 @@ def test_constraints_review_textual_accepts_selected_candidate(tmp_path: Path) -
         async with review_app.run_test() as pilot:
             await pilot.press("a")
             await pilot.press("s")
+            assert not review_app.saved
+            await pilot.click("#back")
+            assert not review_app.saved
+            await pilot.press("s")
+            await pilot.click("#confirm")
 
     asyncio.run(exercise())
 
     reviewed = {candidate.candidate_id: candidate for candidate in review_app.artifact.candidates}
     assert review_app.saved is True
     assert reviewed[first_id].decision == "accepted"
+
+
+def test_textual_consequence_back_recomputes_and_cancel_discards(tmp_path: Path) -> None:
+    from dataforge.cli.constraints import SaveReviewScreen
+
+    csv_path = tmp_path / "fd.csv"
+    _write_fd_repairable_csv(csv_path)
+    artifact = _fd_artifact(csv_path)
+    app = ConstraintReviewApp(artifact)
+
+    async def exercise() -> None:
+        async with app.run_test() as pilot:
+            app.selected_candidate_id = _fd_candidate_id(artifact)
+            app.action_accept()
+            await pilot.press("s")
+            assert isinstance(app.screen, SaveReviewScreen)
+            assert app.screen.result["total_cells_rewritten"] == 1
+            assert not app.saved
+            await pilot.click("#back")
+            csv_path.write_bytes(b"changed\n")
+            await pilot.press("s")
+            assert isinstance(app.screen, SaveReviewScreen)
+            assert app.screen.result["available"] is False
+            assert "hash" in app.screen.result["reason"]
+            await pilot.click("#cancel")
+
+    asyncio.run(exercise())
+    assert not app.saved
+    assert all(row.decision == "pending" for row in artifact.candidates)
 
 
 class TestTestedConfidenceReachesItsConsumer:

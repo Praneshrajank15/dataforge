@@ -15,11 +15,13 @@ from rich.table import Table
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
-from textual.widgets import DataTable, Footer, Header, Input, Static
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, DataTable, Footer, Header, Input, Static
 
 from dataforge.cli.common import read_csv, resolve_cli_path
 from dataforge.detectors.base import FunctionalDependency
+from dataforge.limits import InputTooLargeError
 from dataforge.schema_inference import (
     REPAIR_SUPPORTED_CONSTRAINT_KINDS,
     ConstraintCandidate,
@@ -167,6 +169,46 @@ def _print_review_table(artifact: ConstraintReviewArtifact) -> None:
     Console().print(table)
 
 
+class SaveReviewScreen(ModalScreen[str]):
+    """Keep the selection editable until the reviewer has seen its consequence."""
+
+    BINDINGS = [Binding("escape", "back", "Back"), Binding("q", "cancel", "Cancel")]
+
+    def __init__(self, result: dict[str, Any]) -> None:
+        super().__init__()
+        self.result = result
+
+    def compose(self) -> ComposeResult:
+        lines = ["Consequence of newly accepted functional dependencies"]
+        if not self.result.get("applicable"):
+            lines.append("No newly accepted functional dependencies to preview.")
+        elif not self.result.get("available"):
+            lines.append(f"Preview unavailable: {self.result['reason']}")
+        else:
+            lines.append(f"Cells affected: {self.result['total_cells_rewritten']}")
+            for entry in self.result["dependencies"]:
+                lines.append(f"{entry['dependency']}: {entry['cells_rewritten']} cells")
+                if entry["example"]:
+                    lines.append(entry["example"])
+        lines.append("Other rule types are outside this preview. Save records the rule decisions.")
+        with VerticalScroll():
+            yield Static("\n".join(lines), markup=False, id="save-consequence")
+        with Horizontal(classes="save-buttons"):
+            yield Button("Back", id="back")
+            yield Button("Cancel review", id="cancel")
+            yield Button("Save decisions", id="confirm", variant="primary")
+
+    @on(Button.Pressed)
+    def choose(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id or "back")
+
+    def action_back(self) -> None:
+        self.dismiss("back")
+
+    def action_cancel(self) -> None:
+        self.dismiss("cancel")
+
+
 class ConstraintReviewApp(App[ConstraintReviewArtifact]):
     """Textual review UI for a constraint artifact."""
 
@@ -186,6 +228,7 @@ class ConstraintReviewApp(App[ConstraintReviewArtifact]):
     #note {
         height: 3;
     }
+    .save-buttons { height: 3; }
     """
 
     BINDINGS = [
@@ -197,10 +240,19 @@ class ConstraintReviewApp(App[ConstraintReviewArtifact]):
         Binding("q", "quit_without_save", "Quit"),
     ]
 
-    def __init__(self, artifact: ConstraintReviewArtifact) -> None:
+    def __init__(
+        self,
+        artifact: ConstraintReviewArtifact,
+        *,
+        source: Path | None = None,
+        consequence: bool = True,
+    ) -> None:
         """Create a review application for an already validated artifact."""
         super().__init__()
         self.artifact = artifact
+        self.original = artifact
+        self.source = source
+        self.consequence = consequence
         self.saved = False
         self.selected_candidate_id = (
             artifact.candidates[0].candidate_id if artifact.candidates else None
@@ -274,9 +326,22 @@ class ConstraintReviewApp(App[ConstraintReviewArtifact]):
         self.query_one("#note", Input).focus()
 
     def action_save(self) -> None:
-        """Exit the TUI with the reviewed artifact."""
-        self.saved = True
-        self.exit(self.artifact)
+        """Preview this selection before offering the final save."""
+        if not self.consequence:
+            self._finish_review("confirm")
+            return
+        try:
+            result = _acceptance_consequence(self.original, self.artifact, source=self.source)
+        except (OSError, ValueError, InputTooLargeError) as exc:
+            result = {"applicable": True, "available": False, "reason": str(exc)}
+        self.push_screen(SaveReviewScreen(result), self._finish_review)
+
+    def _finish_review(self, choice: str | None) -> None:
+        if choice == "confirm":
+            self.saved = True
+            self.exit(self.artifact)
+        elif choice == "cancel":
+            self.action_quit_without_save()
 
     def action_quit_without_save(self) -> None:
         """Exit the TUI without saving."""
@@ -598,13 +663,14 @@ def _warn_accepted_fd_queue_cost(artifact: ConstraintReviewArtifact) -> None:
     if not accepted_fds:
         return
     _console.print(
-        f"[yellow]{len(accepted_fds)} accepted functional dependencies will be able to "
-        "RAISE ISSUES and AUTHORIZE WRITES. Inferred FDs raise recall but can flood "
+        f"[yellow]{len(accepted_fds)} accepted functional dependencies can raise issues. "
+        "Using these mined rules as write authority requires --trust-mined-constraints. "
+        "Inferred FDs raise recall but can flood "
         "review (measured on hospital: 549 -> 10,373 flagged cells, 1.78 -> 22.80 cells per "
         "real error), and a false "
         "one lets the repairer overwrite cells that were already correct: measured 116 such "
         "cells on hospital, a 0.2046 harmful write rate, against zero under a premise whose "
-        "dependencies all hold. That is measured on the premise THIS keystroke creates -- the "
+        "dependencies all hold. That experiment explicitly trusted the "
         "miner's full output -- and supersedes the 86 previously reported here, which described "
         "a stricter premise no user is given. Per-dependency harm does not compose, so there is "
         "no per-candidate figure: summed in isolation it is 330 against 116 accepted together. "
@@ -691,7 +757,7 @@ def review_constraints(
         accept or reject or pending or note or output or dry_run or json_output
     )
     if not non_interactive:
-        app = ConstraintReviewApp(updated)
+        app = ConstraintReviewApp(updated, source=source, consequence=consequence)
         tui_result = app.run()
         if tui_result is None or not app.saved:
             _console.print("[yellow]Constraint review cancelled; no file was changed.[/yellow]")
@@ -700,7 +766,7 @@ def review_constraints(
 
     target_path = resolve_cli_path(output) if output is not None else resolved_path
     consequence_result: dict[str, Any] = {"applicable": False}
-    if consequence:
+    if consequence and non_interactive:
         consequence_result = _acceptance_consequence(
             artifact,
             updated,
