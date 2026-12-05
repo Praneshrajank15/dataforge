@@ -54,6 +54,18 @@ receiver step, including both repeats. A missing, duplicate, skipped or
 unsuccessful required check gives a nonzero exit and names the affected
 journey. Required names are maintained in `scripts/ci/run_journeys.py`.
 
+After an authorized publication, supply the validated publication report
+to qualify the release the resolver delivers:
+
+```bash
+python -I scripts/ci/run_journeys.py --ref main --release-report docs/evidence/pypi/publish_report.json
+```
+
+This checks the URL, digest and individual version of the core, MCP and
+dbt wheels in each applicable install. It also checks the versions observed
+at runtime and the producer version in the delivered core attestation.
+Missing or mixed-release evidence fails the named release check.
+
 The workflow resolves each PyPI distribution in two independent Python 3.12
 environments on hosted Linux. It observes CSV and DuckDB state, installed MCP
 stdio calls, an isolated browser-to-CLI handoff, exported proof and reports,
