@@ -19,4 +19,5 @@ prune .hf-space-repo
 prune .hf-space-stage
 prune .hf-space-stage-plan
 exclude llms.txt
+exclude DATAFORGE.local.md
 global-exclude __pycache__ *.py[cod] *.ipynb .pytest_cache .mypy_cache .ruff_cache .hypothesis

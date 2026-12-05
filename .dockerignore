@@ -47,6 +47,7 @@ tests/
 docs/
 documentation/
 knowledge base/
+DATAFORGE.local.md
 .agents/
 llms.txt
 notebooks/

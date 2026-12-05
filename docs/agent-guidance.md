@@ -2,6 +2,12 @@
 
 Use the [product direction](../PRODUCT.md) to judge whether a change serves the operator. Check the workspace, Git revision and installed command help before reasoning about a capability. A branch, an installed wheel and a running integration can be different editions. Use the relevant source or spec to resolve ambiguity and the installed command or a receipt from that exact build to establish observed behavior.
 
+## Choosing the scope of an engineering change
+
+Start at the entry point the operator uses and follow the result to its consumer. Name the outcome that fails today, the edition where it fails, and how someone can observe success. If the problem is a bad assumption about the user's job, revisit the product design as well as the implementation.
+
+Compare the smallest repair with a replacement. For a replacement, explain what changes for existing callers and saved state, how they can migrate or recover, and which observation would make you keep the current approach. Deliver the selected change across its affected interfaces. Verify it from the operator's entry point and report any remaining gap at the receiving end.
+
 ## Before changing data
 
 Identify the authorized change, source and receiving destination. A valid or likely value, an inferred constraint, a saved constraint review and permission to write are separate. When a key is missing or ambiguous, the old value is stale, or the writer cannot verify its binding, stop that edit and reopen the preview. Preserve unusual values outside the requested change.

@@ -6,6 +6,8 @@ on:
     paths: &guidance_paths
       - AGENTS.md
       - CLAUDE.md
+      - GEMINI.md
+      - .github/copilot-instructions.md
       - .cursor/rules/**
       - .gitignore
       - .agents/skills/dataforge-verify/**

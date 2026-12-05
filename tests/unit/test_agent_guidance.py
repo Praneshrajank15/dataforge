@@ -36,6 +36,10 @@ class TestAgentGuidance(unittest.TestCase):
         )
 
         self.assertIn("@AGENTS.md", claude.splitlines())
+        gemini = (REPO / "GEMINI.md").read_text(encoding="utf-8")
+        self.assertIn("@./AGENTS.md", gemini.splitlines())
+        copilot = (REPO / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+        self.assertIn("(../AGENTS.md)", copilot)
         _, frontmatter, body = cursor.split("---", maxsplit=2)
         self.assertIn("alwaysApply: true", frontmatter.strip().splitlines())
         self.assertIn("(../../AGENTS.md)", body)
