@@ -319,6 +319,10 @@ def test_dispatch_native_duckdb_apply_writes_when_schema_declares_fd(
     payload = json.loads(txn_files[0].read_text(encoding="utf-8"))
     assert payload["patch_plan"]["schema_version"] == "patch_plan_v1"
     assert payload["apply_receipt"]["ok"] is True
+    assert payload["requested_mode"] == "apply"
+    assert payload["outcome"] == "relation_committed"
+    assert payload["inspected_target"] == payload["apply_receipt"]["target"]
+    assert payload["apply_receipt"]["txn_id"]
 
 
 def test_explicit_mode_overrides_profile_default(tmp_path: Path) -> None:

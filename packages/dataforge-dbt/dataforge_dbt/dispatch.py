@@ -14,7 +14,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
 import yaml
 from dataforge import (
@@ -92,6 +93,9 @@ class DbtTransaction(BaseModel):
     relation: str = Field(min_length=1)
     column: str = Field(min_length=1)
     mode: str = Field(pattern="^apply$")
+    requested_mode: Literal["apply"] = "apply"
+    outcome: Literal["export_inspected", "relation_committed", "no_changes"]
+    inspected_target: str
     created_at: datetime
     issues: list[dict[str, object]] = Field(default_factory=list)
     patch_plan: dict[str, object] | None = None
@@ -137,8 +141,20 @@ def dispatch(request: DispatchRequest) -> list[Issue]:
             f"DataForge refuse mode blocked dbt relation '{request.relation}' because UNSAFE issues were detected."
         )
 
-    if config.mode == "apply" and issues:
-        _write_transaction(config.transaction_dir, request=request, issues=issues)
+    if config.mode == "apply":
+        _write_transaction(
+            config.transaction_dir,
+            request=request,
+            issues=issues,
+            outcome="export_inspected",
+            inspected_target=str(input_csv.resolve()),
+        )
+    else:
+        _LOGGER.info(
+            "DATAFORGE_DBT requested_mode=%s outcome=export_inspected target=%s",
+            config.mode,
+            input_csv.resolve(),
+        )
 
     return issues
 
@@ -345,15 +361,24 @@ def _dispatch_table_store_relation(
             f"DataForge refuse mode blocked dbt relation '{request.relation}' because UNSAFE issues were detected."
         )
 
-    if config.mode == "apply" and issues:
+    if config.mode == "apply":
+        committed = store_result.apply_receipt
+        if committed is None or not committed.ok:
+            raise DataForgeDbtDispatchError("Native apply returned no successful store receipt.")
         _write_transaction(
             config.transaction_dir,
             request=request,
             issues=issues,
+            outcome="relation_committed" if store_result.patch_plan.operations else "no_changes",
+            inspected_target=store.target,
             patch_plan=store_result.patch_plan.model_dump(mode="json"),
-            apply_receipt=store_result.apply_receipt.model_dump(mode="json")
-            if store_result.apply_receipt is not None
-            else None,
+            apply_receipt=committed.model_dump(mode="json"),
+        )
+    else:
+        _LOGGER.info(
+            "DATAFORGE_DBT requested_mode=%s outcome=relation_inspected target=%s",
+            config.mode,
+            store.target,
         )
     return issues
 
@@ -605,6 +630,8 @@ def _write_transaction(
     *,
     request: DispatchRequest,
     issues: list[Issue],
+    outcome: Literal["export_inspected", "relation_committed", "no_changes"],
+    inspected_target: str,
     patch_plan: dict[str, object] | None = None,
     apply_receipt: dict[str, object] | None = None,
 ) -> Path:
@@ -621,30 +648,51 @@ def _write_transaction(
     Raises:
         DataForgeDbtDispatchError: If the transaction file cannot be written.
     """
-    transaction_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(UTC)
     safe_relation = "".join(
         ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in request.relation
     )
-    output_path = transaction_dir / f"dataforge-dbt-{safe_relation}-{timestamp:%Y%m%d%H%M%S}.jsonl"
+    output_path = (
+        transaction_dir
+        / f"dataforge-dbt-{safe_relation}-{timestamp:%Y%m%d%H%M%S}-{uuid4().hex}.jsonl"
+    )
     transaction = DbtTransaction(
         relation=request.relation,
         column=request.column,
         mode="apply",
+        outcome=outcome,
+        inspected_target=inspected_target,
         created_at=timestamp,
         issues=[issue.model_dump(mode="json") for issue in issues],
         patch_plan=patch_plan,
         apply_receipt=apply_receipt,
     )
+    staged = None
     try:
-        output_path.write_text(
-            json.dumps(transaction.model_dump(mode="json"), sort_keys=True) + "\n", encoding="utf-8"
-        )
+        transaction_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            dir=transaction_dir, prefix=".receipt-", delete=False
+        ) as handle:
+            staged = Path(handle.name)
+            handle.write((transaction.model_dump_json() + "\n").encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(staged, output_path)
     except OSError as exc:
         raise DataForgeDbtDispatchError(
-            f"Could not write DataForge dbt transaction file: {exc}"
+            f"Hook outcome={outcome}, target={inspected_target}, "
+            f"store transaction={apply_receipt.get('txn_id') if apply_receipt else None}; "
+            f"could not publish the dbt receipt: {exc}"
         ) from exc
-    _LOGGER.info("DATAFORGE_DBT transaction_written path=%s", output_path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+    _LOGGER.info(
+        "DATAFORGE_DBT transaction_written path=%s requested_mode=apply outcome=%s target=%s",
+        output_path,
+        outcome,
+        inspected_target,
+    )
     return output_path
 
 

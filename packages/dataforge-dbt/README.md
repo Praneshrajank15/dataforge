@@ -187,3 +187,12 @@ PyPI API tokens to GitHub Secrets.
 ## When this is the wrong tool
 
 Use dbt tests or warehouse constraints first for deterministic rules such as `not_null`, `unique`, accepted values, and referential integrity. Use `dataforge-dbt` when you want DataForge's anomaly detectors and repair audit trail around messy values that are hard to express as static SQL tests.
+
+## Reading hook receipts
+
+On the keyed-workflow development branch, each completed apply-mode hook logs
+its own receipt path, requested mode, observed outcome and target. For a CSV
+export, `export_inspected` identifies the file the hook examined. For a
+committed relation update, `relation_committed` identifies the native store
+receipt and its transaction ID. Compare the receiver through its ordinary
+query. Earlier JSONL receipts may have only `mode`, which records the request.
