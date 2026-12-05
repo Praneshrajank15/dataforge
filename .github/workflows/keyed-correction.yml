@@ -1,0 +1,58 @@
+name: Keyed correction journey
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/keyed-correction-workflow]
+  pull_request:
+    paths:
+      - dataforge/keyed_batch.py
+      - dataforge/examples/**
+      - dataforge/cli/approved_batch.py
+      - dataforge/cli/quickstart.py
+      - dataforge/cli/constraints.py
+      - packages/dataforge-dbt/dataforge_dbt/dispatch.py
+      - scripts/ci/installed_keyed_correction.py
+      - .github/workflows/keyed-correction.yml
+permissions:
+  contents: read
+jobs:
+  installed:
+    name: Installed journey (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install candidate wheels
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip wheel --no-deps --wheel-dir dist . ./packages/dataforge-dbt
+          $packages = @(Get-ChildItem dist/*.whl)
+          if ($packages.Count -ne 2) { throw "Expected core and dbt wheels" }
+          New-Item -ItemType Directory evidence
+          python -m pip install --report evidence/install.json @($packages.FullName) pytest pytest-xdist
+          python -m pip check
+          $packages | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash + '  ' + $_.Name
+          } | Out-File evidence/wheels.txt
+      - name: Run installed operator journey
+        run: python -I scripts/ci/installed_keyed_correction.py evidence/journey.json
+      - name: Review before Save and preserve hook receipts
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pytest -q tests/unit/test_cli_constraints.py -k textual --junitxml=evidence/review.xml
+          python -m pytest -q packages/dataforge-dbt/integration_tests/test_receipt_retention.py packages/dataforge-dbt/integration_tests/test_end_to_end.py::test_dispatch_native_duckdb_apply_writes_when_schema_declares_fd --junitxml=evidence/dbt.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keyed-correction-${{ matrix.os }}
+          path: evidence
