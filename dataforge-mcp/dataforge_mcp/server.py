@@ -48,13 +48,14 @@ def create_server(
     mcp = FastMCP(
         "DataForge",
         instructions=(
-            "Execute exact CSV batches already approved by the local operator."
+            "Use dataforge_apply_approved_batch to execute the exact digest already approved "
+            "by the local operator. Read the outcome and verify the recipient separately."
             if approval_root is not None
-            else "DataForge is a neuro-symbolic tabular verification and repair guardrail. "
-            "Use read-only tools (profile, detect_errors, review_rank, verify_fix) to inspect "
-            "and dry-check candidate edits, and reversible transaction tools "
-            "(verify_and_apply, apply_repairs, agent_repair, revert) to commit proven repairs "
-            "with offline-verifiable in-toto/DSSE attestations."
+            else "Use the profiling and verification tools to inspect and preview proposed "
+            "edits. Obtain write authority before requesting apply mode. Follow each tool's "
+            "advertised verification policy and check the reported outcome and strength. "
+            "Use dataforge_revert with the transaction ID for repair recovery. "
+            "Read the recipient separately to verify delivery."
         ),
         host=host,
         port=port,

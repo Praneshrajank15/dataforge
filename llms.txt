@@ -1,13 +1,14 @@
 # DataForge
 
-> Verification-gated data guardrail and repair engine for autonomous AI agents and tabular data pipelines.
+> Plan, verify, apply and recover scoped tabular data changes.
 
-DataForge intercepts proposed cell edits before they touch user data, verifies each candidate against an operator-declared schema premise (`YAML`/`JSON`) using N-version checking (`SMTVerifier` backed by Z3 plus an independent `DirectVerifier`), enforces a table conservation constitution (`SafetyFilter` + `t_0` conservation invariants), commits only proven edits inside byte-reversible hash-chained transactions, and emits portable offline-verifiable in-toto / DSSE attestations bound to the transaction journal head. Edits without a declared premise or failing verification are held for review with explicit `unsat_core` proof obligations rather than silently written.
+Use the installed command help or advertised MCP tools to choose a supported workflow. Exact approved CSV batches bind an operator's approval to a reviewed digest. Ordinary repair transactions use their own safety policy, verification and recovery artifacts. Read the receiving destination independently to confirm delivery.
 
 ## Core Documentation
 
+- [Agent Guidance](docs/agent-guidance.md): Project rules, edition checks and how to report outcomes.
 - [README](README.md): Installation, CLI commands, benchmark summary, and quickstart entry points.
-- [Product Constitution](PRODUCT.md): Proven-only write authority, honesty invariants, and anti-corruption rules.
+- [Product Direction](PRODUCT.md): Operator workflow and commitments.
 - [System Architecture](ARCHITECTURE.md): End-to-end verification pipeline, N-version solvers, safety filter, and transaction journal.
 - [Decision Log](DECISIONS.md): Append-only engineering and empirical decision history.
 

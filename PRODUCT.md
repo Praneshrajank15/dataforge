@@ -1,3 +1,22 @@
+# DataForge product direction
+
+Help a data owner see exactly which records a proposed correction would change, approve those changes, and verify what the recipient actually received, including after undo.
+
+## Product commitments
+
+- Let SQL, Python, a person or a model propose an edit. Preserve identifiers as data, bind a preview to the inspected source and show exactly what the proposed edit changes. An ambiguous identity or stale snapshot holds the request.
+- Keep premise review, repair verification and write authority distinct. State the scope of any proof. For an exact approved CSV batch, the operator authorizes the reviewed digest. For ordinary repairs, the applicable schema, policy and path determine what is checked.
+- Report the writer's observed result and the correct recovery identifier. Ordinary repair transactions and exact approved batches have different recovery paths. A committed write or a successful recovery establishes a source result. Read the recipient independently before claiming delivery or restored delivery.
+- Use the normal installed entry point to prove a product claim. Compare with the simplest native workflow that could answer the operator's question. Prefer native assertions when they suffice. Invest in extensions when a real user or integration demonstrates a need and the result can be checked through its normal entry point.
+- Preserve evidence and qualify claims by edition, premise and stage. [Agent guidance](docs/agent-guidance.md)
+
+The keyed CSV journey describes commands for an edition that advertises the batch workflow. Check the installed command help and trace the artifact to its producer revision. [Quickstart](docs/docs/quickstart.md) · [README](README.md) · [Engineering decision history](DECISIONS.md)
+
+<details>
+<summary>Earlier product constitution and research history</summary>
+
+The original text below records the project's prior decisions and measurements. Its thesis, mission, competitive claims and write-path inventory describe earlier stages. Use the commitments above, current capability evidence and the relevant contract when deciding what to build or promise.
+
 # DataForge — Product Constitution
 
 This is the canonical statement of what DataForge is, why it exists, and the
@@ -769,3 +788,5 @@ removing them would have destroyed product coverage under cover of a cleanup.
   dependency-ordered plan to reach it is [docs/ROADMAP_FULL_VISION.md](docs/ROADMAP_FULL_VISION.md).
 
 License: Apache-2.0.
+
+</details>

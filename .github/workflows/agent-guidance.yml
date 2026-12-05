@@ -1,0 +1,45 @@
+name: Agent guidance
+
+on:
+  push:
+    branches: [main, codex/agent-guidance]
+    paths: &guidance_paths
+      - AGENTS.md
+      - CLAUDE.md
+      - .cursor/rules/**
+      - .gitignore
+      - .agents/skills/dataforge-verify/**
+      - docs/agent-guidance.md
+      - docs/quantitative_claims.yaml
+      - PRODUCT.md
+      - llms.txt
+      - dataforge-mcp/dataforge_mcp/server.py
+      - tests/unit/test_agent_guidance.py
+      - tests/unit/test_agent_geo_surface.py
+      - tests/unit/test_claude_md_scope.py
+      - .github/workflows/agent-guidance.yml
+  pull_request:
+    paths: *guidance_paths
+
+permissions:
+  contents: read
+
+jobs:
+  guidance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check project entry points and recovery routing in a clean checkout
+        run: python tests/unit/test_agent_guidance.py
+      - name: Install dependencies for existing documentation contracts
+        run: python -m pip install -e . -e ./dataforge-mcp pytest
+      - name: Check advertised commands, instruction budget and claim provenance
+        run: |
+          python -m pytest -q tests/unit/test_agent_geo_surface.py tests/unit/test_claude_md_scope.py
+          python scripts/ci/docs_truth.py --check

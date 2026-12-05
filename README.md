@@ -1037,12 +1037,12 @@ runs, and training/evaluation research.
 
 ## Repository Docs
 
-- [PRODUCT.md](PRODUCT.md) - the product constitution (purpose, philosophy, principles, vision, mission); the canonical source other docs defer to
-- [.cursor/rules/dataforge.md](.cursor/rules/dataforge.md) - always-applied contribution rules
+- [Product direction](PRODUCT.md) - project purpose, commitments and history
+- [Project entry point](AGENTS.md) - onboarding for tools and contributors
 - [ARCHITECTURE.md](ARCHITECTURE.md) - current system architecture and dependencies
 - [DECISIONS.md](DECISIONS.md) - technical decision log
 - [CONTRIBUTING.md](CONTRIBUTING.md) - workflow and code standards
-- [CLAUDE.md](CLAUDE.md) - living gotcha log for agent sessions
+- [Agent guidance](docs/agent-guidance.md) - operation, evidence and instruction delivery
 - [SECURITY.md](SECURITY.md) - vulnerability reporting policy
 - [specs/SPEC_TEMPLATE.md](specs/SPEC_TEMPLATE.md) - template for new module specs
 

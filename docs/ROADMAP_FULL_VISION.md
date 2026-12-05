@@ -1,5 +1,7 @@
 # Full-Vision Roadmap (external-truth gate)
 
+> Historical roadmap for the original vision. The current [product direction](../PRODUCT.md) governs new work. Confirm present capabilities through current installed help and retained results.
+
 The "full original DataForge vision" is complete only when **external state proves
 it** — not when code, tests, and docs say so. That bar is enforced by:
 

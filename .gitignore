@@ -132,3 +132,6 @@ eval/results/*.quick.json
 # Local knowledge base and generated receiver-grader data.
 /knowledge base/
 /.dataforge/receiver-grader/
+
+# Optional project instructions for the local checkout.
+/DATAFORGE.local.md

@@ -1,20 +1,5 @@
 # Contributors
 
-Design Partner Gate: NOT MET as of 2026-05-22.
+Contributions and attributed external feedback are welcome. The [contribution guide](CONTRIBUTING.md) covers how to participate.
 
-DataForge does not currently claim design-partner, pilot-user, or customer
-validation evidence. Contributors and external feedback partners will be listed
-only after all evidence criteria are met.
-
-Evidence criteria:
-
-- Attributed handle or organization.
-- Feedback link, issue, transcript excerpt, or review artifact.
-- Date of feedback.
-- Explicit permission-to-list confirmation.
-
-No current attributed design-partner evidence exists.
-
----
-
-PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow.
+List external design-partner, pilot or customer validation when the contributor has granted permission to be named and the entry includes the date, attribution, and a review or feedback artifact that supports the claim. Repository activity and synthetic trials establish different kinds of evidence.

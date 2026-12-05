@@ -1,5 +1,7 @@
 # DataForge Strategy — Center of Gravity (decision)
 
+> Historical strategy decision. See the current [product direction](../PRODUCT.md) and [engineering decision history](../DECISIONS.md) before resuming work from this record.
+
 Status: **decided** with the maintainer (2026-07-19). This is a decision record,
 not open-ended strategy prose. It is grounded in measured evidence, and it changes
 what DataForge leads with.
