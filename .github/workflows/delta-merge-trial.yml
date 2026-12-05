@@ -41,6 +41,8 @@ jobs:
         run: python -I scripts/delta_merge_trial/replay.py evidence/replay.json
       - name: Check the independent expected outcomes
         run: python -I scripts/delta_merge_trial/grade.py evidence/replay.json
+      - name: Compare the native check and review command
+        run: python -m scripts.delta_merge_trial.compare evidence/replay.json evidence/comparison.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
