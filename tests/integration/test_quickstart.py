@@ -46,7 +46,7 @@ class TestQuickstart:
         fixture stopped earning a repair or a detector lost its write path -- both are
         findings to investigate, not assertions to relax.
         """
-        result = runner.invoke(app, ["quickstart"])
+        result = runner.invoke(app, ["quickstart", "--detector-demo"])
         assert result.exit_code == 0
         assert repair_count(result.output) >= 1, (
             "the quickstart demo reported zero repairs while still printing that every "
@@ -60,14 +60,14 @@ class TestQuickstart:
         The product's whole position is that it repairs a narrow, provable subset and flags
         the rest. A fixture where every issue is repaired would misrepresent that.
         """
-        result = runner.invoke(app, ["quickstart"])
+        result = runner.invoke(app, ["quickstart", "--detector-demo"])
         detected = re.search(r"Detected\s+(\d+)\s+data-quality issue", result.output)
         assert detected is not None
         assert int(detected.group(1)) > repair_count(result.output)
 
     def test_quickstart_states_that_a_premise_is_required(self) -> None:
         """Nothing writes without a declared premise, so the demo must say so."""
-        result = runner.invoke(app, ["quickstart"])
+        result = runner.invoke(app, ["quickstart", "--detector-demo"])
         assert "declared premise" in result.output
 
     def test_quickstart_is_listed_in_help(self) -> None:

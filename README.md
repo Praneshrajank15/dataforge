@@ -4,6 +4,31 @@ DataForge detects potential errors in tables, checks proposed repairs against
 constraints, and journals writes. A value can satisfy a constraint and still be
 wrong for the record. The installed version matters when deciding to enable writes.
 
+## Start with an invoice correction
+
+In this checkout, run `dataforge quickstart` to follow a correction from the
+owner's business key to the recipient's copy. Invoice `004` changes from
+`100` to `90`. Invoice `4` keeps its valid `1000`. The example checks every
+row after apply, refresh and undo. It uses temporary files.
+
+For your own CSV, put the intended changes in `corrections.json` and run:
+
+```json
+[{"where":{"invoice_id":"004"},"column":"amount","expected_old_value":"100","new_value":"90"}]
+```
+
+```bash
+dataforge plan-batch invoices.csv --changes corrections.json --out plan.json
+dataforge approve-batch plan.json
+dataforge apply-batch <reviewed-digest>
+dataforge undo-batch <reviewed-digest>
+```
+
+Compare the digest at approval with the keyed preview. Use a fresh plan filename
+and keep the plan private. All changes use one unique, nonempty string key.
+The PyPI 0.1.3 release predates `plan-batch`. The [walkthrough](docs/docs/quickstart.md)
+includes the independent receiver check and installation instructions for this checkout.
+
 ## Identifying a PyPI 0.1.3 installation
 
 The released 0.1.3 core wheel reports `0.1.2` in `dataforge --version`
@@ -335,11 +360,10 @@ Read the output the same way we read ours: `repaired_a_real_error` next to
 hospital corrupts 116 already-correct cells for 451 repairs, and if your table disagrees
 with that we would rather know.
 
-Or run the bundled demo (works from any install, no files needed). It ships a schema,
-because nothing in this product repairs without a declared premise:
+The detector demo in this checkout includes a declared schema and bundled data.
 
 ```bash
-dataforge quickstart
+dataforge quickstart --detector-demo
 ```
 
 ## Coverage: what DataForge can and cannot safely fix

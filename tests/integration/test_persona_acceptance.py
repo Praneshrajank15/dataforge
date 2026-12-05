@@ -57,7 +57,7 @@ class TestMarcusGetsValueInSeconds:
 
     def test_quickstart_delivers_a_repair_not_just_a_sentence(self) -> None:
         started = time.perf_counter()
-        result = runner.invoke(app, ["quickstart"])
+        result = runner.invoke(app, ["quickstart", "--detector-demo"])
         elapsed = time.perf_counter() - started
         assert result.exit_code == 0
         assert elapsed < 10.0

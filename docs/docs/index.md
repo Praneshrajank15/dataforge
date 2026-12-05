@@ -6,6 +6,10 @@ files. It profiles CSVs, proposes deterministic repairs, checks
 changes through safety and verification gates, and records applied fixes in a
 reversible transaction log.
 
+Start with the [keyed invoice walkthrough](quickstart.md). It follows one
+owner-approved correction all the way to the recipient and back through undo.
+The installed example also keeps a legitimate unusual invoice in view.
+
 The PyPI/TestPyPI distribution family is `dataforge_07*` because the
 unqualified `dataforge` project name is occupied by unrelated packages.
 `pip install dataforge_07` installs the `dataforge` import namespace and

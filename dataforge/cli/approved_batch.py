@@ -21,6 +21,25 @@ from dataforge.transactions.files import SourceLockError
 StateRoot = Annotated[Path, typer.Option(help="Local, operator-controlled approval directory.")]
 
 
+def plan_batch(
+    source: Path,
+    changes: Annotated[Path, typer.Option(help="JSON array of keyed corrections.")],
+    out: Annotated[Path, typer.Option(help="New local JSON plan to review and approve.")],
+) -> None:
+    """Preview exact changes by business key and save an unapproved CSV batch."""
+    from dataforge.keyed_batch import plan_keyed_batch, save_new_plan
+
+    try:
+        batch, items = plan_keyed_batch(source, changes)
+        save_new_plan(out, batch)
+    except (OSError, ValueError, csv.Error) as exc:
+        _emit("held", reason=str(exc))
+        raise typer.Exit(1) from exc
+    for item in items:
+        typer.echo(item.model_dump_json(), err=True)
+    _emit("planned", batch.sha256())
+
+
 def _emit(status: str, digest: str | None = None, reason: str | None = None) -> None:
     typer.echo(
         json.dumps({"status": status, "digest": digest, "reason": reason}), err=reason is not None

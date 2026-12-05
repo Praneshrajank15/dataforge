@@ -196,6 +196,10 @@ def _run_disaster_demo(*, json_output: bool) -> None:
 
 
 def quickstart(
+    detector_demo: Annotated[
+        bool,
+        typer.Option("--detector-demo", help="Preview detector repairs on the premised fixture."),
+    ] = False,
     disaster_demo: Annotated[
         bool,
         typer.Option(
@@ -208,13 +212,35 @@ def quickstart(
         bool,
         typer.Option(
             "--json",
-            help="Emit machine-readable JSON output (supported with --disaster-demo).",
+            help="Emit the keyed workflow or disaster demo observations as JSON.",
         ),
     ] = False,
 ) -> None:
-    """Run a guided demo: profile and verify repairs on bundled, premised data."""
+    """Follow an invoice correction through approval, delivery, and recovery."""
+    if detector_demo and disaster_demo:
+        raise typer.BadParameter("Choose one demo.")
     if disaster_demo:
         _run_disaster_demo(json_output=json_output)
+    if not detector_demo:
+        from dataforge.examples.keyed_quickstart import run_example
+
+        try:
+            report = run_example()
+        except (OSError, ValueError) as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        if json_output:
+            typer.echo(json.dumps(report, indent=2))
+        else:
+            typer.echo(
+                "DataForge Quickstart\n"
+                "Invoice 004 was approved for 100 -> 90. Invoice 4 retained its valid 1000.\n"
+                "After apply, the source matched and the recipient still held the original.\n"
+                "After refresh, the recipient matched every expected row and column.\n"
+                "Undo restored the original bytes. The recipient recovered after a second refresh.\n"
+                "Try plan-batch, approve-batch, apply-batch and undo-batch with your own correction."
+            )
+        return
     console = Console()
     from dataforge.engine.repair import RepairPipelineRequest, run_repair_pipeline
 

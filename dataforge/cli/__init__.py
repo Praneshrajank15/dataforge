@@ -49,6 +49,7 @@ _LAZY_COMMANDS: Final[dict[str, str]] = {
     "quickstart": "dataforge.cli.quickstart:quickstart",
     "repair": "dataforge.cli.repair:repair",
     "verify-apply": "dataforge.cli.verify_apply:verify_apply",
+    "plan-batch": "dataforge.cli.approved_batch:plan_batch",
     "approve-batch": "dataforge.cli.approved_batch:approve_batch",
     "apply-batch": "dataforge.cli.approved_batch:apply_batch",
     "undo-batch": "dataforge.cli.approved_batch:undo_batch",
@@ -141,7 +142,7 @@ class _LazyTyperGroup(typer.core.TyperGroup):
 
 app: typer.Typer = typer.Typer(
     cls=_LazyTyperGroup,
-    help="DataForge - AI-powered data-quality detection and repair.",
+    help="Review keyed corrections with plan-batch, approve and apply the exact edits, or undo them. Start with quickstart.",
     no_args_is_help=True,
 )
 
@@ -156,7 +157,7 @@ def _main(
         is_eager=True,
     ),
 ) -> None:
-    """DataForge - AI-powered data-quality detection and repair."""
+    """Review, apply, and verify tabular corrections."""
     if version:
         from dataforge import __version__
 

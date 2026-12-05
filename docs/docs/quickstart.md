@@ -30,9 +30,57 @@ python -m pip install -e ".[dev]"
 
 The installed import namespace and CLI command remain `dataforge`.
 
-From an empty directory, run `dataforge quickstart` to preview a repair on the
-bundled sample. To see a verified change, attestation and byte-for-byte rollback
-on a temporary fixture, run:
+### Correct an invoice and inspect the recipient
+
+Use the development checkout above for the keyed workflow. The public 0.1.3
+wheel predates this command. `dataforge quickstart` runs the complete example
+in a temporary directory. `dataforge quickstart --json` returns the measured
+source and recipient observations.
+
+To walk it yourself, save the following as `invoices.csv`. Keep a copy named
+`original.csv` and give the recipient a separate copy named `received.csv`.
+
+```csv
+invoice_id,amount
+004,100
+4,1000
+```
+
+The owner authorized only invoice `004` to change from `100` to `90`.
+Save the following as `corrections.json`. Keep identifiers and values as strings.
+
+```json
+[{"where":{"invoice_id":"004"},"column":"amount","expected_old_value":"100","new_value":"90"}]
+```
+
+```bash
+dataforge plan-batch invoices.csv --changes corrections.json --out plan.json
+dataforge approve-batch plan.json
+dataforge apply-batch <reviewed-digest>
+python -m dataforge.examples.check_invoices original.csv received.csv --after-correction
+```
+
+Read the keyed preview and enter its digest at the approval prompt. The last
+command exits 1 while the recipient still has the original file. Refresh
+`received.csv` from `invoices.csv` and repeat the check. It exits 0 when the
+full table matches the authorized outcome, including invoice `4`. Reordering
+the source between preview and apply requires a fresh plan.
+
+```bash
+dataforge undo-batch <reviewed-digest>
+python -m dataforge.examples.check_invoices original.csv received.csv
+```
+
+The recipient check again exits 1 until you refresh the copy. Undo restores
+the local source bytes. The example checker uses Python's standard library
+and an explicit expectation for this invoice. Use the actual downstream query
+or export for your own workflow. Keep plans and approval records in a private
+directory because they contain reviewed values.
+
+### Explore the detector and attestation demos
+
+Run `dataforge quickstart --detector-demo` for the bundled repair preview.
+To see a verified change, attestation and byte-for-byte rollback, run:
 
 ```bash
 dataforge quickstart --disaster-demo --json
