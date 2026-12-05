@@ -198,11 +198,11 @@ def _verify(
         payload["install_seconds"] = round(install_seconds, 3)
     if package == "dataforge-07-dbt":
         payload["registry_release"]["relation_binding_and_revert_smoke"] = True
-    log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    identity_errors = []
     if writer and not unpinned:
         runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
         if runtime != versions:
-            raise ValueError(f"Writer runtime versions {runtime} disagree with {versions}")
+            identity_errors.append(f"Writer runtime versions {runtime} disagree with {versions}")
         if package == CORE:
             console_versions = [
                 step["stdout_tail"].strip()
@@ -210,7 +210,12 @@ def _verify(
                 if step["name"] == "version"
             ]
             if console_versions != [f"dataforge {versions[CORE]}"]:
-                raise ValueError(f"Unexpected CLI version output: {console_versions}")
+                identity_errors.append(f"Unexpected CLI version output: {console_versions}")
+    if identity_errors:
+        payload.update(ok=False, writer_identity_errors=identity_errors)
+    log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if identity_errors:
+        raise ValueError(" / ".join(identity_errors))
 
 
 def main() -> None:

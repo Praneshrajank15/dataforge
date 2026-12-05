@@ -2,8 +2,8 @@
   "schema": 1,
   "note": "Derived, never hand-written. Refresh with 'python scripts/ci/gate_population.py --emit' and explain any change in the commit message: a shrinking population is a weaker gate, not a faster one.",
   "pytest": {
-    "node_id_count": 3364,
-    "node_ids_sha256": "ce9aad9b924877199bcb7efe7769ea601ffeca4d92f1869cdf3352702bf1d4af",
+    "node_id_count": 3366,
+    "node_ids_sha256": "68d61aef050b91d18c9275d8f30f2f0f27adda3f647f097c7248c2454526fb4e",
     "node_ids": [
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_pii_overwrite_is_blocked",
       "tests/adversarial/test_agent_safety.py::TestAgentSafetyIsNonNegotiable::test_prompt_injection_in_data_does_not_bypass_gate",
@@ -2699,6 +2699,8 @@
       "tests/unit/test_run_condition.py::test_plan_run_within_guard",
       "tests/unit/test_run_journeys.py::TestJourneyVerdict::test_complete_receipt_allows_an_intentionally_skipped_live_job",
       "tests/unit/test_run_journeys.py::TestJourneyVerdict::test_green_workflow_with_incomplete_evidence_fails",
+      "tests/unit/test_run_journeys.py::TestJourneyVerdict::test_release_command_requires_the_receivers_from_its_own_run",
+      "tests/unit/test_run_journeys.py::TestJourneyVerdict::test_release_verdict_rejects_mixed_writers_and_mislabeled_output",
       "tests/unit/test_rwd_corpus_fetcher.py::test_each_named_relation_is_in_the_manifest[adult.csv]",
       "tests/unit/test_rwd_corpus_fetcher.py::test_each_named_relation_is_in_the_manifest[claims.csv]",
       "tests/unit/test_rwd_corpus_fetcher.py::test_each_named_relation_is_in_the_manifest[dblp10k.csv]",

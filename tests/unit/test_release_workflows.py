@@ -53,6 +53,7 @@ def test_registry_smoke_keeps_checkout_and_resolver_versions_independent(
     # A compatible dependency can resolve to a different release than the ordinary input package.
     core_version = "0.1.1" if unpinned else checkout_version
     versions = {core: core_version, package: resolved_version}
+    reported_version = resolved_version
 
     def artifact_url(name: str, version: str) -> str:
         return f"https://files.pythonhosted.org/{name}-{version}-py3-none-any.whl"
@@ -98,7 +99,7 @@ def test_registry_smoke_keeps_checkout_and_resolver_versions_independent(
             monkeypatch.setitem(main.__globals__, "check_mcp", check_mcp)
             modules = {
                 "dataforge": SimpleNamespace(__version__=core_version),
-                "dataforge_mcp": SimpleNamespace(__version__=resolved_version),
+                "dataforge_mcp": SimpleNamespace(__version__=reported_version),
             }
             monkeypatch.setitem(
                 main.__globals__,
@@ -130,6 +131,11 @@ def test_registry_smoke_keeps_checkout_and_resolver_versions_independent(
     release = json.loads(smoke.read_text(encoding="utf-8"))["registry_release"]
     assert release["version"] == resolved_version
     assert release["core_version"] == core_version
+    if not unpinned:
+        reported_version = "0.1.0"
+        with pytest.raises(ValueError, match="Writer runtime versions"):
+            verify("pypi", package, output, by_name=True)
+        assert json.loads(smoke.read_text(encoding="utf-8"))["ok"] is False
 
 
 def test_pypi_workflow_refuses_prerelease_versions() -> None:
