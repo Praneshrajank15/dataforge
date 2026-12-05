@@ -21,7 +21,7 @@ For comparative measurements, fix the premise, corpus, metric, flags and stage. 
 
 ## Resume older work
 
-Treat dated plans, captured prompts and old experiments as historical evidence. Verify that a proposal is still authorized and names a consumer and a falsifiable outcome before resuming it. Correct errors with a dated follow-up or a new result. Preserve frozen artifacts and released records. Keep the retired `beers` corpus out of active evaluation and release requirements. Use the dataset registry when choosing other corpora. [Decision history](../DECISIONS.md) · [Dataset registry](../dataforge/datasets/registry.py)
+Treat dated plans, captured prompts and old experiments as historical evidence. Verify that a proposal is still authorized and names a consumer and a falsifiable outcome before resuming it. Correct errors with a dated follow-up or a new result. Preserve frozen artifacts and released records. Keep the retired `beers` corpus out of active training, calibration, evaluation and release requirements. Use the dataset registry when choosing other corpora. [Decision history](../DECISIONS.md) · [Dataset registry](../dataforge/datasets/registry.py)
 
 ## Check instruction delivery
 
@@ -29,6 +29,6 @@ Start the tool in the intended checkout. Distinguish a file present in that chec
 
 - Codex discovers `AGENTS.md` from project root to working directory, subject to overrides, configured names and size limits. [Codex project instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
 - Claude Code imports the root guidance from `CLAUDE.md`. Recent versions can also discover `AGENTS.md` directly when configured to do so. Inspect loaded memory files with `/context all` where supported. [Claude Code memory](https://code.claude.com/docs/en/memory)
-- Cortex Code Desktop lists discovered files and scope under **Agent Settings → Rules → Instruction Files**. For CLI or other surfaces, confirm discovery for the installed version or explicitly ask it to read `AGENTS.md` in the active workspace. [Desktop instruction files](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code-desktop/instruction-files) · [CLI reference](https://docs.snowflake.com/en/user-guide/cortex-code/cli-reference)
+- Snowflake documents project-root `AGENTS.md` in its Cortex Code CLI guide. Desktop lists discovered files and scope under **Agent Settings → Rules → Instruction Files**. If discovery is uncertain, explicitly open `AGENTS.md` in the active workspace. [CLI example](https://www.snowflake.com/en/developers/guides/data-engineering-with-coco/) · [Desktop instruction files](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code-desktop/instruction-files)
 - Antigravity documents workspace `AGENTS.md` discovery. In the app, inspect **Customizations → Installed → Skills & Rules**. [Antigravity rules](https://antigravity.google/docs/rules/)
 - Cursor-compatible editors can use the project's `.mdc` startup rule. Verify activation in the editor's project rule list. [Project rules](https://docs.grok.com/build/agents-window/rules)

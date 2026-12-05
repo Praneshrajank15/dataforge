@@ -17,6 +17,7 @@ Start with the [project entry point](AGENTS.md). Confirm the target branch and t
 - Give public APIs typed signatures and useful Google-style docstrings. Use logging in libraries and Rich output in the CLI.
 - Avoid mutable global state and silent catch-all exceptions. Record unresolved work in an issue or document a limitation where the caller will meet it.
 - Explain new runtime dependencies in [architecture](ARCHITECTURE.md). Scope integration-only dependencies to the integration.
+- For performance work, name the workload, baseline and enforced budget. Use the applicable benchmark or counted-work check on an authorized runner.
 
 ## Reporting bugs
 
