@@ -1,0 +1,49 @@
+name: Delta merge trial
+
+on:
+  push:
+    branches: [codex/delta-merge-trial]
+    paths:
+      - .github/workflows/delta-merge-trial.yml
+      - scripts/delta_merge_trial/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        deltalake: ["1.6.6", "1.7.0"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.9"
+      - name: Install the pinned Windows wheels
+        shell: pwsh
+        env:
+          DELTALAKE_VERSION: ${{ matrix.deltalake }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory evidence | Out-Null
+          $locks = 'scripts/delta_merge_trial'
+          python -m pip --isolated install --index-url https://pypi.org/simple/ --only-binary=:all: --require-hashes --report evidence/install.json -r "$locks/windows-requirements.txt" -r "$locks/deltalake-$env:DELTALAKE_VERSION.txt"
+          python -m pip check
+      - name: Reopen the affected and workaround merges
+        run: python -I scripts/delta_merge_trial/replay.py evidence/replay.json
+      - name: Check the independent expected outcomes
+        run: python -I scripts/delta_merge_trial/grade.py evidence/replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: delta-merge-${{ matrix.deltalake }}
+          path: evidence/
+          if-no-files-found: error
