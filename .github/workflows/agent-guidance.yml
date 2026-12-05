@@ -38,8 +38,8 @@ jobs:
       - name: Check project entry points and recovery routing in a clean checkout
         run: python tests/unit/test_agent_guidance.py
       - name: Install dependencies for existing documentation contracts
-        run: python -m pip install -e . -e ./dataforge-mcp pytest
-      - name: Check advertised commands, instruction budget and claim provenance
-        run: |
-          python -m pytest -q tests/unit/test_agent_geo_surface.py tests/unit/test_claude_md_scope.py
-          python scripts/ci/docs_truth.py --check
+        run: python -m pip install -e . -e ./dataforge-mcp pytest pytest-xdist
+      - name: Check advertised commands and instruction budget
+        run: python -m pytest -q tests/unit/test_agent_geo_surface.py tests/unit/test_claude_md_scope.py
+      - name: Check quantitative claim provenance
+        run: python scripts/ci/docs_truth.py --check
