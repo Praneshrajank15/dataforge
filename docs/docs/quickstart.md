@@ -75,7 +75,9 @@ The recipient check again exits 1 until you refresh the copy. Undo restores
 the local source bytes. The example checker uses Python's standard library
 and an explicit expectation for this invoice. Use the actual downstream query
 or export for your own workflow. Keep plans and approval records in a private
-directory because they contain reviewed values.
+directory because they contain reviewed values. To approve the same correction
+again after undo, rerun the planner with a new output path and a fresh
+`--review-id`, then review and approve the new digest.
 
 ### Explore the detector and attestation demos
 

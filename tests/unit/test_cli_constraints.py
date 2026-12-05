@@ -252,6 +252,8 @@ def test_constraints_review_textual_accepts_selected_candidate(tmp_path: Path) -
 
 
 def test_textual_consequence_back_recomputes_and_cancel_discards(tmp_path: Path) -> None:
+    from textual.widgets import Static
+
     from dataforge.cli.constraints import SaveReviewScreen
 
     csv_path = tmp_path / "fd.csv"
@@ -266,6 +268,9 @@ def test_textual_consequence_back_recomputes_and_cancel_discards(tmp_path: Path)
             await pilot.press("s")
             assert isinstance(app.screen, SaveReviewScreen)
             assert app.screen.result["total_cells_rewritten"] == 1
+            assert "Cells affected: 1" in str(
+                app.screen.query_one("#save-consequence", Static).content
+            )
             assert not app.saved
             await pilot.click("#back")
             csv_path.write_bytes(b"changed\n")
@@ -273,6 +278,13 @@ def test_textual_consequence_back_recomputes_and_cancel_discards(tmp_path: Path)
             assert isinstance(app.screen, SaveReviewScreen)
             assert app.screen.result["available"] is False
             assert "hash" in app.screen.result["reason"]
+            assert "Preview unavailable" in str(
+                app.screen.query_one("#save-consequence", Static).content
+            )
+            await pilot.click("#back")
+            csv_path.unlink()
+            await pilot.press("s")
+            assert "not found" in str(app.screen.query_one("#save-consequence", Static).content)
             await pilot.click("#cancel")
 
     asyncio.run(exercise())

@@ -35,7 +35,9 @@ def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return fields
 
 
-def plan_keyed_batch(source: Path, changes: Path) -> tuple[ApprovedBatch, list[KeyedChange]]:
+def plan_keyed_batch(
+    source: Path, changes: Path, *, review_id: str = ""
+) -> tuple[ApprovedBatch, list[KeyedChange]]:
     """Resolve one shared business key to the existing snapshot-bound writer format."""
     items = TypeAdapter(list[KeyedChange]).validate_python(
         json.loads(changes.read_bytes(), object_pairs_hook=_unique_fields)
@@ -89,6 +91,7 @@ def plan_keyed_batch(source: Path, changes: Path) -> tuple[ApprovedBatch, list[K
         )
     return ApprovedBatch(
         backend="csv",
+        review_id=review_id,
         target=str(target),
         source_sha256=hashlib.sha256(snapshot).hexdigest(),
         edits=tuple(edits),

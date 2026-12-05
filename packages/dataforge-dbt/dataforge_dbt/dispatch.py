@@ -32,6 +32,7 @@ from dataforge import (
 )
 from dataforge.domain.premise import authoritative_columns
 from dataforge.table import TableLike
+from dataforge.transactions.files import fsync_parent_directory
 from pydantic import BaseModel, Field
 
 from dataforge_dbt.config import DataForgeDbtConfigError, load_config
@@ -94,8 +95,9 @@ class DbtTransaction(BaseModel):
     column: str = Field(min_length=1)
     mode: str = Field(pattern="^apply$")
     requested_mode: Literal["apply"] = "apply"
-    outcome: Literal["export_inspected", "relation_committed", "no_changes"]
-    inspected_target: str
+    # Older hook records carry only the requested mode.
+    outcome: Literal["export_inspected", "relation_committed", "no_changes"] | None = None
+    inspected_target: str | None = None
     created_at: datetime
     issues: list[dict[str, object]] = Field(default_factory=list)
     patch_plan: dict[str, object] | None = None
@@ -678,6 +680,7 @@ def _write_transaction(
             handle.flush()
             os.fsync(handle.fileno())
         os.link(staged, output_path)
+        fsync_parent_directory(output_path)
     except OSError as exc:
         raise DataForgeDbtDispatchError(
             f"Hook outcome={outcome}, target={inspected_target}, "

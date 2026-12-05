@@ -1,6 +1,6 @@
-"""CLI subcommand: ``dataforge quickstart`` - guided demo on a premised fixture.
+"""Guided invoice workflow with optional detector and attestation demos.
 
-Runs the full detect -> verified-repair flow on a bundled dataset so a new user
+The detector demo runs the detect -> verified-repair flow on a bundled dataset so a new user
 (or a skeptical reviewer) can see DataForge work in seconds, from any install
 including a fresh ``pip install`` - the fixture is loaded from packaged data via
 ``importlib.resources``, not a path relative to the current directory.
@@ -196,10 +196,6 @@ def _run_disaster_demo(*, json_output: bool) -> None:
 
 
 def quickstart(
-    detector_demo: Annotated[
-        bool,
-        typer.Option("--detector-demo", help="Preview detector repairs on the premised fixture."),
-    ] = False,
     disaster_demo: Annotated[
         bool,
         typer.Option(
@@ -214,6 +210,10 @@ def quickstart(
             "--json",
             help="Emit the keyed workflow or disaster demo observations as JSON.",
         ),
+    ] = False,
+    detector_demo: Annotated[
+        bool,
+        typer.Option("--detector-demo", help="Preview detector repairs on the premised fixture."),
     ] = False,
 ) -> None:
     """Follow an invoice correction through approval, delivery, and recovery."""

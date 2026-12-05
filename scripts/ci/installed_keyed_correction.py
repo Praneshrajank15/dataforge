@@ -62,6 +62,15 @@ def run():
         cli(root, "undo-batch", digest)
         assert source.read_bytes() == initial
         plan.unlink()
+        cli(root, "apply-batch", digest, ok=False)
+        fresh = json.loads(cli(root, *args, "--review-id", "second-review").stdout)["digest"]
+        assert fresh != digest
+        cli(root, "apply-batch", fresh, ok=False)
+        cli(root, "approve-batch", "plan.json", confirmation=fresh + "\n")
+        cli(root, "apply-batch", fresh)
+        cli(root, "undo-batch", fresh)
+        assert source.read_bytes() == initial
+        plan.unlink()
         invalid = [
             (initial + b"4,75\n", [change]),
             (initial + b"8,10,extra\n", [change]),
@@ -69,6 +78,10 @@ def run():
             (initial, [dict(change, expected_old_value="99")]),
             (initial, [dict(change, column="invoice_id", expected_old_value="004")]),
             (initial, [change, change]),
+            (initial, [dict(change, where={"invoice_id": 4})]),
+            (initial, [dict(change, expected_old_value=None)]),
+            (initial, [dict(change, where={"invoice_id": "004", "amount": "100"})]),
+            (initial, [change, dict(change, where={"amount": "1000"})]),
         ]
         for input_bytes, changes in invalid:
             source.write_bytes(input_bytes)
@@ -138,6 +151,7 @@ def run():
             "planned_digest": digest,
             "invalid_plans_held": len(invalid),
             "reordered_source_held": True,
+            "fresh_approval_after_undo": fresh != digest,
             "delivered_rows_checked": 2,
             "quickstart": demo["observations"],
             "receiver_controls": 3,

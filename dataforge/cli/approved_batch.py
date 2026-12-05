@@ -25,12 +25,15 @@ def plan_batch(
     source: Path,
     changes: Annotated[Path, typer.Option(help="JSON array of keyed corrections.")],
     out: Annotated[Path, typer.Option(help="New local JSON plan to review and approve.")],
+    review_id: Annotated[
+        str, typer.Option(help="Fresh review identifier to repeat an undone batch.")
+    ] = "",
 ) -> None:
     """Preview exact changes by business key and save an unapproved CSV batch."""
     from dataforge.keyed_batch import plan_keyed_batch, save_new_plan
 
     try:
-        batch, items = plan_keyed_batch(source, changes)
+        batch, items = plan_keyed_batch(source, changes, review_id=review_id)
         save_new_plan(out, batch)
     except (OSError, ValueError, csv.Error) as exc:
         _emit("held", reason=str(exc))
