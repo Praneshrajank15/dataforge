@@ -24,6 +24,11 @@ PROJECT_FILES = {
     "dataforge-07-mcp": "dataforge-mcp/pyproject.toml",
     "dataforge-07-dbt": "packages/dataforge-dbt/pyproject.toml",
 }
+IMPORT_NAMES = {
+    "dataforge-07": "dataforge",
+    "dataforge-07-mcp": "dataforge_mcp",
+    "dataforge-07-dbt": "dataforge_dbt",
+}
 PUBLIC_HASHES = {
     "dataforge-07": "f30dc5d8da690dad41e596b14e7ec5b49567eed6288a6d8bed6ce31b9d19bbcf",
     "dataforge-07-mcp": "84062215ee32c80ff4bfa989ec3d30e50413ddebc11cfb7604fdb7676a973d32",
@@ -691,7 +696,7 @@ def main():
         return
     package, report, sums, *options = args
     if kind == "registry":
-        core_version, package_version = options
+        core_version, package_version, runtime_path = options
         versions = {"dataforge-07": core_version, package: package_version}
     else:
         assert kind == "candidate"
@@ -699,6 +704,11 @@ def main():
         versions = {name: checkout_version(name) for name in {package, "dataforge-07"}}
     hashes = {line.split()[0] for line in Path(sums).read_text().splitlines()}
     verify_install(report, hashes, versions)
+    runtime = {name: importlib.import_module(IMPORT_NAMES[name]).__version__ for name in versions}
+    if kind == "candidate":
+        assert runtime == versions, (runtime, versions)
+    else:
+        Path(runtime_path).write_text(json.dumps(runtime) + "\n", encoding="utf-8")
     original_directory = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory).resolve()

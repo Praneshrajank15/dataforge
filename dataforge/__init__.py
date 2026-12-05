@@ -8,6 +8,9 @@ FastAPI-facing helpers, or the SMT stack.
 from __future__ import annotations
 
 from importlib import import_module
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from tomllib import load
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -170,7 +173,22 @@ __all__ = [
     "differential_verify",
 ]
 
-__version__ = "0.1.2"
+
+def _package_version() -> str:
+    # In a source checkout, an installed distribution can describe a different copy.
+    project_file = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    if project_file.is_file():
+        with project_file.open("rb") as source:
+            project = load(source).get("project", {})
+        if project.get("name") == "dataforge_07":
+            return str(project["version"])
+    try:
+        return version("dataforge_07")
+    except PackageNotFoundError:
+        return "0+unknown"
+
+
+__version__ = _package_version()
 
 _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "SourceLockError": ("dataforge.transactions.files", "SourceLockError"),

@@ -127,6 +127,7 @@ def _verify(
     with tempfile.TemporaryDirectory() as directory:
         cwd = Path(directory)
         if writer:
+            runtime_path = evidence / f"{package}-writer-versions.json"
             hashes = cwd / "installed-wheels.txt"
             hashes.write_text("\n".join(installed.values()) + "\n", encoding="utf-8")
             subprocess.run(
@@ -140,6 +141,7 @@ def _verify(
                     str(hashes),
                     versions[CORE],
                     versions[package],
+                    str(runtime_path),
                 ],
                 cwd=cwd,
                 check=True,
@@ -197,6 +199,18 @@ def _verify(
     if package == "dataforge-07-dbt":
         payload["registry_release"]["relation_binding_and_revert_smoke"] = True
     log.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if writer and not unpinned:
+        runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
+        if runtime != versions:
+            raise ValueError(f"Writer runtime versions {runtime} disagree with {versions}")
+        if package == CORE:
+            console_versions = [
+                step["stdout_tail"].strip()
+                for step in payload["steps"]
+                if step["name"] == "version"
+            ]
+            if console_versions != [f"dataforge {versions[CORE]}"]:
+                raise ValueError(f"Unexpected CLI version output: {console_versions}")
 
 
 def main() -> None:

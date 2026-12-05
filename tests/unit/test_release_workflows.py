@@ -6,6 +6,7 @@ import json
 import runpy
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.error import HTTPError
 
@@ -95,7 +96,18 @@ def test_registry_smoke_keeps_checkout_and_resolver_versions_independent(
                 assert directory.is_dir()
 
             monkeypatch.setitem(main.__globals__, "check_mcp", check_mcp)
-            monkeypatch.setattr(receiver["importlib"].metadata, "version", versions.__getitem__)
+            modules = {
+                "dataforge": SimpleNamespace(__version__=core_version),
+                "dataforge_mcp": SimpleNamespace(__version__=resolved_version),
+            }
+            monkeypatch.setitem(
+                main.__globals__,
+                "importlib",
+                SimpleNamespace(
+                    import_module=modules.__getitem__,
+                    metadata=SimpleNamespace(version=versions.__getitem__),
+                ),
+            )
             monkeypatch.setattr(sys, "argv", command[2:])
             main()
 
@@ -111,7 +123,9 @@ def test_registry_smoke_keeps_checkout_and_resolver_versions_independent(
     verify("pypi", package, output, by_name=not unpinned, unpinned=unpinned)
     assert dict(lookups) == versions
     assert receiver_args[1:3] == ["registry", package]
-    assert receiver_args[-2:] == [core_version, resolved_version]
+    runtime_path = output / f"{package}-writer-versions.json"
+    assert receiver_args[-3:] == [core_version, resolved_version, str(runtime_path)]
+    assert json.loads(runtime_path.read_text(encoding="utf-8")) == versions
     smoke = output / f"dataforge_07_mcp-pypi-{resolved_version}-smoke.json"
     release = json.loads(smoke.read_text(encoding="utf-8"))["registry_release"]
     assert release["version"] == resolved_version

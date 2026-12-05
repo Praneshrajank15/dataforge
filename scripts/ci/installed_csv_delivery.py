@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from importlib.metadata import version
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[2] / "dataforge" / "fixtures"
@@ -29,7 +30,7 @@ def cli(directory: Path, *args: str, expected: int = 0, expected_diagnostic: str
     return result.stdout
 
 
-def check_attestation(workspace: Path, evidence: Path) -> None:
+def check_attestation(workspace: Path, evidence: Path, *, check_version: bool = False) -> None:
     producer = workspace / "producer"
     producer.mkdir()
     evidence.mkdir()
@@ -70,6 +71,12 @@ def check_attestation(workspace: Path, evidence: Path) -> None:
     cli(producer, "revert", txn_id, "--search-root", ".", "--json")
     assert (producer / source).read_bytes() == original
     assert (evidence / "table.csv").read_bytes() == edited
+    if check_version:
+        installed_version = version("dataforge-07")
+        assert cli(producer, "--version").strip() == f"dataforge {installed_version}"
+        delivered = json.loads((evidence / "attestation.json").read_text(encoding="utf-8"))
+        producer_version = delivered["predicate"]["tool"]["version"]
+        assert producer_version == installed_version, (producer_version, installed_version)
     print("Attestation delivery: Python accepted the delivered file and rejected the original")
 
 
@@ -158,8 +165,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         workspace = Path(directory)
         mode, *arguments = sys.argv[1:]
-        if mode == "attestation":
-            check_attestation(workspace, Path(arguments[0]).resolve())
+        if mode in ("attestation", "candidate-attestation"):
+            check_attestation(
+                workspace,
+                Path(arguments[0]).resolve(),
+                check_version=mode == "candidate-attestation",
+            )
         elif mode == "measurement":
             check_private_report(workspace)
         elif mode == "warehouse":

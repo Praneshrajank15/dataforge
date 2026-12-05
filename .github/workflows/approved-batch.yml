@@ -112,6 +112,12 @@ jobs:
           $interpreter = Join-Path $env:RUNNER_TEMP ($IsWindows ? 'installed-dataforge-07/Scripts/python.exe' : 'installed-dataforge-07/bin/python')
           & $interpreter -I scripts/ci/installed_deterministic_agent.py cli
 
+      - name: Read the installed CLI and delivered attestation versions
+        shell: pwsh
+        run: |
+          $interpreter = Join-Path $env:RUNNER_TEMP ($IsWindows ? 'installed-dataforge-07/Scripts/python.exe' : 'installed-dataforge-07/bin/python')
+          & $interpreter -I scripts/ci/installed_csv_delivery.py candidate-attestation install-evidence/attestation
+
       - name: Run the installed deterministic MCP tool
         if: ${{ !cancelled() }}
         shell: pwsh

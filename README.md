@@ -4,6 +4,15 @@ DataForge detects potential errors in tables, checks proposed repairs against
 constraints, and journals writes. A value can satisfy a constraint and still be
 wrong for the record. The installed version matters when deciding to enable writes.
 
+## Identifying a PyPI 0.1.3 installation
+
+The released 0.1.3 core wheel reports `0.1.2` in `dataforge --version`
+and in the producer version of its attestations. Check the installed
+distributions in the writer's Python environment with
+`python -m pip show dataforge-07 dataforge-07-mcp dataforge-07-dbt`.
+If you are investigating an old attestation, use the originating environment
+or its saved installation report to identify the producer wheel.
+
 ## Before enabling writes in PyPI 0.1.2
 
 On a shared Linux host, keep the data and its transaction directory under a
